@@ -2033,6 +2033,9 @@ pub struct Object {
     firestorm: Option<firestorm::Firestorm>,
     /// OBJECT_STATUS_IS_CARBOMB.
     car_bomb: bool,
+    /// Whether `Object::onDisabledEdge` last ran for becoming disabled.
+    #[serde(default)]
+    disabled_edge: bool,
     /// `Drawable::setShadowsEnabled(FALSE)` from a neutron scorch blast on shrubbery.
     #[serde(default)]
     shadows_disabled: bool,
@@ -4562,6 +4565,7 @@ impl World {
             neutron_waves: None,
             firestorm: None,
             car_bomb: false,
+            disabled_edge: false,
             shadows_disabled: false,
             hijacked: false,
             hijack: None,

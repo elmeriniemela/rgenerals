@@ -1852,16 +1852,29 @@ impl World {
     pub(super) fn set_hacked_until(&mut self, index: usize, frame: u32) {
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
-        let edge = !o.disabled(now);
         o.hacked_until = frame;
         o.hacked = frame > now;
-        if edge && o.hacked {
-            self.disabled_power_edge(index, true);
-            self.spy_vision_disabled_edge(index, true);
+        self.sync_disabled_edge(index);
+    }
+    /// `Object::onDisabledEdge` when the object's disabledness (any type) changed
+    /// since its last edge: a power plant's production leaves or returns, and spy
+    /// vision ends for good or may start again. Radar counts only enabled objects
+    /// (`has_radar`) and dozers drop their task when their AI is skipped.
+    pub(super) fn sync_disabled_edge(&mut self, index: usize) {
+        let now = self.tick;
+        let Some(o) = self.objects[index].as_mut() else {
+            return;
+        };
+        let is = o.disabled(now);
+        if is == o.disabled_edge {
+            return;
         }
+        o.disabled_edge = is;
+        self.disabled_power_edge(index, is);
+        self.spy_vision_disabled_edge(index, is);
     }
     /// `Object::checkDisabledStatus` for DISABLED_HACKED and DISABLED_EMP, at the
-    /// end of the frame.
+    /// end of the frame, then the edges of every other disabled change.
     pub(super) fn update_hacked(&mut self) {
         let now = self.tick;
         for index in 0..self.objects.len() {
@@ -1877,11 +1890,8 @@ impl World {
                 if emp_ends {
                     o.emp_until = 0;
                 }
-                if !o.disabled(now) {
-                    self.disabled_power_edge(index, false);
-                    self.spy_vision_disabled_edge(index, false);
-                }
             }
+            self.sync_disabled_edge(index);
         }
     }
     /// `onDisabledEdge`'s power adjustment: a producer's EnergyProduction (and an

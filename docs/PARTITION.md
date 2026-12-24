@@ -112,8 +112,12 @@ while the former owner's sight fades, and a netted Scud Storm's reveal fading.
 
 Object shrouders (`ActiveShroudUpgrade`, `Object::getShroudRange`) are not ported; no
 stock object has a shroud range, and the waypoint shroud script action is in
-[SCRIPTS](SCRIPTS.md). Also not ported: disabled edges other than hacking and capture of a
-spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
+[SCRIPTS](SCRIPTS.md). `Object::onDisabledEdge` runs whenever an object's disabledness
+(any type but HELD) changes: at once for hacking, EMP, subdual, brown-outs and script
+flags, and at the end of the frame for expiries and the other types. A disabled power
+plant's production leaves and spy vision ends until the edge back
+(`combat::subdued_power_plant_stops_producing`: Microwave Tanks hold a Power Plant
+down). Capture of a spying building is ported, and so is [stealth](ATTACK.md#stealth). Ghost
 objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 

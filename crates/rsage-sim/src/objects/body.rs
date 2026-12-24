@@ -166,8 +166,6 @@ impl World {
         let Some(index) = self.index(id) else {
             return;
         };
-        let now = self.tick;
-        let was = self.objects[index].as_ref().unwrap().disabled(now);
         let o = self.objects[index].as_mut().unwrap();
         match flag {
             "Enabled" => o.script_status.disabled = !on,
@@ -189,11 +187,7 @@ impl World {
             "Player Targetable" => o.script_status.targetable = on,
             _ => {}
         }
-        let is = self.objects[index].as_ref().unwrap().disabled(now);
-        if was != is {
-            self.disabled_power_edge(index, is);
-            self.spy_vision_disabled_edge(index, is);
-        }
+        self.sync_disabled_edge(index);
     }
     /// `setInitialHealth` on a live object (an OCL creation's MinHealth/MaxHealth).
     pub(super) fn apply_initial_health(&mut self, index: usize, percent: i32) {

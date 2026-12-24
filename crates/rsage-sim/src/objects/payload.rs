@@ -408,6 +408,7 @@ impl World {
                 }
             } else {
                 o.subdued = now;
+                self.sync_disabled_edge(j);
             }
             let o = self.objects[j].as_mut().unwrap();
             o.subdual_countdown = rate;

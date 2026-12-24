@@ -67,14 +67,8 @@ impl World {
     /// `Object::setDisabledUntil(DISABLED_EMP)`: the first disabling edge takes a
     /// power plant's production away and ends spy vision (`onDisabledEdge`).
     pub(super) fn set_emp_until(&mut self, index: usize, frame: u32) {
-        let now = self.tick;
-        let o = self.objects[index].as_mut().unwrap();
-        let edge = !o.disabled(now);
-        o.emp_until = frame;
-        if edge && frame > now {
-            self.disabled_power_edge(index, true);
-            self.spy_vision_disabled_edge(index, true);
-        }
+        self.objects[index].as_mut().unwrap().emp_until = frame;
+        self.sync_disabled_edge(index);
     }
     /// `EMPUpdate::update`: at StartFadeTime the pulse disables; at Lifetime it dies.
     /// The scale, tint and flash are presentation.

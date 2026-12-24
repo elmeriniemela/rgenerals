@@ -1642,10 +1642,17 @@ impl World {
             p.radar_disabled = brown_out;
         }
         let templates = self.templates.clone();
-        for o in self.objects.iter_mut().flatten() {
+        let mut changed = vec![];
+        for (index, o) in self.objects.iter_mut().enumerate() {
+            let Some(o) = o else { continue };
             if o.actor.player == player && templates[o.template].is_kind_of("POWERED") {
                 o.underpowered = brown_out;
+                changed.push(index);
             }
+        }
+        // setDisabled/clearDisabled(DISABLED_UNDERPOWERED): their disabled edges.
+        for index in changed {
+            self.sync_disabled_edge(index);
         }
     }
     /// `Player::update`: after its frame a power sabotage ends and the power is

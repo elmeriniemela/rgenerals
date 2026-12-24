@@ -485,8 +485,9 @@ outright. A structure must be a faction structure, and DoesNotAffectMyOwnBuildin
 spares its owner's. With DoesNotAffect ALLIES, allied units are spared. Each victim gets
 DISABLED_EMP for DisabledDuration. A missed aircraft victim within the radius check
 (lengthSqr against radius * 2 or 40², as the original compares) is disabled anyway.
-DISABLED_EMP and the Leaflet Drop run `onDisabledEdge` on both edges: a pulsed power plant
-loses its production and an Internet Center its spy vision until it recovers. The
+DISABLED_EMP and the Leaflet Drop run `onDisabledEdge` on both edges, as does every other
+disabled type ([PARTITION](PARTITION.md#shroud-and-fog)): a pulsed power plant loses its
+production and an Internet Center its spy vision until it recovers. The
 Superweapon general's Patriot pulses a Humvee from the first hit and keeps it there
 (`combat::emp_patriot_disables_a_humvee`). The pulse draws grow from StartScale 5% a
 frame toward a target drawn between TargetScaleMin and TargetScaleMax. Until

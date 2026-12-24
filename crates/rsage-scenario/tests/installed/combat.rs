@@ -1330,6 +1330,30 @@ fn subdued_patriot_stops_firing() {
     }));
 }
 
+/// A subdued Power Plant is disabled, and Object::onDisabledEdge takes its
+/// EnergyProduction away until the subdual damage heals and the edge gives it back.
+#[test]
+fn subdued_power_plant_stops_producing() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 2, "AmericaPowerPlant", [800.0, 450.0, 40.0]],
+            [3, 1, "AmericaTankMicrowave", [500.0, 430.0, 40.0]],
+            [4, 1, "AmericaTankMicrowave", [500.0, 470.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [3, 4]}],
+            [1, 1, {"type": "do_attack_object", "target": 1}],
+            [600, 1, {"type": "do_move_to", "position": [150.0, 450.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1, "object": 1, "see": "The plant produces its 5", "power": 5},
+            {"tick": 300, "object": 1, "see": "Subdued, it produces nothing", "subdued": true, "power": 0},
+            {"tick": 1500, "object": 1, "see": "Recovered, its power is back", "subdued": false, "power": 5},
+        ],
+    }));
+}
+
 /// Colonel Burton's AutoAcquireEnemiesWhenIdle = Yes lacks Stealthed: once his
 /// innate stealth is up, getNextMoodTarget keeps him idle beside an enemy Ranger
 /// that cannot see him, and a player stop (AIGroup::groupIdle) is accepted.
