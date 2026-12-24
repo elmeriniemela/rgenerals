@@ -844,6 +844,28 @@ fn ordered_pilot_enters_a_tank_but_not_an_aircraft() {
     }));
 }
 
+/// A pilot ordered into his own Humvee touches it first, so his `VeterancyCrateCollide`
+/// runs before the Humvee's `TransportContain` would take him aboard: the Humvee takes
+/// his level and he is gone (`processContactList` skips the second `onCollide` of a
+/// destroyed object), not riding in it.
+#[test]
+fn pilot_promotes_a_humvee_instead_of_riding_it() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryPilot", [1000.0, 1000.0, 0.0]],
+            [2, 1, "AmericaVehicleHumvee", [1100.0, 1000.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "enter", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 1, "see": "The pilot is gone", "removed": true},
+            {"tick": 300, "object": 2, "see": "The Humvee is a veteran", "level": 1},
+        ],
+    }));
+}
+
 /// A Crusader wins a duel with another Crusader and destroys two power plants: the
 /// second plant makes it ELITE, whose `Upgrade_Veterancy_ELITE` starts the default
 /// self-repair (10 health a second).

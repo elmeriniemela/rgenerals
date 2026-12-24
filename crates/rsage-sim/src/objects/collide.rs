@@ -141,6 +141,7 @@ impl World {
     /// OBJECT_STATUS_NO_COLLISIONS.
     fn object_on_collide(&mut self, id: u32, other: u32, emit: &mut impl FnMut(Event)) {
         let Some(o) = self.object(id) else { return };
+        let mut crates = Vec::new();
         let modules: Vec<_> = o
             .modules
             .iter()
@@ -155,6 +156,9 @@ impl World {
                 ModuleData::FireWeaponCollide { .. } => Some(4),
                 ModuleData::Minefield { .. } => Some(5),
                 ModuleData::Railroad { .. } => Some(6),
+                ModuleData::Crate { data, .. } => {
+                    Some(7 + crates.len()).inspect(|_| crates.push(data.clone()))
+                }
                 _ => None,
             })
             .collect();
@@ -178,7 +182,8 @@ impl World {
                 3 => self.contain_on_collide(id, other),
                 4 => self.fire_weapon_collide(id, other),
                 5 => self.mine_collide(id, other),
-                _ => self.railroad_on_collide(id, other),
+                6 => self.railroad_on_collide(id, other),
+                n => self.crate_on_collide(id, other, &crates[n - 7]),
             }
         }
     }

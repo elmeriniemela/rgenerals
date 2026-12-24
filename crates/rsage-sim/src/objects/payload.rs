@@ -1155,80 +1155,33 @@ impl World {
         let total = o.next_ocl.wrapping_sub(o.ocl_started);
         Some((remaining, 1.0 - remaining as f32 / total as f32))
     }
-    /// `CrateCollide::onCollide` for crates on the ground and what touches them: each
-    /// collide module valid for the first object in contact executes, and one that
-    /// succeeds destroys the crate (or the Saboteur).
-    pub(super) fn update_crates(&mut self) {
-        // Worlds without geometry (the factory coverage world) have no contacts.
-        if self.retained.geometries.is_empty() {
+    /// `CrateCollide::onCollide`: `id` (a crate, or a Pilot, Hijacker, Terrorist or
+    /// Saboteur) touched by `other` executes this collide module when it is valid and
+    /// its goal test passes; one that succeeds destroys `id`.
+    pub(super) fn crate_on_collide(&mut self, id: u32, other: u32, data: &CrateData) {
+        let (Some(me), Some(o)) = (self.object(id), self.object(other)) else {
+            return;
+        };
+        if !(self.crate_valid(me, data, o) && self.crate_goal(&data.kind, id, o)) {
             return;
         }
-        let crates: Vec<(u32, [f32; 3], f32, Vec<CrateData>)> = self
-            .objects()
-            .filter(|o| o.contained_by.is_none())
-            .filter_map(|o| {
-                let data: Vec<CrateData> = o
-                    .modules
-                    .iter()
-                    .filter_map(|m| match m {
-                        ModuleData::Crate { data, .. } => Some(data.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                if data.is_empty() {
-                    return None;
-                }
-                let radius = self.retained.geometries[o.template].major;
-                Some((o.actor.id, o.position, radius, data))
-            })
-            .collect();
-        for (id, position, radius, modules) in crates {
-            let Some(me) = self.object(id) else { continue };
-            let template = me.template;
-            let executes = |other: &Object, data: &CrateData| {
-                self.crate_valid(me, data, other) && self.crate_goal(&data.kind, id, other)
-            };
-            let picker = self.objects().find(|other| {
-                let (dx, dy) = (
-                    other.position[0] - position[0],
-                    other.position[1] - position[1],
-                );
-                let reach = radius + self.retained.geometries[other.template].major;
-                other.actor.id != id
-                    && dx * dx + dy * dy <= reach * reach
-                    && other.contained_by.is_none()
-                    && !self.templates[other.template].is_kind_of("CRATE")
-                    && modules.iter().any(|data| executes(other, data))
-            });
-            let Some((picker, player)) = picker.map(|o| (o.actor.id, o.actor.player)) else {
-                continue;
-            };
-            let other = self.object(picker).unwrap();
-            let run: Vec<CrateKind> = modules
-                .iter()
-                .filter(|data| executes(other, data))
-                .map(|data| data.kind.clone())
-                .collect();
-            let mut spent = false;
-            for kind in run {
-                spent |= self.execute_crate(&kind, id, picker, player);
-                // MoneyCrateCollide's CrateMoney and HealCrateCollide's CrateHeal.
-                let sound = match kind {
-                    CrateKind::Money { .. } => Some("CrateMoney"),
-                    CrateKind::Heal => Some("CrateHeal"),
-                    CrateKind::Unit { .. } => Some("CrateFreeUnit"),
-                    _ => None,
-                };
-                self.notices.push(Notice::CrateCollected {
-                    picker,
-                    template,
-                    position,
-                    sound,
-                });
-            }
-            if spent {
-                self.queue_destroy(id);
-            }
+        let (template, position, player) = (me.template, me.position, o.actor.player);
+        let spent = self.execute_crate(&data.kind, id, other, player);
+        // MoneyCrateCollide's CrateMoney and HealCrateCollide's CrateHeal.
+        let sound = match data.kind {
+            CrateKind::Money { .. } => Some("CrateMoney"),
+            CrateKind::Heal => Some("CrateHeal"),
+            CrateKind::Unit { .. } => Some("CrateFreeUnit"),
+            _ => None,
+        };
+        self.notices.push(Notice::CrateCollected {
+            picker: other,
+            template,
+            position,
+            sound,
+        });
+        if spent {
+            self.queue_destroy(id);
         }
     }
     /// `executeCrateBehavior`: true when the crate (or the unit) is spent.

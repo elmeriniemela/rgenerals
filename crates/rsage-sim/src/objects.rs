@@ -8699,7 +8699,6 @@ impl World {
         self.update_power_pauses();
         self.update_defectors();
         self.update_payloads();
-        self.update_crates();
         self.update_subdual_healing();
         self.update_flames(&mut emit);
         self.update_beams(&mut emit);

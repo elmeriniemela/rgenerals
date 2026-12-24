@@ -103,8 +103,13 @@ the same frame. An installed test drives a dozer through a wall of Humvees.
 `processContactList` runs every touching pair (the partition's `collidesWith`) that is
 not NO_COLLIDE or OBJECT_STATUS_NO_COLLISIONS (spent projectiles, rubble structures,
 unopened or empty parachutes and their riders): each object's collide modules run in
-behavior order (PhysicsBehavior, SquishCollide, ToppleUpdate, transport entry), the
-second only if neither object was destroyed, then mobile survivors recheck next frame.
+behavior order (PhysicsBehavior, SquishCollide, ToppleUpdate, transport entry, the
+`CrateCollide` family), the second only if neither object was destroyed, then mobile
+survivors recheck next frame. A crate (or a Pilot, Hijacker, Terrorist or Saboteur, whose
+collide modules are crates) therefore executes only on a real 3D geometry contact
+inside the map, and a pilot entering his own transport touches it first: his
+`VeterancyCrateCollide` promotes it and he is destroyed before `OpenContain::onCollide`
+could take him aboard (`combat::pilot_promotes_a_humvee_instead_of_riding_it`).
 
 `PhysicsBehavior::onCollide` hands projectiles to their projectile code and otherwise
 ignores containers and riders, two parachuting objects, ignored obstacles and objects
