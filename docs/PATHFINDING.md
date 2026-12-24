@@ -90,9 +90,9 @@ in [TERRAIN](TERRAIN.md#bridges) and [walls](TERRAIN.md#walls). Closest-path, pa
 `checkPathCost` and `adjustToPossibleDestination` take the goal on the destination's
 layer and start on the mover's (or the start point's) layer and change layers at bridge
 entry cells, so a unit on a deck never plans from the ground under it
-(`movement::humvee_on_a_bridge_paths_to_its_attack_target`). Not ported: the
-hierarchical pre-search's bridge layers (it starts on the ground; failing, the search
-runs with every zone passable). Crusher zones
+(`movement::humvee_on_a_bridge_paths_to_its_attack_target`). The hierarchical
+pre-search does the same: a goal on a bridge matches its layer's zone in any block, and
+a start on a deck continues from the ground cells at both of the bridge's ends. Crusher zones
 (`crusherGround`) join fence obstacle cells to the clear ground beside them, so a
 crusher's zone checks see through fences; `movement::crusader_drives_out_through_a_fenced_box`
 checks a Crusader leaving a sealed fence box. Wall pieces leave the wall layer as

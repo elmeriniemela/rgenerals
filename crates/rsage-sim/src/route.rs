@@ -5231,12 +5231,15 @@ impl Pathfinder {
         let mut clip_from = from;
         self.clip(&mut clip_from, &mut to);
         self.tunneling = false;
+        // The goal on the destination's layer, the start on the start point's.
+        let destination_layer = self.terrain.layer_for_destination(to);
         let (cell, _) = self.world_to_cell(to);
-        let goal = self.get_cell(cell[0], cell[1])?;
+        let goal = self.get_cell_on(destination_layer, cell[0], cell[1])?;
         if !self.allocate_info(goal, cell) {
             return None;
         }
-        let mut parent = self.get_clipped_cell(clip_from);
+        let from_layer = self.terrain.layer_for_destination(from);
+        let mut parent = self.get_clipped_cell_on(from_layer, clip_from);
         if parent != goal {
             let (start, _) = self.world_to_cell(clip_from);
             if !self.allocate_info(parent, start) {
@@ -5258,22 +5261,56 @@ impl Pathfinder {
         self.start_pathfind(parent, goal);
         self.closed = NONE;
         let (gx, gy) = (self.x_index(goal), self.y_index(goal));
-        let goal_block_zone =
-            self.zones
-                .block_zone(surfaces, crusher, gx, gy, self.cells[goal].zone);
-        let goal_block = [gx / ZONE_BLOCK_SIZE, gy / ZONE_BLOCK_SIZE];
+        // A goal on a bridge matches the layer's zone in any block.
+        let (goal_block_zone, goal_block) = if self.cells[goal].layer == LAYER_GROUND {
+            (
+                self.zones
+                    .block_zone(surfaces, crusher, gx, gy, self.cells[goal].zone),
+                Some([gx / ZONE_BLOCK_SIZE, gy / ZONE_BLOCK_SIZE]),
+            )
+        } else {
+            (self.cells[goal].zone, None)
+        };
         self.open = parent as u32;
+        // Starting on a bridge, the search continues from the ground cells at both of
+        // its ends.
+        let start_layer = self.cells[parent].layer;
+        if start_layer != LAYER_GROUND
+            && let Some(l) = self.layers.iter().find(|l| l.layer == start_layer)
+        {
+            let (ndx, to_ndx) = (l.start, l.end);
+            if let (Some(end), Some(start)) = (
+                self.get_cell(to_ndx[0], to_ndx[1]),
+                self.get_cell(ndx[0], ndx[1]),
+            ) {
+                self.open = self.remove_from_open_list(parent, self.open);
+                self.closed = self.put_on_closed_list(parent, self.closed);
+                for (c, at) in [(start, ndx), (end, to_ndx)] {
+                    self.allocate_info(c, at);
+                    self.set_parent(c, parent);
+                    let cur = self.cost_to_hier_goal(c, parent);
+                    let rem = self.cost_to_hier_goal(c, goal);
+                    self.set_cost_so_far(c, cur);
+                    self.set_total_cost(c, rem);
+                    self.open = self.put_on_sorted_open_list(c, self.open);
+                }
+            }
+        }
         let mut closest = None;
         let mut closest_dist = 1000000.0f32 * 1000000.0;
         while self.open != NONE {
             parent = self.open as usize;
             self.open = self.remove_from_open_list(parent, self.open);
             let (px, py) = (self.x_index(parent), self.y_index(parent));
-            let parent_zone =
+            let parent_zone = if self.cells[parent].layer == LAYER_GROUND {
                 self.zones
-                    .block_zone(surfaces, crusher, px, py, self.cells[parent].zone);
+                    .block_zone(surfaces, crusher, px, py, self.cells[parent].zone)
+            } else {
+                self.cells[parent].zone
+            };
             let block = [px / ZONE_BLOCK_SIZE, py / ZONE_BLOCK_SIZE];
-            let mut reached = parent_zone == goal_block_zone && block == goal_block;
+            let mut reached =
+                parent_zone == goal_block_zone && goal_block.is_none_or(|b| b == block);
             if !reached && self.zones.interacts_with_bridge(px, py) {
                 reached = self.hierarchical_bridges(
                     surfaces,
