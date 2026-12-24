@@ -196,6 +196,8 @@ pub struct ControlBar {
     pub container_pip_offsets: ([f32; 3], [f32; 2]),
     /// InGameUI.ini's message, superweapon countdown and floating text fields.
     pub in_game_ui: InGameUi,
+    /// `TheLanguageFilter` over `langdata.dat`.
+    pub language_filter: rsage_assets::langdata::LanguageFilter,
     /// GameLOD.ini's StaticGameLOD blocks by level name.
     pub static_lods: BTreeMap<String, Vec<Entry>>,
 }
@@ -1405,6 +1407,10 @@ impl Store {
                 .and_then(|e| text(&e.value))
         };
         let mut bar = ControlBar::default();
+        // LanguageFilter::init: without the file nothing is filtered.
+        if let Ok(bytes) = vfs.read(rsage_assets::langdata::FILE) {
+            bar.language_filter = rsage_assets::langdata::LanguageFilter::parse(&bytes);
+        }
         for block in self.catalog.of_kind("StaticGameLOD") {
             bar.static_lods
                 .entry(block.name().to_owned())

@@ -28,6 +28,8 @@ pub struct Playback {
     pub seats: Vec<rsage_scenario::Seat>,
     /// The observer command bar's looked-at player.
     pub observer: crate::observer::Observer,
+    /// `GameSlot::isMuted` by slot: Diplomacy's mute buttons.
+    pub muted: [bool; rsage_scenario::lan::MAX_SLOTS],
     pub control_bar: rsage_scenario::templates::ControlBar,
     /// Map objects' ambient sound customization (presentation only).
     pub map_ambient: std::collections::BTreeMap<u32, rsage_scenario::map_objects::MapAmbient>,
@@ -184,6 +186,7 @@ impl Playback {
                 .or(registry_template),
             seats: prepared.seats,
             observer: Default::default(),
+            muted: Default::default(),
             control_bar: prepared.control_bar,
             map_ambient: prepared.map_ambient,
             map_props: prepared.map_props,
@@ -1316,5 +1319,69 @@ mod installed_network {
             crate::presentation::house(&players[0], 2).map(|v| (v * 255.0).round() as u8);
         assert_eq!(shown.color, [r, g, b, 255]);
         assert_eq!(players[0].in_game.sounds, ["GUICommunicatorIncoming"]);
+    }
+    /// Local integration (LanguageFilter over the stock langdata.dat, InGameChat's
+    /// handleInGameSlashCommands, Diplomacy's ButtonMute, ConnectionManager's
+    /// canSeeChat): `/host` answers locally and sends nothing; a stock listed word
+    /// goes out starred; once P0 mutes P1 through
+    /// Diplomacy, P0's chat to everyone leaves P1 out and P1's lines stay unseen.
+    #[test]
+    fn lan_chat_filters_words_and_mutes() {
+        use crate::scene::{Action, diplomacy_hit_test, diplomacy_rows};
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let mut players = lan_pair(vfs, [[127, 0, 0, 16], [127, 0, 0, 17]], [-1, -1]);
+        run_to(&mut players, 5, |_| {});
+        assert_eq!(
+            crate::netui::NetUi::outgoing(&mut players[1], "/HOST now"),
+            None
+        );
+        let shown = players[1].in_game.lines[0].clone().unwrap();
+        assert_eq!(shown.text, "Hosting qr2:0 thread:0");
+        let filter = players[1].control_bar.language_filter.clone();
+        let word = filter
+            .words()
+            .find(|w| w.chars().all(char::is_alphabetic))
+            .unwrap();
+        let line = crate::netui::NetUi::outgoing(&mut players[1], &format!("gg {word}!"));
+        let stars = "*".repeat(word.chars().count());
+        assert_eq!(line, Some(format!("gg {stars}!")));
+        // P0 mutes P1 from the Diplomacy rows.
+        let rows = diplomacy_rows(&players[0]);
+        assert_eq!(rows[0].mute, None, "not for oneself");
+        assert_eq!(rows[1].mute, Some((1, false)));
+        let w = (players[0].control_bar.windows.iter())
+            .find(|w| w.name == "Diplomacy.wnd:ButtonMute1")
+            .unwrap();
+        let [x0, y0, x1, y1] = w.rect.map(|v| v as f32);
+        let at = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+        assert_eq!(
+            diplomacy_hit_test(&players[0], at),
+            Some(Action::Mute(1, true))
+        );
+        players[0].muted[1] = true;
+        assert_eq!(diplomacy_rows(&players[0])[1].mute, Some((1, true)));
+        let ui = crate::netui::NetUi::default();
+        assert_eq!(ui.mask(&players[0], 0), 0b01);
+        // P1's line reaches P0 but stays unseen.
+        let network = players[1].network.as_mut().unwrap();
+        network.peer.send_chat("hello".into(), 0b11);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let notices = loop {
+            for player in &mut players {
+                player.tick();
+            }
+            let notices = players[0].network.as_mut().unwrap().peer.take_notices();
+            if !notices.is_empty() || std::time::Instant::now() > deadline {
+                break notices;
+            }
+        };
+        assert!(!notices.is_empty());
+        let mut ui = crate::netui::NetUi::default();
+        ui.notices(&mut players[0], notices, 0);
+        assert!(players[0].in_game.lines.iter().all(Option::is_none));
     }
 }

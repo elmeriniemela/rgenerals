@@ -5,6 +5,7 @@ pub mod csf;
 pub mod data;
 pub mod ini;
 pub mod install;
+pub mod langdata;
 pub mod map;
 pub mod mp3;
 pub mod texture;

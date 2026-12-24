@@ -132,8 +132,25 @@ impl NetUi {
         );
         None
     }
-    /// The chat's player mask (ToggleInGameChat): everyone, or mutual allies and the
-    /// local player.
+    /// ToggleInGameChat's send: `handleInGameSlashCommands` answers `/host` with the
+    /// hosting status (no GameSpy hosting in a LAN game) and sends nothing; any other
+    /// line goes out language filtered.
+    pub fn outgoing(player: &mut Playback, line: &str) -> Option<String> {
+        let command = line.strip_prefix('/').map(|rest| {
+            let token = rest.split([' ', '\t', '\n', '\r']).find(|t| !t.is_empty());
+            token.unwrap_or_default().to_ascii_lowercase()
+        });
+        if command.as_deref() == Some("host") {
+            let frame = player.world.tick();
+            let bar = &player.control_bar;
+            let text = "Hosting qr2:0 thread:0".to_owned();
+            player.in_game.add_message_text(bar, text, frame);
+            return None;
+        }
+        Some(player.control_bar.language_filter.filter_line(line))
+    }
+    /// The chat's player mask (ToggleInGameChat): everyone not muted, or mutual allies
+    /// and the local player.
     pub fn mask(&self, player: &Playback, local: usize) -> u32 {
         let core = player.world.core();
         let Some(registry) = core.players() else {
@@ -148,7 +165,7 @@ impl NetUi {
                 let id = slot as u32 + 1;
                 registry.player(id).is_some()
                     && match self.chat_type {
-                        ChatType::Everyone => true,
+                        ChatType::Everyone => !player.muted[slot],
                         ChatType::Allies => id == me || (allied(id, me) && allied(me, id)),
                     }
             })
@@ -190,7 +207,9 @@ impl NetUi {
                     };
                     let me = local as u32 + 1;
                     let observer = !active(player, me);
-                    let seen = observer || active(player, sender);
+                    // canSeeChat: observers see everything, the rest only unmuted
+                    // active players.
+                    let seen = observer || (active(player, sender) && !player.muted[from]);
                     if mask & (1 << local) != 0 && seen {
                         let [r, g, b] = crate::presentation::house(player, sender)
                             .map(|v| (v * 255.0).round() as u8);

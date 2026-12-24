@@ -490,6 +490,10 @@ impl App<'_> {
                     self.player.observer.look_at(core, id);
                 }
             }
+            Action::Mute(slot, muted) => {
+                self.ui("GUIClick");
+                self.player.muted[slot] = muted;
+            }
             Action::ObserverCancel => {
                 self.ui("GUIClick");
                 self.player.observer.cancel();
@@ -872,7 +876,9 @@ impl App<'_> {
         if self.net.chat_open {
             if down {
                 let local = network.peer.local();
-                if let Some(line) = self.net.chat_key(escape, enter, backspace, text) {
+                if let Some(line) = self.net.chat_key(escape, enter, backspace, text)
+                    && let Some(line) = netui::NetUi::outgoing(&mut self.player, &line)
+                {
                     let mask = self.net.mask(&self.player, local);
                     if let Some(network) = &mut self.player.network {
                         network.peer.send_chat(line, mask);
@@ -950,6 +956,8 @@ impl App<'_> {
                 true
             }
             Some(beacon::EntryAction::Send(text)) => {
+                // ControlBarCallback filters the text before MSG_SET_BEACON_TEXT.
+                let text = self.player.control_bar.language_filter.filter_line(&text);
                 self.send(rsage_sim::objects::Message::SetBeaconText { text });
                 true
             }

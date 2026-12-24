@@ -932,8 +932,8 @@ Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_aroun
 
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 mouse tooltip's garrison-owner and night colors;
-the observer bar's last money text while it looks at no player (the original keeps it)
-and chat are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
+and the observer bar's last money text while it looks at no player (the original keeps
+it) are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
 for the video panel's).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
@@ -1052,9 +1052,11 @@ sites.
 | Interface | GadgetPushButton GUICommandBarClick for command, queue and promotion buttons, GUIClick for the generals button, GUIClickDisabled for a disabled one; the CommandButton's UnitSpecificSound; a refused placement's VoiceNoBuild and NoCanDoSound, which keeps placement mode and drops the anchor | `App::action`, `App::left_release` |
 
 The Options button opens the audio, scroll speed and video controls from
-OptionsMenu.wnd ([Detail options](#detail-options)); its network panel, language filter,
-replay camera and anchor check boxes, keyboard options button and version label are
-not ported and stay hidden. Accepted volumes persist in `artifacts/audio-options.json`,
+OptionsMenu.wnd ([Detail options](#detail-options)); its network panel, keyboard
+options button and version label are not ported and stay hidden, as the stock layout
+hides its language filter, replay camera and anchor check boxes (their preferences
+keep the defaults: filter, record and follow the camera, see
+[NETWORK](NETWORK.md#frames-and-commands) and [Saves](#saves)). Accepted volumes persist in `artifacts/audio-options.json`,
 the checkboxes in `artifacts/mouse-options.json` and the display options in
 `artifacts/display-options.json`; the installed game's preferences stay read-only.
 
@@ -1099,9 +1101,9 @@ and Drawable::update restarts only enabled loops
 A tunnel network's rider leaves with the unload sounds of the tunnel it exits
 (`TunnelContain::onRemoving`, `sounds::tests::stock_tunnel_unload_sounds_at_the_exit_tunnel`).
 
-Not ported: defector sounds (script
-defection); JetAIUpdate's LockonTickSound (no stock jet sets Lockon fields) and
-cheers (network games only); the MinVolume override; Roads.ini bridge
+Map objects' objectSoundAmbientMinVolume is parsed but, like every MinVolume, never
+read by the original. Not ported: JetAIUpdate's LockonTickSound (no stock jet sets
+Lockon fields) and cheers (network games only); Roads.ini bridge
 transition sounds (only immortal road bridges name them); cave unload sounds
 (no stock template has a CaveContain). TimeBetweenDrawableSounds is parsed but unused by the original.
 

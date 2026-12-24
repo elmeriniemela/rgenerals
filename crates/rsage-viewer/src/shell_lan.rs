@@ -359,6 +359,8 @@ impl Shell {
                 if local { CHAT_LOCAL_EMOTE } else { CHAT_EMOTE },
             ),
             ChatType::Normal => {
+                // OnChat's language filtering of normal lines.
+                let text = self.bar.language_filter.filter_line(&text);
                 let color = s
                     .lan
                     .game()

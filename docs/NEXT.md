@@ -1,27 +1,21 @@
-# Next: chat filter, mutes and slash commands
+# Next: network cheer
 
-Milestone 10 is active ([PLAN](PLAN.md#milestones)). LAN chat works, but it has no
-language filter, mutes or slash commands, and beacon captions are not filtered
-([NETWORK](NETWORK.md#boundaries)).
+Milestone 10 is active ([PLAN](PLAN.md#milestones)). Network games have no cheer
+command ([VIEWER](VIEWER.md) audio boundaries).
 
 ## Outcome
 
-- `LanguageFilter` loads `langdata.dat` and, while the options' language filter is
-  on, `filterLine` stars out its words (with `unHaxor`) in in-game chat, LAN lobby
-  chat (LANAPICallbacks), beacon captions (`Drawable::drawCaption`, ControlBarCallback)
-  and every other original caller.
-- Diplomacy's ButtonMute/ButtonUnMute per connected human slot toggle
-  `GameSlot::setMuted`; a muted player's chat stays unseen (`ConnectionManager`'s
-  `canSeeChat`), and InGameChat leaves muted slots out of its recipients.
-- `handleInGameSlashCommands` handles the original's in-game commands.
+- CommandMap.ini's ALL_CHEER (Ctrl+C) in a multiplayer game plays MiscAudio's
+  AllCheerSound and sends `MSG_DO_CHEER` (CommandXlat).
+- GameLogicDispatch's `MSG_DO_CHEER` runs `AIGroup::groupCheer`: each member of the
+  sender's selection gets MODELCONDITION_SPECIAL_CHEERING for three seconds.
 
 ## First reads
 
-- `LanguageFilter.cpp`, `InGameChat.cpp`, `Diplomacy.cpp` (mute buttons),
-  `ConnectionManager.cpp` (`processChat`), `LANAPICallbacks.cpp` chat.
-- [NETWORK](NETWORK.md) "Chat" and the viewer's `netui.rs`.
+- `CommandXlat.cpp` (`MSG_META_ALL_CHEER`), `GameLogicDispatch.cpp` (`MSG_DO_CHEER`),
+  `AIGroup::groupCheer`.
 
 ## Acceptance
 
-Exact-name tests: a stock filtered word starred in a LAN chat line and a caption, a
-muted player's line unseen, and a slash command handled.
+Exact-name test: a LAN player's cheer sets SPECIAL_CHEERING on the selected units on
+both peers and clears it three seconds later.

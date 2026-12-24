@@ -49,6 +49,19 @@ the wire format is rsage's own (D32).
   sender sees its own line. The viewer's InGameChat shows `[name] text` in the
   sender's color with GUICommunicatorIncoming when the mask holds the local slot
   (an observer's chat only reaches observers).
+- **Language filter, mutes and slash commands** (`LanguageFilter`, InGameChat's
+  `handleInGameSlashCommands`, Diplomacy's ButtonMute/ButtonUnMute, ConnectionManager's
+  `canSeeChat`): `langdata.dat`'s words (UTF-16 between spaces, XORed with 0x5555)
+  are matched without case after `unHaxor` (ph as f, 1 3 4 5 6 7 0 @ $ + as letters,
+  `-_*'"` dropped), and `filterLine` stars each matching token's length at its first
+  occurrence in the line. It always applies, as in Zero Hour (the options' check box is
+  hidden): to sent in-game chat, received normal LAN lobby chat, sent beacon text and
+  drawn captions. `/host` in the in-game chat answers `Hosting qr2:0 thread:0` (no
+  GameSpy hosting on a LAN) and sends nothing. Diplomacy offers mute and unmute for
+  every other connected human slot; a muted slot is left out of chat to everyone and
+  its lines stay unseen unless the local player is an observer. Evidence:
+  `langdata::tests::filter_stars_listed_words_and_their_spellings` (synthetic) and
+  `playback::installed_network::lan_chat_filters_words_and_mutes`.
 - **Beacons** (GameLogicDispatch's MSG_PLACE_BEACON, MSG_REMOVE_BEACON and
   MSG_SET_BEACON_TEXT; `BeaconClientUpdate`): a LAN game's ButtonPlaceBeacon arms
   Command_PlaceBeacon, and a terrain click places the PlayerTemplate's BeaconName
@@ -67,8 +80,8 @@ the wire format is rsage's own (D32).
   translucent box (`Drawable::drawCaption`). Ctrl+B (PLACE_BEACON) arms the placement
   below the limit and Delete (DELETE_BEACON) removes the selected beacons. Evidence:
   `network::lan_beacons_stop_at_the_limit` and
-  `playback::installed_network::lan_beacon_takes_a_caption_and_is_deleted`. Not
-  ported: the language filter on captions.
+  `playback::installed_network::lan_beacon_takes_a_caption_and_is_deleted`. The
+  caption text is language filtered when sent and when shown (below).
 
 ## Disconnects
 
@@ -189,8 +202,8 @@ socket; packets go directly to each peer rather than through the packet router.
 
 ## Boundaries
 
-- Chat has no mutes, language filter or slash commands, and the disconnect screen no
-  ping servers or packet-router wait (commented out in the original).
+- The disconnect screen has no ping servers or packet-router wait (commented out in
+  the original).
 - Several viewers on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
   reaches in place of a broadcast) and their own working directory.

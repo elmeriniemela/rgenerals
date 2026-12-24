@@ -61,6 +61,8 @@ pub enum Action {
     ObserverPlayer(usize),
     /// The observer info window's ButtonCancel: back to the list.
     ObserverCancel,
+    /// Diplomacy's ButtonMute (true) or ButtonUnMute (false) for a slot.
+    Mute(usize, bool),
     /// ButtonGeneral and the promotions window's exit.
     Generals,
     /// A promotions button, by position in `purchase_slots`.
@@ -1521,6 +1523,9 @@ pub struct DiplomacyRow {
     pub color: [f32; 3],
     pub alive: bool,
     pub observer: bool,
+    /// The slot's ButtonMute/ButtonUnMute: Some(muted) for another connected human
+    /// of a network game.
+    pub mute: Option<(usize, bool)>,
 }
 /// The occupied skirmish slots in order. An AI slot is named by its difficulty; a
 /// slot's team is its lobby team plus one (`Team:0` none, `Team:AI` a teamless AI).
@@ -1548,6 +1553,17 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
             let alive = !core.player_defeated(p.id) && !observer;
             // The slot's `Team:%d` (team + 1), Team:AI for a teamless AI.
             let seat = player.seats.iter().find(|s| s.player == p.id);
+            // A LAN game's slot `i` plays as player `i + 1`.
+            let slot = p.id as usize - 1;
+            let mute = player
+                .network
+                .as_ref()
+                .filter(|n| {
+                    !ai && Some(p.id) != player.local
+                        && slot < player.muted.len()
+                        && n.peer.connected(slot)
+                })
+                .map(|_| (slot, player.muted[slot]));
             let team = match seat.map(|s| s.team) {
                 Some(Some(t)) => format!("Team:{}", t + 1),
                 _ if ai => "Team:AI".to_owned(),
@@ -1575,6 +1591,7 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
                 color: crate::presentation::house(player, p.id),
                 alive,
                 observer,
+                mute,
             }
         })
         .collect()
@@ -1651,9 +1668,16 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
                 // Without GameSpy both page buttons and the buddy page hide.
                 "BuddiesParent" | "RadioButtonInGame" | "RadioButtonBuddies" => true,
                 _ => {
-                    w.has("HIDDEN")
-                        || name.starts_with("ButtonMute")
-                        || name.starts_with("ButtonUnMute")
+                    // The mute buttons show for the rows that offer them.
+                    let mute = |prefix: &str| {
+                        let row = name.strip_prefix(prefix)?.parse::<usize>().ok()?;
+                        Some(rows.get(row).and_then(|r| r.mute).map(|(_, m)| m))
+                    };
+                    match (mute("ButtonMute"), mute("ButtonUnMute")) {
+                        (Some(muted), _) => muted != Some(false),
+                        (_, Some(muted)) => muted != Some(true),
+                        _ => w.has("HIDDEN"),
+                    }
                 }
             }
         },
@@ -1726,6 +1750,18 @@ pub fn solo_list(
 pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action> {
     if window(player, &format!("{DIPLOMACY}ButtonHide")).is_some_and(|w| inside(cursor, rect(w))) {
         return Some(Action::Diplomacy);
+    }
+    // ButtonMute/ButtonUnMute: GameSlot::mute for the row's slot.
+    for (i, row) in diplomacy_rows(player).iter().enumerate() {
+        let Some((slot, muted)) = row.mute else {
+            continue;
+        };
+        let button = if muted { "ButtonUnMute" } else { "ButtonMute" };
+        if window(player, &format!("{DIPLOMACY}{button}{i}"))
+            .is_some_and(|w| inside(cursor, rect(w)))
+        {
+            return Some(Action::Mute(slot, !muted));
+        }
     }
     window(player, &format!("{DIPLOMACY}Parent"))
         .is_some_and(|w| inside(cursor, rect(w)))
@@ -4442,6 +4478,8 @@ fn captions(c: &mut Canvas, hud: &Hud, view: &View) {
         let Some(text) = core.caption(id) else {
             continue;
         };
+        // Drawable::setCaptionText filters the caption it shows.
+        let text = &player.control_bar.language_filter.filter_line(text);
         if player.beacons.hidden.contains(&id)
             || !crate::presentation::presented(core, &o.actor)
             || !crate::presentation::visible(player, view, o)
