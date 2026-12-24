@@ -1614,7 +1614,10 @@ fn helix_gattling_cannon_rides_and_fires() {
 
 /// FactionTriggered OCLUpdate: the Reinforcement Pad's timer starts once a playable
 /// side controls it, and when it runs out its controller's FactionOCL sends that
-/// side's cargo plane in from the nearest map edge to drop a tank on the pad.
+/// side's cargo plane in from the nearest map edge to drop a tank on the pad. The
+/// pad's DefaultProductionExitUpdate has UseSpawnRallyPoint, so the landed tank of a
+/// human player (ParachuteContain::onRemoving) leaves by the pad's door to its
+/// natural rally point and on to the rally point the player set on the pad.
 #[test]
 fn reinforcement_pad_delivers_its_controllers_faction_tank() {
     play(json!({
@@ -1625,11 +1628,14 @@ fn reinforcement_pad_delivers_its_controllers_faction_tank() {
         "objects": [
             [900, 1, "TechReinforcementPad", [1000.0, 1000.0, 40.0]],
         ],
+        "messages": [
+            [10, 1, {"type": "set_rally_point", "object": 900, "position": [1300.0, 900.0, 0.0]}],
+        ],
         "expect": [
             {"tick": 3599, "object": 905, "see": "Two minutes after China took the pad nothing came yet", "removed": true},
             {"tick": 3610, "object": 905, "see": "China's cargo plane comes in from the nearest edge", "unit": "ChinaJetCargoPlane", "near": [1000.0, -342.0], "within": 20},
             {"tick": 3610, "object": 906, "see": "carrying China's reinforcement tank", "unit": "ChinaTankBattleMaster", "inside": 907},
-            {"tick": 4500, "object": 906, "see": "The Battlemaster landed on the pad", "near": [1000.0, 1004.0], "within": 10, "inside": 0},
+            {"tick": 4500, "object": 906, "see": "The landed Battlemaster drove out to the pad's rally point", "near": [1300.0, 900.0], "within": 10, "inside": 0},
         ],
     }));
 }

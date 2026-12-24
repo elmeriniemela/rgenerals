@@ -594,8 +594,40 @@ impl Store {
         use rsage_sim::production::{Doors, Exit};
         let thing = self.thing(name)?;
         let module = |class: &str| thing.behaviors.iter().find(|m| m.module.name == class);
+        let spawn_rally = module("DefaultProductionExitUpdate").filter(|m| {
+            m.module
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "UseSpawnRallyPoint")
+                .is_some_and(|e| matches!(e.value, Value::Bool(true)))
+        });
         let Some(update) = module("ProductionUpdate") else {
-            return Ok(None);
+            // UseSpawnRallyPoint without production (the Reinforcement Pad): only the
+            // exit's create and natural rally points matter.
+            let Some(exit) = spawn_rally else {
+                return Ok(None);
+            };
+            let point =
+                |token: &str| match exit.module.fields.iter().rev().find(|e| e.token == token) {
+                    Some(e) => match &e.value {
+                        Value::Reals(v) if v.len() == 3 => [v[0], v[1], v[2]],
+                        _ => [0.0; 3],
+                    },
+                    None => [0.0; 3],
+                };
+            return Ok(Some(rsage_sim::production::Spec {
+                exit: Exit::Default,
+                doors: None,
+                max_queue: 1,
+                quantity: vec![],
+                complete_frames: 0,
+                create_point: point("UnitCreatePoint"),
+                natural_rally: point("NaturalRallyPoint"),
+                upgrades: vec![],
+                grant_stealth: 0,
+                spawn_rally: true,
+            }));
         };
         let last = |m: &rsage_assets::data::objects::ModuleInfo, token: &str| {
             m.module
@@ -673,9 +705,6 @@ impl Store {
             }),
             _ => return Ok(None),
         };
-        if matches!(last(exit, "UseSpawnRallyPoint"), Some(Value::Bool(true))) {
-            return Ok(None);
-        }
         let quantity = update
             .module
             .fields
@@ -705,6 +734,7 @@ impl Store {
                 Some(Value::UInt(n)) if supply_center => n,
                 _ => 0,
             },
+            spawn_rally: spawn_rally.is_some(),
         }))
     }
     /// Upgrades the template's command set can research (`Object::canProduceUpgrade`).

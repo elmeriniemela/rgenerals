@@ -620,7 +620,78 @@ impl World {
         if before_exit {
             self.ai_unit_produced(producer, id);
         }
-        // The natural rally point, then the player's rally point when set.
+        self.follow_production_exit(producer, id, spec, position, angle);
+        if let prod::Exit::Queue(queue) = spec.exit {
+            let q = self.queue_mut(producer);
+            q.exit_delay = queue.delay;
+            if q.bursts_used < queue.initial_burst {
+                q.bursts_used += 1;
+            }
+        }
+        // SupplyTruckAIInterface::setForceWantingState(true).
+        if let Some(truck) = self.objects[created_index]
+            .as_mut()
+            .unwrap()
+            .ai
+            .as_mut()
+            .and_then(Ai::truck_mut)
+        {
+            truck.force_wanting = true;
+        }
+        // SupplyCenterProductionExitUpdate's GrantTemporaryStealth.
+        self.grant_temporary_stealth(producer, id, spec.grant_stealth);
+        if !before_exit {
+            self.ai_unit_produced(producer, id);
+        }
+        self.score_built(id, true);
+        self.academy_unit_produced(producer, id);
+        Some(id)
+    }
+    /// `ParachuteContain::onRemoving`'s spawn rally point: a landed rider whose
+    /// transport's producer has a UseSpawnRallyPoint exit (the Reinforcement Pad)
+    /// leaves by that exit's `exitObjectViaDoor`. False when there is none.
+    pub(super) fn exit_via_spawn_rally(&mut self, rider: u32) -> bool {
+        let producer = self
+            .object(rider)
+            .and_then(|o| self.object(o.producer))
+            .and_then(|t| self.object(t.producer));
+        let Some((pad, template, position, layer)) =
+            producer.map(|p| (p.actor.id, p.template, p.position, Self::object_layer(p)))
+        else {
+            return false;
+        };
+        let Some(spec) = self
+            .production
+            .as_ref()
+            .and_then(|s| s.specs[template].clone())
+            .filter(|s| s.spawn_rally)
+        else {
+            return false;
+        };
+        let angle = self.partition.as_ref().unwrap().entry(pad).unwrap().angle;
+        let mut at = crate::supply::to_world(position, angle, spec.create_point);
+        at[2] = self
+            .terrain
+            .as_ref()
+            .map_or(0.0, |t| t.layer_height(at[0], at[1], layer));
+        let _ = self.set_position(rider, at);
+        let _ = self.set_orientation(rider, angle);
+        let ri = self.index(rider).unwrap();
+        self.set_object_layer(ri, layer);
+        self.follow_production_exit(pad, rider, &spec, position, angle);
+        true
+    }
+    /// The exit path of `exitObjectViaDoor`: the natural rally point, then the
+    /// player's rally point when set, followed by `aiFollowExitProductionPath`.
+    fn follow_production_exit(
+        &mut self,
+        producer: u32,
+        id: u32,
+        spec: &prod::Spec,
+        position: [f32; 3],
+        angle: f32,
+    ) {
+        let template = self.object(id).unwrap().template;
         let mut natural = spec.natural_rally;
         let default_like = matches!(spec.exit, prod::Exit::Default | prod::Exit::Queue(_));
         if default_like {
@@ -673,31 +744,6 @@ impl World {
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.follow_exit_path(view, id, rng, effects, ctx, path, producer, mobile, true)
         });
-        if let prod::Exit::Queue(queue) = spec.exit {
-            let q = self.queue_mut(producer);
-            q.exit_delay = queue.delay;
-            if q.bursts_used < queue.initial_burst {
-                q.bursts_used += 1;
-            }
-        }
-        // SupplyTruckAIInterface::setForceWantingState(true).
-        if let Some(truck) = self.objects[index]
-            .as_mut()
-            .unwrap()
-            .ai
-            .as_mut()
-            .and_then(Ai::truck_mut)
-        {
-            truck.force_wanting = true;
-        }
-        // SupplyCenterProductionExitUpdate's GrantTemporaryStealth.
-        self.grant_temporary_stealth(producer, id, spec.grant_stealth);
-        if !before_exit {
-            self.ai_unit_produced(producer, id);
-        }
-        self.score_built(id, true);
-        self.academy_unit_produced(producer, id);
-        Some(id)
     }
     /// The parking spec of an airfield producer.
     pub(super) fn parking_spec(&self, producer: u32) -> Option<&prod::ParkingSpec> {

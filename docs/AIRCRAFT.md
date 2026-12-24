@@ -344,8 +344,7 @@ target plus DropOffset for each payload item and destroys the item (`DeliveringS
 only the unreferenced SUPERWEAPON_NapalmStrike list sets it). HeightDieUpdate's
 DestroyAttachedParticlesAtHeight is not modelled: only the four bomb gases set it, and
 they have no draw module and no particle system attached by their ignite FX, so there is
-nothing to destroy. Not ported: UseSpawnRallyPoint (only a non-USA reinforcement pad
-sets it). Temp weapons deal blast
+nothing to destroy. Temp weapons deal blast
 damage at once. Delivered objects set the `SpecialPowerCompletionDie` creator (see
 [SCRIPTS](SCRIPTS.md#faction-script-calls)). The nugget's DeliveryDecal of
 DeliveryDecalRadius shows at the target from `deliverToPosition` until
@@ -589,6 +588,12 @@ starts only once a playable side controls the object, and restarts whenever cont
 passes to another one. When it runs out, the controller's Side picks the
 `FactionOCL` list. In `aircraft::reinforcement_pad_delivers_its_controllers_faction_tank`,
 China's cargo plane comes in from the nearest edge and drops a Battlemaster on the pad.
+The pad's DefaultProductionExitUpdate has UseSpawnRallyPoint and no ProductionUpdate:
+it keeps a rally point (AUTO_RALLYPOINT) but is not a skirmish AI factory. A human
+player's rider whose transport's producer has such an exit lands (ParachuteContain::
+onRemoving), is placed at the pad's UnitCreatePoint facing the pad's way and follows
+the exit path to the natural rally point plus two cells, then to the rally point; a
+skirmish AI's rider hunts instead.
 `FloatUpdate`: an enabled float (set by an OCL's FLOATING disposition, because every
 stock module says `Enabled = No`) sits on the highest water table under it, and the
 viewer rocks every floating drawable like a buoy by `sin(frame · 0.0291) · 0.05` yaw

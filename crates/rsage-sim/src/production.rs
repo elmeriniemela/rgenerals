@@ -205,6 +205,11 @@ pub struct Spec {
     /// SupplyCenterProductionExitUpdate GrantTemporaryStealth, in frames.
     #[serde(default)]
     pub grant_stealth: u32,
+    /// A DefaultProductionExitUpdate with UseSpawnRallyPoint and no ProductionUpdate
+    /// (the Reinforcement Pad): it produces nothing, but keeps a rally point and lets
+    /// the riders its deliveries parachute down leave by its door.
+    #[serde(default)]
+    pub spawn_rally: bool,
 }
 
 /// ProductionEntry for a unit.

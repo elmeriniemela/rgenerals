@@ -2865,9 +2865,7 @@ impl World {
         if self.objects[ri].as_ref().unwrap().ai.is_some() {
             if self.ai_controlled(rider) {
                 self.hunt_order(rider, CommandSource::Ai);
-            } else {
-                // The producer's spawn rally point (UseSpawnRallyPoint) is only a
-                // reinforcement pad's; no stock USA delivery has one.
+            } else if !self.exit_via_spawn_rally(rider) {
                 self.build_idle(rider);
             }
         }

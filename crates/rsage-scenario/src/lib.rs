@@ -1102,7 +1102,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .collect::<Result<Vec<_>>>()?;
             let producers = templates
                 .iter()
-                .map(|t| Ok(store.production_spec(vfs, &t.name)?.is_some()))
+                // AIPlayer::newMap's factories have a ProductionUpdate.
+                .map(|t| {
+                    Ok(store
+                        .production_spec(vfs, &t.name)?
+                        .is_some_and(|s| !s.spawn_rally))
+                })
                 .collect::<Result<Vec<_>>>()?;
             let ai_players: Vec<u32> = ai_setups.iter().map(|s| s.player).collect();
             initial
