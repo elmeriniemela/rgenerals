@@ -207,6 +207,7 @@ fn world() -> World {
                 upgrades: vec![],
                 grant_stealth: 0,
                 spawn_rally: false,
+                exit_only: false,
             }),
             None,
         ]

@@ -360,6 +360,23 @@ fn gla_stinger_site_soldiers_stand_on_their_spawn_points() {
     }));
 }
 
+/// The Toxin General's Stinger Site has no ProductionUpdate, yet SpawnBehavior still
+/// exits its soldiers by getObjectExitInterface: its SpawnPointProductionExitUpdate holds
+/// them on the bones like the ordinary site's.
+#[test]
+fn toxin_stinger_site_soldiers_stand_on_their_spawn_points() {
+    play(json!({
+        "objects": [
+            [1, 1, "Chem_GLAStingerSite", [1000, 1000, 40.0]],
+        ],
+        "expect": [
+            {"tick": 30, "object": 2, "see": "One soldier stands on SpawnPoint01", "unit": "Chem_GLAInfantryStingerSoldier", "near": [1014, 1007], "within": 1},
+            {"tick": 300, "object": 2, "see": "and stays put", "state": "AI_IDLE", "near": [1014, 1007], "within": 1},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// Camo Netting on a Stinger Site gives its current soldiers CAN_STEALTH too
 /// (StealthUpgrade's giveSlavesStealthUpgrade), and the site hides only while every
 /// soldier may (SpawnBehavior::areAllSlavesStealthed).

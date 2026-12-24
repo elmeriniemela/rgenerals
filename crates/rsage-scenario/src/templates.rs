@@ -602,7 +602,41 @@ impl Store {
                 .find(|e| e.token == "UseSpawnRallyPoint")
                 .is_some_and(|e| matches!(e.value, Value::Bool(true)))
         });
+        let spawn_point = module("SpawnPointProductionExitUpdate");
         let Some(update) = module("ProductionUpdate") else {
+            // A SpawnPointProductionExitUpdate without production (the Toxin and
+            // Demolition Stinger Sites): SpawnBehavior::createSpawn still exits by
+            // getObjectExitInterface, holding each soldier at its bone.
+            if let Some(m) = spawn_point
+                && module("SpawnBehavior").is_some()
+            {
+                let prefix = match m
+                    .module
+                    .fields
+                    .iter()
+                    .rev()
+                    .find(|e| e.token == "SpawnPointBoneName")
+                {
+                    Some(Entry {
+                        value: Value::Str(s),
+                        ..
+                    }) => s.clone(),
+                    _ => String::new(),
+                };
+                return Ok(Some(rsage_sim::production::Spec {
+                    exit: Exit::SpawnPoint(self.numbered_bones(vfs, name, &prefix, 10)?),
+                    doors: None,
+                    max_queue: 1,
+                    quantity: vec![],
+                    complete_frames: 0,
+                    create_point: [0.0; 3],
+                    natural_rally: [0.0; 3],
+                    upgrades: vec![],
+                    grant_stealth: 0,
+                    spawn_rally: false,
+                    exit_only: true,
+                }));
+            }
             // UseSpawnRallyPoint without production (the Reinforcement Pad): only the
             // exit's create and natural rally points matter.
             let Some(exit) = spawn_rally else {
@@ -627,6 +661,7 @@ impl Store {
                 upgrades: vec![],
                 grant_stealth: 0,
                 spawn_rally: true,
+                exit_only: true,
             }));
         };
         let last = |m: &rsage_assets::data::objects::ModuleInfo, token: &str| {
@@ -637,7 +672,6 @@ impl Store {
                 .find(|e| e.token == token)
                 .map(|e| e.value.clone())
         };
-        let spawn_point = module("SpawnPointProductionExitUpdate");
         let (exit_kind, exit) = match (
             module("SupplyCenterProductionExitUpdate"),
             module("DefaultProductionExitUpdate"),
@@ -735,6 +769,7 @@ impl Store {
                 _ => 0,
             },
             spawn_rally: spawn_rally.is_some(),
+            exit_only: false,
         }))
     }
     /// Upgrades the template's command set can research (`Object::canProduceUpgrade`).

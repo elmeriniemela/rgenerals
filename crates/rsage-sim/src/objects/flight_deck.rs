@@ -828,6 +828,7 @@ mod tests {
             upgrades: vec![],
             grant_stealth: 0,
             spawn_rally: false,
+            exit_only: false,
         };
         w.production = Some(prod::System {
             parking: Default::default(),

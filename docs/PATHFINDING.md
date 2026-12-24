@@ -75,7 +75,9 @@ Structure footprints are ported: `classifyObjectFootprint` and
 sphere radii, the impassable/pinched passes), `setTypeAsObstacle`/`removeObstacle`,
 `markZonesDirty`/`updateZonesForModify`, the obstacle branches of the movement
 predicates, `checkDestination`, `internalFindPath`'s goal re-zoning, the dozer
-allowance and `attackBlockedByObstacleCallback` in the attack line of sight. A frame
+allowance and `attackBlockedByObstacleCallback` in the attack line of sight (the
+attacker's own, its container's and its slaver's obstacles never block it, nor the
+victim's or its slaver's; `combat::stinger_site_soldiers_shoot_past_their_own_site`). A frame
 whose `m_nextFrameToCalculateZones` has come recalculates zones and processes no
 pathfind requests. `classifyFence` marks a one-tenth-cell-thick strip of `FenceWidth`
 along the object's facing, starting at `-FenceXOffset`, sampled every half cell.

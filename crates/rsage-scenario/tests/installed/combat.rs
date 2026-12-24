@@ -2392,3 +2392,23 @@ fn idle_quad_cannon_shoots_down_a_comanche() {
         ],
     }));
 }
+
+/// A Stinger Site's soldiers stand inside its footprint, yet the site never blocks
+/// their view (attackBlockedByObstacleCallback ignores the attacker's slaver): idle,
+/// they shoot down a Comanche and kill a Crusader.
+#[test]
+fn stinger_site_soldiers_shoot_past_their_own_site() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAStingerSite", [1150.0, 800.0, 0.0]],
+            [5, 2, "AmericaTankCrusader", [1300.0, 800.0, 0.0]],
+            [6, 2, "AmericaVehicleComanche", [1250.0, 860.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 50, "object": 6, "see": "Missiles already hit the Comanche", "health": 103},
+            {"tick": 100, "object": 6, "see": "and shoot it down", "dead": true},
+            {"tick": 300, "object": 5, "see": "Then they turn on the Crusader", "health": 300},
+            {"tick": 600, "object": 5, "see": "and destroy it", "removed": true},
+        ],
+    }));
+}

@@ -210,6 +210,10 @@ pub struct Spec {
     /// the riders its deliveries parachute down leave by its door.
     #[serde(default)]
     pub spawn_rally: bool,
+    /// Only a ProductionExitUpdate, no ProductionUpdate (the Reinforcement Pad, the
+    /// Stinger Sites without one): an exit interface for spawns and deliveries.
+    #[serde(default)]
+    pub exit_only: bool,
 }
 
 /// ProductionEntry for a unit.

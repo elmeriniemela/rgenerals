@@ -1080,6 +1080,7 @@ fn gone_target(id: u32, victim: u32) -> motion::AttackTarget {
             victim: None,
             victim_pos: [0.0; 3],
             container: 0,
+            slaver: 0,
         },
         within_range: false,
         leech: false,

@@ -222,8 +222,10 @@ members; `SpawnedRequireSpawner` members die with it. Slaves follow through `Sla
 SpawnPointBoneName01.. pristine bone (at most ten); with none free, no spawn is made.
 `exitObjectViaDoor` puts the spawn on that bone at ground height, facing the parent's
 angle plus the bone's Z rotation, and holds it there (DISABLED_HELD) until its master
-dies. It takes no produced units. Evidence
-`abilities::gla_stinger_site_soldiers_stand_on_their_spawn_points`.
+dies. It takes no produced units, and serves as the exit without a ProductionUpdate
+too (the Toxin, Demolition and hole-less sites). Evidence
+`abilities::gla_stinger_site_soldiers_stand_on_their_spawn_points` and
+`toxin_stinger_site_soldiers_stand_on_their_spawn_points`.
 
 Subset: a parent without a production exit stands its spawns in a ring. Orphan
 reclaiming (CanReclaimOrphans) is not ported; every stock spawner sets it to No.

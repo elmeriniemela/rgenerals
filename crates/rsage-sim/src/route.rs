@@ -836,6 +836,8 @@ pub struct Victim {
     pub bounding_radius: f32,
     /// GeometryInfo::getZDeltaToCenterPosition (0 for spheres, height/2 otherwise).
     pub center_offset: f32,
+    /// The victim's slaver (0: none), whose obstacle never blocks the view of it.
+    pub slaver: u32,
 }
 /// The current weapon and geometry inputs of findAttackPath/isAttackViewBlockedByObstacle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -855,6 +857,8 @@ pub struct AttackQuery {
     pub victim_pos: [f32; 3],
     /// The attacker's container (0: none), whose obstacle never blocks its view.
     pub container: u32,
+    /// The attacker's slaver (0: none): a Stinger Site never blocks its soldiers.
+    pub slaver: u32,
 }
 impl AttackQuery {
     /// WeaponTemplate::isContactWeapon (the attack range is already undersized).
@@ -4468,8 +4472,7 @@ impl Pathfinder {
         {
             return true;
         }
-        // attackBlockedByObstacleCallback along the 2D cell line (ground layers; no
-        // slaved attackers or victims).
+        // attackBlockedByObstacleCallback along the 2D cell line (ground layers).
         let victim_cell = self.get_cell_at(q.victim_pos);
         let (s, _) = self.world_to_cell(attacker_pos);
         let (e, _) = self.world_to_cell(q.victim_pos);
@@ -4479,8 +4482,11 @@ impl Pathfinder {
                 return false;
             }
             if pf.is_obstacle_present(to, q.shooter)
-                || q.victim.is_some_and(|v| pf.is_obstacle_present(to, v.id))
+                || q.victim.is_some_and(|v| {
+                    pf.is_obstacle_present(to, v.id) || pf.is_obstacle_present(to, v.slaver)
+                })
                 || pf.is_obstacle_present(to, q.container)
+                || pf.is_obstacle_present(to, q.slaver)
                 || pf.has_info(to) && pf.info(to).obstacle_transparent
                 || victim_cell.is_some_and(|vc| {
                     let id = if pf.has_info(vc) {

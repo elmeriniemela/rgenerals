@@ -7162,6 +7162,7 @@ impl World {
             victim: None,
             victim_pos: [0.0; 3],
             container: o.contained_by.unwrap_or(0),
+            slaver: o.slaver.unwrap_or(0),
         };
         let leech = o.leech[o.current_slot.get()];
         let Some(v) = self.object(victim) else {
@@ -7198,6 +7199,7 @@ impl World {
             position: at,
             bounding_radius: victim_radius,
             center_offset,
+            slaver: v.slaver.unwrap_or(0),
         });
         query.victim_pos = [at[0], at[1], ground];
         Some(motion::AttackTarget {

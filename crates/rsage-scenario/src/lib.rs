@@ -1106,7 +1106,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .map(|t| {
                     Ok(store
                         .production_spec(vfs, &t.name)?
-                        .is_some_and(|s| !s.spawn_rally))
+                        .is_some_and(|s| !s.exit_only))
                 })
                 .collect::<Result<Vec<_>>>()?;
             let ai_players: Vec<u32> = ai_setups.iter().map(|s| s.player).collect();
