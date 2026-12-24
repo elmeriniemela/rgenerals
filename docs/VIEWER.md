@@ -1147,8 +1147,8 @@ PointGroupClass::RenderVolumeParticle's six unattenuated copies, each a further
 first-particle size × 0.1 / 6 toward the camera
 (`particles::tests::volume_particles_draw_six_layers_toward_the_camera`).
 
-Not reached: DRAWABLE and SMUDGE Type particles (no stock system has either; the stock
-heat haze comes from `SMUD` textures), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
+Not reached: DRAWABLE and SMUDGE Type particles (only CarCrushGlassDebris is DRAWABLE,
+and nothing names it; the stock heat haze comes from `SMUD` textures), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
 whose MinParticlePriority WEAPON_EXPLOSION skips nothing), script FX (no stock
 skirmish script creates any) and crate FX (Crate.ini comments out every ExecuteFX).
 `BoneFXUpdate` with `BoneFXDamage` plays, for the current body damage state, its
@@ -1220,6 +1220,42 @@ full stock charge/fire cycle, sampled attachment locations, beam geometry and
 scorching through teardown on Tournament Desert. Existing stock-data gameplay tests
 cover the corresponding authoritative cannon, flashbang and aircraft lifecycles.
 
+### W3D emitters
+
+A W3DModelDraw state whose Model file holds a W3D_CHUNK_EMITTER prototype draws WW3D's
+own particle emitter instead of a mesh. The stock user is WaterSpray (model EXHydrant),
+which OCL_FireHydrantExplode leaves for five seconds where a fire hydrant is crushed.
+`ParticleEmitterDefClass::Load_W3D` reads the version-2 header, info, InfoV2 and
+property chunks and the rotation, frame and extra-info chunks, including the color-key
+fix-up of `Read_Props`. Per (object, draw module):
+- `ParticleEmitterClass` starts on the scene's first visibility check
+  (`Update_On_Visibilty`). The buffer joins the scene the frame after and then emits each
+  frame: a burst of BurstSize every `1000 / EmissionRate` ms of the 33 ms W3D frame
+  (`Create_New_Particles`, with its runaway-loop clamp), MaxEmissions counting down
+  to completion. Each particle starts in the CreationVolume (solid box, sphere, hollow
+  sphere or cylinder) with Velocity, VelRandom, OutwardVel and VelInherit, slerped and
+  lerped between the last and current transforms and timestamped by the remainder.
+- `ParticleBufferClass` moves them ballistically in milliseconds
+  (`Get_New_Particles`, `Kill_Old_Particles`, `Update_Non_New_Particles`) and kills
+  them at Lifetime, up to its `BurstSize · EmissionRate · (Lifetime + 1)` slots.
+- Color, opacity, size and frame follow `Reset_*`'s keyframes (keys at or past the
+  lifetime clipped, the last delta toward the first clipped key) plus per-slot random
+  tables of up to 32 entries; rotation integrates its rate keys with RotationRandom and
+  OrientationRandom (`Update_Visual_Particle_State`).
+- A drawable hidden from the local player (fog, a closed container) stops emitting;
+  when the object is gone, the airborne particles finish their flight
+  (`Emitter_Is_Dead`).
+
+They draw as `PointGroupClass` camera-facing quads or triangles with the frame-grid
+UVs, in the shader the blend functions name (opaque alpha-tested, additive,
+multiplicative or alpha). Evidence: source-derived `particles::w3d::tests` and local
+integration `particles::w3d::stock::stock_water_spray_emits_while_it_lives` and
+`w3d::emitter::tests::stock_hydrant_emitter_decodes` (rsage-assets). Not ported:
+camera culling stopping an off-screen emitter, the predictive particle LOD, and the
+line and line-group render modes and blur times (no stock emitter uses them); the
+random tables use the viewer's generator. EXDrtExp01 and EXLeafFall load the same way,
+but no INI names them.
+
 ## Weather
 
 `W3DSnowManager` draws a map's falling snow or rain. Weather.ini's `Weather` block
@@ -1249,7 +1285,11 @@ and WND gadget types by layouts. The ported sets are the dispatch code's own nam
 tokens `particles::Library::load` reads, `particles::Template::unported`,
 `w3d::READ_CHUNKS` and `scene::gadget_draw`. W3DDefaultDraw counts as ported: retail
 builds draw nothing with it (its model is LOAD_TEST_ASSETS only). Coverage inside a
-ported entry (fields, condition states, window names) is not inventoried.
+ported entry (fields, condition states, window names) is not inventoried. Content play
+cannot reach is left out: particle systems no definition names (CarCrushGlassDebris,
+the one DRAWABLE system) and the WOL online layouts, whose services are deferred
+([PLAN](PLAN.md#milestones)); WOLCustomLobby's VERTSLIDER IMAGE gadget is undrawn.
+The list is empty.
 
 ## Frame cost
 

@@ -5,10 +5,11 @@
 //! (by layout files), most reached first. The ported sets are the dispatch code's own
 //! names: `templates::MODEL_DRAWS` and each port's `DRAW`/`UPDATE` constants, the
 //! FXList nugget tokens, `Template::unported`, `w3d::READ_CHUNKS` and
-//! `scene::gadget_draw`.
+//! `scene::gadget_draw`. Content nothing reaches is left out: particle systems no
+//! definition names, and the online (WOL) layouts of the deferred online services.
 use crate::{draw_state, draw_state::debris, particles, prop, scene, sway, tree};
 use particles::{ropes, special, traces};
-use rsage_assets::data::{Catalog, Things, Value};
+use rsage_assets::data::{Catalog, Entry, Things, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The Draw modules some port draws.
@@ -25,6 +26,21 @@ fn draw_ported(name: &str) -> bool {
             draw_state::DEFAULT_DRAW,
         ]
         .contains(&name)
+}
+
+/// Every name a definition field mentions, lowercase: FX lists, modules, weapons and
+/// other systems (SlaveSystem, PerParticleAttachedSystem) start particle systems by name.
+fn named(fields: &[Entry], out: &mut BTreeSet<String>) {
+    for e in fields {
+        match &e.value {
+            Value::Block { fields, .. } => named(fields, out),
+            Value::Module(m) => named(&m.fields, out),
+            Value::Keyed(s, _) | Value::Slot(_, s) => {
+                out.insert(s.to_ascii_lowercase());
+            }
+            v => out.extend(particles::tokens(v).iter().map(|t| t.to_ascii_lowercase())),
+        }
+    }
 }
 
 /// Each unported entry's referrers, keyed by (unit, kind, name).
@@ -80,7 +96,14 @@ fn presentation_gaps() {
             }
         }
     }
+    let mut names = BTreeSet::new();
+    for block in &catalog.blocks {
+        named(&block.fields, &mut names);
+    }
     for block in catalog.of_kind("ParticleSystem") {
+        if !names.contains(&block.name().to_ascii_lowercase()) {
+            continue;
+        }
         let t = particles::Template::parse(block.name(), &block.fields);
         if let Some(feature) = t.unported() {
             add("particle systems", "Particle", feature.into(), block.name());
@@ -102,7 +125,8 @@ fn presentation_gaps() {
         }
     }
     for file in vfs.list("window/").unwrap() {
-        if !file.path.ends_with(".wnd") {
+        if !file.path.ends_with(".wnd") || file.path.rsplit('/').next().unwrap().starts_with("wol")
+        {
             continue;
         }
         let text = String::from_utf8_lossy(&vfs.read(&file.path).unwrap()).into_owned();
@@ -127,11 +151,5 @@ fn presentation_gaps() {
     for (count, unit, kind, name) in ranked {
         actual += &format!("{count:>5} {unit:<16} {kind:<13} {name}\n");
     }
-    assert_eq!(actual, &GAPS[1..], "\n{actual}");
+    assert_eq!(actual, "", "\n{actual}");
 }
-
-const GAPS: &str = r"
-    3 models           W3D chunk     EMITTER
-    1 particle systems Particle      Type DRAWABLE
-    1 layouts          WND gadget    VERTSLIDER IMAGE
-";

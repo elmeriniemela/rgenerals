@@ -1,27 +1,25 @@
-# Next: empty the 7c presentation-gap inventory
+# Next: AI matches on every official map
 
-7c is active ([PLAN](PLAN.md#milestones)). Its inventory,
-`inventory::presentation_gaps` ([VIEWER](VIEWER.md#presentation-gaps)), lists the
-stock content still drawn without a port, most reached first.
+Milestone 10 is active ([PLAN](PLAN.md#milestones)). Two stock AIs play Tournament
+Desert to 48,000 frames without an unported boundary (`skirmish::ai_match`), and
+`skirmish::map_backlogs` only loads each map. Other maps' terrain, map objects and
+scripts are not yet played through.
 
 ## Outcome
 
-- **W3D emitters** (exdrtexp01, exhydrant, exleaffall): `W3D_CHUNK_EMITTER`
-  (ParticleEmitterClass) render objects; WaterSpray's model EXHydrant is one.
-- **DRAWABLE particles** (CarCrushGlassDebris): each particle a Drawable of the
-  ParticleName template.
-- **VERTSLIDER IMAGE** (WOLCustomLobby.wnd): `W3DGadgetVerticalSliderImageDraw`.
-
-Each port removes its line from the pinned list and adds its name to the dispatch's
-ported set.
+- An installed inventory, `skirmish::map_match_backlogs`, plays two stock AIs (a
+  faction pair rotated per map) on every official MapCache.ini map with its map
+  objects and lists, per map, the `World::boundaries` reached and any panic, most
+  reached first.
+- Ports for what it lists, in the owning feature docs, until the list is empty.
 
 ## First reads
 
-- [VIEWER](VIEWER.md#particles) and [MODELS](MODELS.md).
-- In the original source: `W3DAssetManager`'s emitter prototypes and
-  `ParticleSystem::createParticle`.
+- [SCRIPTS](SCRIPTS.md#ai-suites) and `rsage_scenario::suite`.
+- `skirmish::ai_match` and `skirmish::map_backlogs` in `rsage-scenario`'s installed
+  tests.
 
 ## Acceptance
 
-`inventory::presentation_gaps` passes with the shortened list, and each port has its
-own exact-name test.
+`skirmish::map_match_backlogs` passes with an empty list, and each port has its own
+exact-name test.

@@ -19,6 +19,7 @@ pub(crate) mod special;
 mod streams;
 pub(crate) mod traces;
 mod vehicles;
+pub(crate) mod w3d;
 
 const MAX_KEYFRAMES: usize = 8;
 /// ParticleSys.h MAX_SIZE_BONUS.
@@ -1872,6 +1873,8 @@ pub struct Particles {
     leaflets: std::collections::HashSet<u32>,
     /// Per object and slot: the truck and tank draws' attached systems.
     vehicles: HashMap<(u32, usize), u32>,
+    /// W3D emitter render objects (`ParticleEmitterClass`) and their buffers.
+    pub(crate) w3d: w3d::Emitters,
 }
 impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
@@ -1901,9 +1904,11 @@ impl Particles {
             hit_times: HashMap::new(),
             leaflets: Default::default(),
             vehicles: HashMap::new(),
+            w3d: Default::default(),
         }
     }
     pub fn reset(&mut self) {
+        self.w3d = Default::default();
         self.systems.clear();
         self.tracked.clear();
         self.lights.clear();
@@ -2139,6 +2144,7 @@ impl Particles {
         self.hooks(scene);
         laps.lap("particle hooks");
         self.update(scene);
+        self.w3d_frame(scene);
         self.lights.frame();
     }
     fn hooks(&mut self, scene: &Scene) {
@@ -3214,6 +3220,7 @@ pub fn geometry(
             }),
         }
     }
+    w3d::geometry(particles, right, up, view, &mut vertices, &mut batches);
     traces::geometry(particles, eye, lift, &mut vertices, &mut batches);
     special::geometry(particles, eye, lift, &mut vertices, &mut batches);
     for (style, points) in &particles.lines {
@@ -3241,7 +3248,18 @@ pub fn load_textures(
     names.extend(bar.radius_cursors.values().map(|c| c.texture.clone()));
     names.extend(bar.decal_textures.iter().cloned());
     names.extend(lib.special.textures());
-    let mut images: Vec<_> = names
+    let mut images = images(vfs, names);
+    images.push(Image {
+        name: "vfx-white".into(),
+        width: 1,
+        height: 1,
+        rgba: vec![255; 4],
+    });
+    images
+}
+/// The named textures the install has, decoded.
+pub fn images(vfs: &rsage_assets::vfs::VirtualFileSystem, names: Vec<String>) -> Vec<Image> {
+    names
         .into_iter()
         .filter_map(|name| {
             let t = rsage_assets::texture::load(vfs, &name).ok()?;
@@ -3252,14 +3270,7 @@ pub fn load_textures(
                 rgba: t.image.rgba,
             })
         })
-        .collect();
-    images.push(Image {
-        name: "vfx-white".into(),
-        width: 1,
-        height: 1,
-        rgba: vec![255; 4],
-    });
-    images
+        .collect()
 }
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =

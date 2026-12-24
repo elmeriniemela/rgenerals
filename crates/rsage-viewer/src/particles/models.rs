@@ -64,6 +64,9 @@ pub struct Models {
     pub active: bool,
     /// Each (object, draw module)'s last sample, reused while its inputs repeat.
     pub(super) sampled: HashMap<(u32, usize), Sampled>,
+    /// Models whose render object is a W3D particle emitter (`Create_Render_Obj` of
+    /// a W3D_CHUNK_EMITTER prototype).
+    pub emitters: HashMap<String, Arc<w3d::emitter::EmitterDef>>,
 }
 impl Models {
     pub fn prepare(
@@ -75,12 +78,20 @@ impl Models {
         let mut keys: Vec<String> = vec![];
         for state in bindings.iter().flat_map(|(_, b)| &b.states) {
             let key = state.model.to_ascii_lowercase();
-            if !key.is_empty() && !self.assets.contains_key(&key) && !keys.contains(&key) {
+            if !key.is_empty()
+                && !self.assets.contains_key(&key)
+                && !self.emitters.contains_key(&key)
+                && !keys.contains(&key)
+            {
                 keys.push(key);
             }
         }
         let loaded = crate::par_map(&keys, |key| {
-            let model = w3d::load(vfs, &format!("art/w3d/{key}.w3d")).ok()?;
+            let path = format!("art/w3d/{key}.w3d");
+            let model = match w3d::load(vfs, &path) {
+                Ok(model) => model,
+                Err(_) => return w3d::emitter::load(vfs, &path).ok().map(Err),
+            };
             let bind = animation::bind_clip(&model).ok()?;
             let names = animation::hierarchy(&model).map_or_else(
                 |_| HashMap::new(),
@@ -90,16 +101,22 @@ impl Models {
                         .collect()
                 },
             );
-            Some(Model {
+            Some(Ok(Model {
                 model,
                 bind,
                 clips: HashMap::new(),
                 names: Arc::new(names),
-            })
+            }))
         });
         for (key, model) in keys.into_iter().zip(loaded) {
-            if let Some(model) = model {
-                self.assets.insert(key, model);
+            match model {
+                Some(Ok(model)) => {
+                    self.assets.insert(key, model);
+                }
+                Some(Err(emitter)) => {
+                    self.emitters.insert(key, Arc::new(emitter));
+                }
+                None => {}
             }
         }
         let mut clips: Vec<(String, String)> = vec![];
@@ -156,6 +173,16 @@ impl Particles {
     ) {
         self.models.prepare(vfs, bindings);
     }
+    /// The W3D emitter models' textures.
+    pub fn emitter_textures(&self) -> Vec<String> {
+        let mut names: Vec<String> = (self.models.emitters.values())
+            .map(|d| d.texture.to_ascii_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
     /// Called after the draw bindings advance, before particle emission. State
     /// changes destroy old emitters; animated attachments move existing emitters.
     pub fn model_frame(
@@ -163,6 +190,25 @@ impl Particles {
         bindings: &[(String, Binding)],
         core: &rsage_sim::objects::World,
     ) {
+        self.w3d.wanted.clear();
+        for (d, (_, binding)) in bindings.iter().enumerate() {
+            for track in &binding.tracks {
+                let Some(def) = binding
+                    .state(track)
+                    .and_then(|s| self.models.emitters.get(&s.model.to_ascii_lowercase()))
+                else {
+                    continue;
+                };
+                let Some(o) = core.object(track.id) else {
+                    continue;
+                };
+                let mut m = core.object_transform(track.id).unwrap_or(IDENTITY);
+                set_translation(&mut m, o.position);
+                let shown = !(core.missile(track.id).is_some_and(|m| m.hidden)
+                    || (core.enclosed(track.id) && !core.parachuting(track.id)));
+                self.w3d.wanted.push(((track.id, d), def.clone(), m, shown));
+            }
+        }
         self.models.active = !self.models.assets.is_empty();
         if !self.models.active {
             return;

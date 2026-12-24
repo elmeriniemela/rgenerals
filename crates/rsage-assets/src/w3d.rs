@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 pub mod animation;
+pub mod emitter;
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_VERTICES: usize = 500_000;
@@ -1012,15 +1013,25 @@ fn hlod(chunk: &Chunk<'_>) -> Result<Hlod> {
     })
 }
 /// W3D_CHUNK_MESH, W3D_CHUNK_HIERARCHY, W3D_CHUNK_ANIMATION,
-/// W3D_CHUNK_COMPRESSED_ANIMATION, W3D_CHUNK_HLOD and W3D_CHUNK_BOX: the top-level
-/// chunks `decode` and `animation` read; every other top-level chunk is skipped.
+/// W3D_CHUNK_COMPRESSED_ANIMATION, W3D_CHUNK_EMITTER, W3D_CHUNK_HLOD and W3D_CHUNK_BOX:
+/// the top-level chunks `decode`, `animation` and `emitter` read; every other
+/// top-level chunk is skipped.
 pub const MESH: u32 = 0;
 pub const HIERARCHY: u32 = 0x100;
 pub const ANIMATION: u32 = 0x200;
 pub const COMPRESSED_ANIMATION: u32 = 0x280;
+pub const EMITTER: u32 = 0x500;
 pub const HLOD: u32 = 0x700;
 pub const BOX: u32 = 0x740;
-pub const READ_CHUNKS: &[u32] = &[MESH, HIERARCHY, ANIMATION, COMPRESSED_ANIMATION, HLOD, BOX];
+pub const READ_CHUNKS: &[u32] = &[
+    MESH,
+    HIERARCHY,
+    ANIMATION,
+    COMPRESSED_ANIMATION,
+    EMITTER,
+    HLOD,
+    BOX,
+];
 /// `w3d_file.h`'s name of a top-level chunk id.
 pub fn chunk_name(id: u32) -> String {
     match id {

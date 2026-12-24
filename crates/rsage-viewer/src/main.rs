@@ -3313,6 +3313,7 @@ fn present_value(
         .map(|t| t.image);
     let mut particles = particles::Particles::new(Arc::new(library));
     particles.prepare_models(vfs, &player.model_states);
+    (terrain.particle_images).extend(particles::images(vfs, particles.emitter_textures()));
     player.particles = Some(particles);
     progress(70);
     // The templates whose drawables carry a SwayClientUpdate.

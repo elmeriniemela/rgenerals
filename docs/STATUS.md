@@ -1,11 +1,11 @@
 # Status: capabilities and coverage
 
-Milestones 1, 2, 4, 5, 6, 7a, 8 and 9 of [PLAN](PLAN.md#milestones) are done (4 to 6
-for USA; 7a's backlogs and stock AI landmarks, 8's campaigns and Generals' Challenge
+Milestones 1, 2, 4, 5, 6, 7a, 7c, 8 and 9 of [PLAN](PLAN.md#milestones) are done (4
+to 6 for USA; 7a's backlogs and stock AI landmarks, 7c's empty
+[inventory](VIEWER.md#presentation-gaps), 8's campaigns and Generals' Challenge
 opponents in [SCRIPTS](SCRIPTS.md#players-and-teams), 9's saves, replays, LAN games
 ([NETWORK](NETWORK.md)) and AI suites ([SCRIPTS](SCRIPTS.md#ai-suites))); 3 is folded
-into 7c. 7c is active: its [inventory](VIEWER.md#presentation-gaps) starts with
-W3D emitter chunks (3 models), DRAWABLE particles and an image vertical slider.
+into 7c. 10 is active.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
