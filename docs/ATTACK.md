@@ -808,7 +808,8 @@ viewer draws them with their W3DLaserDraw and LaserUpdate systems while they exi
 What the player sees and hears: the unit shows UNPACKING while unpacking, RAISING_FLAG through an
 infantry capture's preparation, FIRING_A while a hack types, and PACKING while packing; each clears
 when its time ends or the ability stops, and the animation is stretched to that time
-(`setAnimationCompletionTime`). UnpackSound, PackSound, TriggerSound and PrepSoundLoop (for the
+(`setAnimationCompletionTime`; inside a transition toward a plain state the time splits by
+the two clips' natural durations, `draw_state::tests::completion_time_splits_over_a_transition`). UnpackSound, PackSound, TriggerSound and PrepSoundLoop (for the
 whole preparation) play at the unit; the stock Ranger names none of them. A successful pack plays
 VoiceTaskComplete (the Black Lotus's own completion voices). With DoCaptureFX the target flashes in
 the capturer's house color, saturated by SelectionFlashSaturationFactor (`flashAsSelected`, added
@@ -840,9 +841,7 @@ A planted charge plays its StickyBombCreated sound, then UnitBombPing every seco
 before it blows; a remote charge pings from a second after planting
 (`abilities::planted_charges_ping_their_countdown`).
 
-Not ported:
-splitting the completion time
-over a transition animation and shroud checks on targets.
+Not ported: shroud checks on targets.
 
 ### Sabotage
 

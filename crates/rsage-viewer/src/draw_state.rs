@@ -43,6 +43,9 @@ pub struct Track {
     pub id: u32,
     pub current: Option<usize>,
     pub pending: Option<usize>,
+    /// `m_nextStateAnimLoopDuration`: the completion time's share left for the state
+    /// after a transition.
+    next_duration: Option<u32>,
     pub animation: Option<usize>,
     playing: Option<String>,
     mode: String,
@@ -85,6 +88,7 @@ impl Track {
             id,
             current: None,
             pending: None,
+            next_duration: None,
             animation: None,
             playing: None,
             mode: "MANUAL".into(),
@@ -340,6 +344,7 @@ impl Binding {
                 && !track.complete
             {
                 track.pending = Some(requested);
+                track.next_duration = None;
                 return false;
             }
             if current != requested
@@ -378,11 +383,34 @@ impl Binding {
         track.current = Some(requested);
         track.revision = track.revision.wrapping_add(1);
         track.pending = pending;
+        track.next_duration = None;
         self.adjust(track, previous, fraction);
         true
     }
+    /// `W3DModelDraw::setAnimationCompletionTime`: in a transition with a plain state
+    /// after it, the frames split by the two states' first clips' natural durations,
+    /// the second share kept for when the transition completes.
+    fn set_completion(&self, track: &mut Track, frames: u32) {
+        let natural = |state: usize| {
+            let a = self.states[state].animations.first()?;
+            let m = self.metrics.get(&a.name)?;
+            (m.fps > 0).then(|| m.frames as f32 * 1000.0 / m.fps as f32)
+        };
+        if let (Some(current), Some(next)) = (track.current, track.pending)
+            && self.states[current].transition.is_some()
+            && self.states[next].transition.is_none()
+            && let (Some(t1), Some(t2)) = (natural(current), natural(next))
+        {
+            let first = ((frames as f32 * t1) / (t1 + t2)).floor() as u32;
+            self.set_duration(track, first);
+            track.next_duration = Some(frames - first);
+        } else {
+            self.set_duration(track, frames);
+        }
+    }
     /// W3DModelDraw::setAnimationLoopDuration, including ceil to milliseconds.
     fn set_duration(&self, track: &mut Track, frames: u32) {
+        track.next_duration = None;
         let Some(metrics) = self.metrics(track) else {
             return;
         };
@@ -422,7 +450,7 @@ impl Binding {
         track: &mut Track,
         flags: &[&str],
         speed: f32,
-        duration: Option<u32>,
+        duration: Option<(u32, bool)>,
         pause: bool,
     ) {
         let repeated = (track.matched.as_ref())
@@ -439,13 +467,19 @@ impl Binding {
             return;
         };
         let mut changed = self.request(track, requested);
-        if let Some(duration) = duration {
-            self.set_duration(track, duration);
+        match duration {
+            Some((frames, true)) => self.set_completion(track, frames),
+            Some((frames, false)) => self.set_duration(track, frames),
+            None => {}
         }
         self.set_pause(track, pause);
         if track.complete {
             if let Some(next) = track.pending.take() {
+                let deferred = track.next_duration.take();
                 changed |= self.request(track, next);
+                if let Some(frames) = deferred {
+                    self.set_duration(track, frames);
+                }
             }
             if let Some(current) = track.current {
                 let idle = track
@@ -803,7 +837,10 @@ impl Binding {
             });
             let duration =
                 if pre_attack_slot.is_some() && pre_attack_slot != tracks[at].pre_attack_slot {
-                    conditions.get(index).and_then(|c| c.pre_attack_frames)
+                    conditions
+                        .get(index)
+                        .and_then(|c| c.pre_attack_frames)
+                        .map(|f| (f, false))
                 } else if plan_phase != tracks[at].plan_phase
                     && plan.is_some_and(|(s, _)| {
                         matches!(
@@ -813,19 +850,20 @@ impl Binding {
                         )
                     })
                 {
-                    plan.map(|(_, duration)| duration)
+                    plan.map(|(_, duration)| (duration, false))
                 } else if sell_phase != 0 && sell_phase != tracks[at].sell_phase {
-                    Some(SELL_ANIMATION_FRAMES)
+                    Some((SELL_ANIMATION_FRAMES, false))
                 } else if ability_completion.is_some()
                     && ability_completion != tracks[at].ability_completion
                 {
-                    ability_completion.map(|(_, frames)| frames)
+                    // SpecialAbilityUpdate's setAnimationCompletionTime.
+                    ability_completion.map(|(_, frames)| (frames, true))
                 } else if let Some((state, frames)) = door
                     && Some(state) != tracks[at].door
                     && frames > 0
                 {
                     // MissileLauncherBuildingUpdate::switchToState.
-                    Some(frames)
+                    Some((frames, false))
                 } else {
                     None
                 };
@@ -1230,6 +1268,45 @@ mod tests {
         b.step_track_duration(&mut t, &["RUBBLE"], 0.0, None, true);
         b.step_track_duration(&mut t, &["RUBBLE"], 0.0, None, true);
         assert_eq!((t.mode.as_str(), t.frame), ("MANUAL", 0.0));
+    }
+    /// Source-derived W3DModelDraw::setAnimationCompletionTime: in a transition toward
+    /// a plain state the frames split by the two clips' natural durations; the
+    /// transition plays its share and the next state takes the rest once it starts.
+    /// A plain loop duration (setAnimationLoopDuration) keeps the whole time.
+    #[test]
+    fn completion_time_splits_over_a_transition() {
+        let mut idle = state(&[], "test.idle", "LOOP");
+        idle.transition_key = Some("idle".into());
+        let mut unpack = state(&["UNPACKING"], "test.unpack", "ONCE");
+        unpack.transition_key = Some("unpack".into());
+        let mut transition = state(&[], "test.turn", "ONCE");
+        transition.flags.clear();
+        transition.transition = Some(("idle".into(), "unpack".into()));
+        let b = binding(vec![idle, unpack], vec![transition]);
+        // 5 frames at 30 fps: 166.67 ms natural; 30 frames are 1000 ms.
+        let share = (5.0 * 1000.0 / 30.0) / 1000.0;
+        let mut t = Track::new(7);
+        b.step_track(&mut t, &[], 0.0);
+        b.step_track_duration(&mut t, &["UNPACKING"], 0.0, Some((60, true)), false);
+        assert_eq!(
+            (t.current, t.pending, t.next_duration),
+            (Some(2), Some(1), Some(30))
+        );
+        assert!((t.multiplier - share).abs() < 1e-6, "{}", t.multiplier);
+        while t.current == Some(2) {
+            b.step_track(&mut t, &["UNPACKING"], 0.0);
+        }
+        assert_eq!((t.current, t.next_duration), (Some(1), None));
+        assert!((t.multiplier - share).abs() < 1e-6, "{}", t.multiplier);
+        let mut t = Track::new(7);
+        b.step_track(&mut t, &[], 0.0);
+        b.step_track_duration(&mut t, &["UNPACKING"], 0.0, Some((60, false)), false);
+        assert_eq!(t.next_duration, None);
+        assert!(
+            (t.multiplier - share / 2.0).abs() < 1e-6,
+            "{}",
+            t.multiplier
+        );
     }
     /// Source-derived setModelState/doDrawModule: duplicate pending requests do not
     /// restart a transition; wait-to-finish retains the old pose and is interruptible.
