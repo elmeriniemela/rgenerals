@@ -425,16 +425,21 @@ impl World {
             {
                 return false;
             }
-            // PartitionFilterWithinAttackRange
+            // PartitionFilterWithinAttackRange: any slot's weapon in range (the
+            // Quad Cannon's anti-air gun outranges its ground gun).
             let radius = self.bounding_circle_radius(target.template).unwrap_or(0.0);
             let distance =
                 geometry::boundary_distance(position, target.position, my_radius, radius).0;
             if q.within_attack_range
-                && !geometry::within_range(
-                    distance,
-                    range_definition.attack_range * self.range_bonus(id),
-                    range_definition.minimum_range,
-                )
+                && !definition.slots.iter().flatten().any(|w| {
+                    w.range.as_ref().is_some_and(|r| {
+                        geometry::within_range(
+                            distance,
+                            r.attack_range * self.range_bonus(id),
+                            r.minimum_range,
+                        )
+                    })
+                })
             {
                 return false;
             }

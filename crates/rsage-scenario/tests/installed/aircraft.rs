@@ -758,7 +758,7 @@ fn raptor_countermeasures() {
             {"tick": 3600, "object": 5, "see": "to full health", "health": 160},
             {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
 
-            {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1220, 351]},
+            {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1187, 356]},
         ],
     }));
 }

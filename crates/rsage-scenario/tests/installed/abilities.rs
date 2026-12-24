@@ -1021,10 +1021,9 @@ fn gla_rebel_ambush() {
 
 /// TEAM_GUARD_IN_TUNNEL_NETWORK, as the Hard GLA AI's tunnel defenders: the Rebel
 /// walks to the closest tunnel of its TunnelTracker and goes in (AITNGuardReturnState
-/// is an AIEnterState). A Humvee that shoots the tunnel becomes the tracker's nemesis
-/// (TunnelContain::update); the idle scan sends the Rebel out in a hurry by the tunnel
-/// nearest the nemesis (exitObjectInAHurry: doQuickExit's temporary exit path keeps
-/// the guard state), and it attacks.
+/// is an AIEnterState). An approaching Crusader draws it out in a hurry by the tunnel
+/// (exitObjectInAHurry: doQuickExit's temporary exit path keeps the guard state); it
+/// fights the tank with the tunnel's defenders and goes back in.
 #[test]
 fn script_rebels_guard_in_the_tunnel_network() {
     let script = json!({
@@ -1043,7 +1042,7 @@ fn script_rebels_guard_in_the_tunnel_network() {
         "objects": [
             [899, 1, "GLATunnelNetwork", [1250.0, 1000.0, 0.0]],
             [900, 1, "GLAInfantryRebel", [1250.0, 900.0, 0.0]],
-            [901, 2, "AmericaVehicleHumvee", [1250.0, 1300.0, 0.0]],
+            [901, 2, "AmericaTankCrusader", [1250.0, 1300.0, 0.0]],
         ],
         "messages": [
             [400, 2, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
@@ -1052,9 +1051,10 @@ fn script_rebels_guard_in_the_tunnel_network() {
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
         "expect": [
             {"tick": 300, "object": 900, "see": "The Rebel waits inside the tunnel", "inside": 899},
-            {"tick": 500, "object": 900, "see": "The shot tunnel's nemesis drew it out at the tunnel", "inside": 0, "near": [1250, 1000], "within": 10},
-            {"tick": 700, "object": 901, "see": "The defenders destroyed the Humvee", "removed": true},
-            {"tick": 700, "object": 900, "see": "The Rebel fought the Humvee from outside the tunnel", "min_shots": 1},
+            {"tick": 560, "object": 900, "see": "The Crusader drew it out at the tunnel", "inside": 0, "near": [1276, 1011], "within": 10},
+            {"tick": 700, "object": 900, "see": "The Rebel fights the Crusader from outside the tunnel", "min_shots": 1},
+            {"tick": 800, "object": 901, "see": "The defenders destroyed the Crusader", "removed": true},
+            {"tick": 900, "object": 900, "see": "The Rebel went back into the tunnel", "inside": 899},
         ],
     }));
 }

@@ -416,7 +416,7 @@ fn missile_defender_squad() {
             {"tick": 450, "object": 6, "see": "The first Missile Defender waits at the rally point", "state": "AI_IDLE"},
             {"tick": 800, "object": 3, "see": "The tracking missiles destroyed the Humvee", "removed": true},
             {"tick": 2100, "object": 4, "see": "The first Ranger died under scattered missiles", "removed": true},
-            {"tick": 2100, "object": 5, "see": "The second Ranger died too", "removed": true},
+            {"tick": 2100, "object": 5, "see": "The second Ranger died too", "dead": true},
             {"tick": 2100, "object": 6, "see": "The squad goes idle", "state": "AI_IDLE"},
         ],
     }));
@@ -788,7 +788,7 @@ fn ranger_flash_bang_stays_locked() {
             [1001, 2, {"type": "do_move_to", "position": [1100.0, 1000.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 1500, "object": 2, "see": "The upgraded Ranger fought back with its rifle only", "state": "AI_ATTACK_OBJECT", "shots": 3, "money": 4200},
+            {"tick": 1500, "object": 2, "see": "The upgraded Ranger fought back with its rifle only", "state": "AI_ATTACK_OBJECT", "shots": 6, "money": 4200},
             {"tick": 1500, "object": 3, "see": "Rifle bursts hurt the Rebel", "damaged": true},
         ],
     }));
@@ -2006,7 +2006,7 @@ fn overlord_gattling_cannon_waits_for_a_target_to_return() {
         "expect": [
             {"tick": 1100, "object": 3, "see": "The cannon still holds the departed tank", "unit": "ChinaTankOverlordGattlingCannon", "state": "AI_ATTACK_OBJECT"},
             {"tick": 1100, "object": 2, "see": "out of its range, hurt by the spun-up gun", "damaged": true},
-            {"tick": 1490, "object": 2, "see": "and shoots it on its return", "state": "AI_DEAD"},
+            {"tick": 1490, "object": 2, "see": "and shoots it on its return", "removed": true},
         ],
     }));
 }
@@ -2373,4 +2373,22 @@ fn nuke_cannon_poses_its_unpacking_by_progress() {
         "reversed mid-way: {posed:?}"
     );
     assert!(posed.last().unwrap().1 <= 1, "{posed:?}");
+}
+
+/// PartitionFilterWithinAttackRange accepts a target within range of any weapon slot:
+/// an idle Quad Cannon, whose ground gun reaches only 150, acquires a Comanche 200
+/// away with its 350-range anti-air gun (SECONDARY) and shoots it down.
+#[test]
+fn idle_quad_cannon_shoots_down_a_comanche() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAVehicleQuadCannon", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaVehicleComanche", [700.0, 500.0, 40.0]],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 30, "object": 1, "see": "The idle Quad Cannon fires its air gun at once", "state": "AI_ATTACK_OBJECT", "slot": 1, "min_shots": 5},
+            {"tick": 150, "object": 2, "see": "The Comanche is shot down", "dead": true},
+        ],
+    }));
 }

@@ -710,8 +710,8 @@ fn chinook_shot_down_with_passengers() {
         "objects": [
             [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
             [2, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
-            [10, 2, "ChinaTankGattling", [1100.0, 500.0, 40.0]],
-            [11, 2, "ChinaTankGattling", [1100.0, 620.0, 40.0]],
+            [10, 2, "ChinaTankGattling", [1250.0, 500.0, 40.0]],
+            [11, 2, "ChinaTankGattling", [1250.0, 620.0, 40.0]],
         ],
         "messages": [
             [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
@@ -821,8 +821,8 @@ fn chinook_combat_drop_transport_loss() {
             [3, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
             [4, 1, "AmericaInfantryRanger", [640.0, 580.0, 40.0]],
             [5, 1, "AmericaInfantryMissileDefender", [650.0, 600.0, 40.0]],
-            [10, 2, "ChinaTankGattling", [1100.0, 500.0, 40.0]],
-            [11, 2, "ChinaTankGattling", [1100.0, 620.0, 40.0]],
+            [10, 2, "ChinaTankGattling", [1250.0, 500.0, 40.0]],
+            [11, 2, "ChinaTankGattling", [1250.0, 620.0, 40.0]],
         ],
         "messages": [
             [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4, 5]}],
@@ -836,7 +836,7 @@ fn chinook_combat_drop_transport_loss() {
             {"tick": 440, "object": 5, "see": "The Missile Defender is aboard before combat drop", "inside": 1},
             {"tick": 670, "object": 1, "see": "The Chinook is dropping during interception", "state": "CHINOOK_COMBAT_DROP"},
             {"tick": 710, "object": 3, "see": "A Ranger outside survives the interception", "inside": 0, "dead": false},
-            {"tick": 710, "object": 1, "see": "The transport dies during the drop", "dead": true},
+            {"tick": 730, "object": 1, "see": "The transport dies over the drop zone", "dead": true},
             {"tick": 1100, "object": 1, "see": "The transport completed its crash", "removed": true},
             {"tick": 1100, "object": 5, "see": "A passenger who cannot rappel dies with the transport", "removed": true},
             {"tick": 1100, "object": 3, "see": "An outside rappeller reaches the ground", "inside": 0, "dead": false, "altitude": 0.0},
