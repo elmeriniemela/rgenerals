@@ -1747,3 +1747,37 @@ fn scripted_tomahawk_follows_a_waypoint_path() {
         ],
     }));
 }
+
+/// Artillery Barrage 1's OCL_ArtilleryBarrage1 delivers its whole FormationSize of 12 invisible
+/// cannons (DeliverPayloadAIUpdate), each dropping its shell on the target circle.
+#[test]
+fn artillery_barrage_shells_the_target() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    crate::common::play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "ChinaCommandCenter", [1250.0, 700.0, 0.0]],
+            [902, 2, "AmericaTankCrusader", [1600.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_ArtilleryBarrage1"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponArtilleryBarrage", "position": [1600.0, 1000.0, 67.8125], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 430, "object": 902, "see": "The Crusader waits for the cannons", "health": 480},
+            {"tick": 445, "object": 902, "see": "Several shells already struck it", "health": 60},
+            {"tick": 455, "object": 902, "see": "and they kill it", "dead": true},
+        ],
+    }));
+}

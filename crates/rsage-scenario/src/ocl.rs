@@ -147,7 +147,8 @@ fn delivery(fields: &[Entry]) -> Delivery {
         .collect();
     Delivery {
         transport: text(fields, "Transport").unwrap_or_default(),
-        formation_size: int(fields, "FormationSize", 1),
+        // INI::parseUnsignedInt.
+        formation_size: uint(fields, "FormationSize", 1) as i32,
         formation_spacing: real(fields, "FormationSpacing", 25.0),
         convergence_factor: real(fields, "WeaponConvergenceFactor", 0.0),
         error_radius: real(fields, "WeaponErrorRadius", 0.0),
