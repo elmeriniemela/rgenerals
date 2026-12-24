@@ -770,6 +770,7 @@ impl Globals {
                     false,
                 ),
                 repulsed_distance: real(&ai, "RepulsedDistance", 0.0),
+                crushes_infantry: boolean(&ai, "AICrushesInfantry", true),
             },
         }
     }

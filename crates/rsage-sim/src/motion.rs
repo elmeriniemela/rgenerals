@@ -1298,6 +1298,28 @@ pub struct AttackTarget {
     /// cannotPossiblyAttackObject for the ported cases: the victim is
     /// OBJECT_STATUS_MASKED (getAbleToAttackSpecificObject is not possible).
     pub cannot_attack: bool,
+    /// AIAttackPursueTargetState's inputs (the attack machine clears `can_pursue`
+    /// and `squish` unless the current weapon is on a turning turret).
+    pub pursuit: Pursuit,
+}
+
+/// canPursue, wantToSquishTarget and the pursuit's speed match for one victim.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pursuit {
+    /// canPursue without its turret test: the victim has physics and either a
+    /// computer player's attacker can crush it (AICrushesInfantry), or it is
+    /// outside the weapon's minimum range and moving away slower than the
+    /// attacker's locomotor speed but faster than a tenth of it.
+    pub can_pursue: bool,
+    /// wantToSquishTarget without its turret test: a computer player's attacker that
+    /// can crush or squish an uncontained victim and is not
+    /// KINDOF_DONT_AUTO_CRUSH_INFANTRY (AICrushesInfantry).
+    pub squish: bool,
+    /// canCrushOrSquish: the pursuit runs at full speed.
+    pub crush: bool,
+    /// The victim's PhysicsBehavior getForwardSpeed2D (0 without physics).
+    pub victim_speed: f32,
+    pub victim_physics: bool,
 }
 
 /// AIInternalMoveToState fields; each move-type state owns one instance.
@@ -1535,7 +1557,9 @@ impl Repath for ApproachRepath<'_> {
             return true;
         }
         self.f.prev_victim = victim;
-        // canPursue is false without a turret.
+        if self.target.pursuit.can_pursue {
+            return false; // break out, and do the pursuit state
+        }
         st.adjusts_destination = true;
         if self.target.query.is_contact() {
             // Pathfind into the victim without slowing down.
@@ -1591,6 +1615,9 @@ impl Approach {
         if no_air_chase {
             return FAILURE;
         }
+        if target.pursuit.can_pursue {
+            return SUCCESS; // break out, and do the pursuit state
+        }
         // computePath: an object that is not mobile cannot approach.
         if !mobile {
             return FAILURE;
@@ -1643,6 +1670,133 @@ impl Approach {
         if dx * dx + dy * dy < CELL * CELL * 0.125 {
             ctx.set_position = Some(self.st.goal);
         }
+    }
+}
+
+/// AIAttackPursueTargetState: a turreted attacker follows a victim moving away
+/// along an ordinary path to it, matching its speed once in range, with its own
+/// AIInternalMoveToState instance.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Pursue {
+    st: MoveState,
+    fields: PursueFields,
+}
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PursueFields {
+    prev_victim: [f32; 3],
+    approach_timestamp: u32,
+}
+struct PursueRepath<'a> {
+    f: &'a mut PursueFields,
+    target: &'a AttackTarget,
+}
+impl Repath for PursueRepath<'_> {
+    /// AIAttackPursueTargetState::computePath.
+    fn compute_path(&mut self, st: &mut MoveState, m: &mut Motion, ctx: &mut Ctx) -> bool {
+        if m.immobile || m.blocked_and_stuck {
+            return false;
+        }
+        if st.waiting {
+            return true;
+        }
+        let force = m.path.is_none() && !m.waiting_for_path;
+        if !force && ctx.now.wrapping_sub(self.f.approach_timestamp) < MIN_RECOMPUTE_TIME {
+            return true;
+        }
+        self.f.approach_timestamp = ctx.now;
+        let Some(victim) = self.target.query.victim else {
+            return false;
+        };
+        if !force && is_same_position(ctx.position, self.f.prev_victim, victim.position) {
+            return true;
+        }
+        if !self.target.pursuit.can_pursue {
+            return false;
+        }
+        self.f.prev_victim = victim.position;
+        st.adjusts_destination = true;
+        st.goal = self.f.prev_victim;
+        st.waiting = true;
+        m.request_path(ctx, st.goal, false);
+        true
+    }
+}
+impl Pursue {
+    pub fn hash_state(&self, crc: &mut Crc) {
+        self.st.hash_state(crc);
+        self.fields
+            .prev_victim
+            .iter()
+            .for_each(|v| crc.update(&v.to_bits().to_le_bytes()));
+        crc.update(&self.fields.approach_timestamp.to_le_bytes());
+    }
+    /// AIAttackPursueTargetState::onEnter: success passes on to the approach.
+    pub fn on_enter(
+        &mut self,
+        m: &mut Motion,
+        ctx: &mut Ctx,
+        target: &AttackTarget,
+        from_ai: bool,
+    ) -> i32 {
+        use crate::state_machine::SUCCESS;
+        if !target.exists || target.query.victim.is_none() {
+            return SUCCESS;
+        }
+        self.st.adjusts_destination = false;
+        // A human player's auto-acquired attack does not chase.
+        if from_ai {
+            return SUCCESS;
+        }
+        self.fields.prev_victim = [0.0; 3];
+        self.fields.approach_timestamp = 0u32.wrapping_sub(MIN_RECOMPUTE_TIME);
+        // canPursue (which needs a turret: non-turreted weapons can't fire on the run).
+        if !target.pursuit.can_pursue {
+            return SUCCESS;
+        }
+        let mut repath = PursueRepath {
+            f: &mut self.fields,
+            target,
+        };
+        if !repath.compute_path(&mut self.st, m, ctx) {
+            return SUCCESS;
+        }
+        self.st.on_enter(m, ctx, &mut repath)
+    }
+    /// AIAttackPursueTargetState::updateInternal.
+    pub fn update(&mut self, m: &mut Motion, ctx: &mut Ctx, target: &AttackTarget) -> i32 {
+        use crate::state_machine::{CONTINUE, FAILURE, SUCCESS};
+        if !target.exists {
+            return FAILURE; // notifyVictimIsDead
+        }
+        let mut repath = PursueRepath {
+            f: &mut self.fields,
+            target,
+        };
+        if !repath.compute_path(&mut self.st, m, ctx) {
+            return FAILURE;
+        }
+        let code = self.st.update(m, ctx, &mut repath);
+        if code != CONTINUE {
+            return SUCCESS; // state failure would exit the attack
+        }
+        // Match the victim's speed once it is in clear range.
+        let p = target.pursuit;
+        if Approach::in_clear_range(m, ctx, target) && p.victim_physics {
+            let mut speed = p.victim_speed;
+            if target.query.goal_within_range(ctx.position) {
+                speed *= 0.95;
+            }
+            if p.crush {
+                speed = FAST_AS_POSSIBLE;
+            }
+            m.desired_speed = speed;
+        } else {
+            m.desired_speed = FAST_AS_POSSIBLE;
+        }
+        code
+    }
+    pub fn on_exit(&mut self, m: &mut Motion) {
+        self.st.on_exit(m);
     }
 }
 

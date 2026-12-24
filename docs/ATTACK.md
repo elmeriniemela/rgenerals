@@ -122,8 +122,7 @@ integrated path.
 Ground movers (see [MOVEMENT](MOVEMENT.md)) use the full non-turret
 AttackStateMachine graph: AIM/FIRE carry the original object conditions in order
 (`outOfWeaponRangeObject` → CHASE, `wantToSquishTarget`, `cannotPossiblyAttackObject`),
-CHASE is AIAttackPursueTargetState (it passes straight to APPROACH without a turret,
-and its exit still calls `friend_endingMove`), and APPROACH is
+CHASE is AIAttackPursueTargetState, and APPROACH is
 AIAttackApproachTargetState with its own AIInternalMoveToState instance:
 `requestAttackPath` toward the victim's center, `doPathfind`'s attack branch and
 `computeAttackPath` with `findAttackPath`, MIN_RECOMPUTE_TIME/isSamePosition
@@ -141,7 +140,18 @@ original non-contact chase gate when targets leave range. Outside AI_GUARD_RETAL
 a computer player's unit that is not hunting fails the approach to an airborne
 aircraft instead (`combat::computer_infantry_does_not_chase_aircraft`), and an object
 that is not mobile (a held rider) fails it in `computePath`. An assault transport's
-deployed riders may chase (`isAllowedToChase`). `findClosestPath` remains unsupported.
+deployed riders may chase (`isAllowedToChase`).
+
+CHASE passes straight to APPROACH without a turret. With one, `canPursue` lets the
+attacker pursue a victim moving away from it (not within its close range, slower than
+its own locomotor but at least a tenth of that speed): it paths onto the victim's
+current position, matches the victim's physics speed once in clear range (95% when the
+goal is already in range), and its initial pursuit sets the temporary mood target so
+it keeps firing on the move (`combat::crusader_pursues_a_retreating_battlemaster`).
+For a computer player with AIData `AICrushesInfantry`, a crushable victim is pursued
+at full speed instead; `wantToSquishTarget` sends a turreted attacker from AIM/FIRE
+back to CHASE to run down such uncontained infantry unless they carry
+DONT_AUTO_CRUSH_INFANTRY.
 
 Contact weapons (`isContactWeapon`: undersized range under one cell, such as
 Colonel Burton's knife) follow the original approach: the attacker ignores its

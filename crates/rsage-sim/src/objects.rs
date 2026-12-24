@@ -7143,6 +7143,7 @@ impl World {
                 victim_immobile: false,
                 turn_in_place: self.turns_in_place(id),
                 cannot_attack: false,
+                pursuit: Default::default(),
             });
         };
         let mut victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
@@ -7181,7 +7182,62 @@ impl World {
             victim_immobile: self.templates[v.template].is_kind_of("IMMOBILE"),
             turn_in_place: self.turns_in_place(id),
             cannot_attack: v.masked,
+            pursuit: self.pursuit(id, victim),
         })
+    }
+    /// canPursue and wantToSquishTarget (AIStates.cpp) without their turret tests.
+    fn pursuit(&self, id: u32, victim: u32) -> motion::Pursuit {
+        let (Some(o), Some(v)) = (self.object(id), self.object(victim)) else {
+            return Default::default();
+        };
+        let crush = self.can_crush_or_squish(id, victim, collide::CrushTest::CrushOrSquish);
+        // AIData AICrushesInfantry: a computer player's vehicle tries to crush.
+        let crushes = self.ai_config.crushes_infantry && self.ai_controlled(id) && crush;
+        let squish = crushes
+            && v.contained_by.is_none()
+            && !self.templates[o.template].is_kind_of("DONT_AUTO_CRUSH_INFANTRY");
+        let Some((_, physics)) = self.physics.get(&victim) else {
+            return motion::Pursuit {
+                squish,
+                crush,
+                ..Default::default()
+            };
+        };
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(victim))
+            .map_or(v.angle, |e| e.angle);
+        let direction = [
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ];
+        let victim_speed = physics.forward_speed_2d(direction);
+        let can_pursue = crushes || {
+            let too_close = self.current_range(o).is_some_and(|r| {
+                r.minimum_range != 0.0
+                    && self
+                        .query(id, victim)
+                        .is_some_and(|q| q.distance_squared < r.minimum_range * r.minimum_range)
+            });
+            let ours = self
+                .locomotors
+                .get(&id)
+                .map_or(0.0, |l| l.max_speed(self.movement_damaged(id)));
+            let (dx, dy) = (v.position[0] - o.position[0], v.position[1] - o.position[1]);
+            // Faster than us, barely moving, or coming toward us: no chase.
+            !too_close
+                && victim_speed < ours
+                && victim_speed >= ours / 10.0
+                && dx * direction[0] + dy * direction[1] >= 0.0
+        };
+        motion::Pursuit {
+            can_pursue,
+            squish,
+            crush,
+            victim_speed,
+            victim_physics: true,
+        }
     }
     /// `m_canTurnInPlace`: the current locomotor's `getMinSpeed() == 0`.
     fn turns_in_place(&self, id: u32) -> bool {

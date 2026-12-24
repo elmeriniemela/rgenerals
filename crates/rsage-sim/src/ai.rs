@@ -909,6 +909,9 @@ struct AiState {
     /// turret's temporary target found during that first approach.
     initial_approach: bool,
     temporary_target: Option<u32>,
+    /// AIAttackPursueTargetState's own m_isInitialApproach.
+    #[serde(default)]
+    initial_pursuit: bool,
     /// AIData ForceIdleMSEC (frames).
     force_idle_frames: u32,
     /// The AI_MOVE_TO state's AIInternalMoveToState instance.
@@ -1085,6 +1088,7 @@ fn gone_target(id: u32, victim: u32) -> motion::AttackTarget {
         victim_immobile: false,
         turn_in_place: true,
         cannot_attack: false,
+        pursuit: Default::default(),
     }
 }
 
@@ -1343,6 +1347,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         self.ai.locked_on_enter = self.world.weapon_lock(self.id).filter(|&s| s == slot);
         // A new AttackStateMachine: its approach is the initial one.
         self.ai.initial_approach = true;
+        self.ai.initial_pursuit = true;
         self.ai.temporary_target = None;
         let context = VictimContext {
             world: self.world,
@@ -1487,9 +1492,26 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         );
         let firing = self.attack.snapshot().firing;
         let approaching = |a: &Attack| a.snapshot().machine.current == Some(attack::APPROACH);
+        let chasing = |a: &Attack| a.snapshot().machine.current == Some(attack::CHASE);
         let was_approaching = approaching(self.attack);
+        let was_chasing = chasing(self.attack);
         let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
         self.fire_entered(firing, victim);
+        // The pursuit's first pass lets a turret fire at other enemies on the way;
+        // its exit ends that (the approach is only reached through it).
+        if (was_chasing && !chasing(self.attack)) || approaching(self.attack) {
+            if was_chasing && !chasing(self.attack) {
+                self.ai.temporary_target = None;
+            }
+            self.ai.initial_pursuit = false;
+        }
+        if chasing(self.attack)
+            && self.ai.initial_pursuit
+            && self.turrets.iter().any(|t| t.controls(slot))
+            && let Some(target) = self.next_mood_target(true, false)
+        {
+            self.ai.temporary_target = Some(target);
+        }
         // Only the first approach lets a turret fire at other enemies on the way
         // (AIAttackApproachTargetState::update's temporary target).
         if was_approaching && !approaching(self.attack) {
@@ -2419,6 +2441,7 @@ impl Ai {
                 original_victim_pos: None,
                 locked_on_enter: None,
                 initial_approach: false,
+                initial_pursuit: false,
                 temporary_target: None,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),

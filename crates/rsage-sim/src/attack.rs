@@ -1,7 +1,7 @@
 //! Non-turret attack-state bindings from AIStates.cpp. The fixed graph keeps aim and
 //! fire with explicit predicate inputs; the mobile graph (ground movers) adds the
 //! original range conditions, pass-through chase and approach. See docs/ATTACK.md.
-use crate::motion::{Approach, AttackTarget, Ctx, Motion};
+use crate::motion::{Approach, AttackTarget, Ctx, Motion, Pursue};
 use crate::state_machine::{self as sm, Bindings, Definition, Machine, Transition};
 use serde::Serialize;
 
@@ -81,6 +81,9 @@ pub struct Attack {
     /// AIAttackState's m_follow (AIGuardAttackAggressorState's attack).
     follow: bool,
     approach: Approach,
+    /// CHASE_TARGET's AIAttackPursueTargetState.
+    #[serde(default)]
+    pursue: Pursue,
     /// A KINDOF_PORTABLE_STRUCTURE attacker riding a mobile object: CHASE waits.
     #[serde(default)]
     portable: bool,
@@ -92,6 +95,7 @@ struct Bound<'a, 'm, 'c, C: Context> {
     context: &'a C,
     shot: bool,
     approach: &'a mut Approach,
+    pursue: &'a mut Pursue,
     mobile: Option<&'a mut Mobile<'m, 'c>>,
     turreted: u8,
     /// The immobile graph: CHASE is a FailureState.
@@ -100,19 +104,35 @@ struct Bound<'a, 'm, 'c, C: Context> {
     portable: bool,
     follow: bool,
 }
+impl<C: Context> Bound<'_, '_, '_, C> {
+    /// The mobile attack target; canPursue and wantToSquishTarget need the current
+    /// weapon on a turret (`getWhichTurretForCurWeapon`).
+    fn target(&self) -> AttackTarget {
+        let m = self.mobile.as_deref().expect("chase needs movement");
+        let mut target = m.target;
+        if self.turreted & (1 << self.context.inputs().slot) == 0 {
+            target.pursuit.can_pursue = false;
+            target.pursuit.squish = false;
+        }
+        target
+    }
+}
 impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     fn enter(&mut self, state: u32) -> i32 {
         if state == CHASE && self.immobile {
             return sm::CONTINUE;
         }
         if state == CHASE {
-            // AIAttackPursueTargetState::onEnter: without a turret canPursue is false
-            // (and AI-sourced human commands also pass), so it succeeds at once.
-            return sm::SUCCESS;
+            // AIAttackPursueTargetState::onEnter.
+            let target = self.target();
+            let Some(m) = self.mobile.as_deref_mut() else {
+                return sm::SUCCESS;
+            };
+            return self.pursue.on_enter(m.motion, m.ctx, &target, m.from_ai);
         }
         if state == APPROACH {
+            let target = self.target();
             let m = self.mobile.as_deref_mut().expect("approach needs movement");
-            let target = m.target;
             return self.approach.on_enter(
                 m.motion,
                 m.ctx,
@@ -139,11 +159,15 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             return sm::FAILURE;
         }
         if state == CHASE {
-            return sm::SUCCESS;
+            let target = self.target();
+            let Some(m) = self.mobile.as_deref_mut() else {
+                return sm::SUCCESS;
+            };
+            return self.pursue.update(m.motion, m.ctx, &target);
         }
         if state == APPROACH {
+            let target = self.target();
             let m = self.mobile.as_deref_mut().expect("approach needs movement");
-            let target = m.target;
             let code = self.approach.update(m.motion, m.ctx, &target);
             // A following attack keeps approaching a living victim that could move.
             if self.follow && target.exists && !target.victim_immobile {
@@ -218,7 +242,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
                 };
                 if state == CHASE {
                     // AIAttackPursueTargetState::onExit -> AIInternalMoveToState::onExit.
-                    m.motion.ending_move_from_state();
+                    self.pursue.on_exit(m.motion);
                 } else {
                     self.approach.on_exit(m.motion, m.ctx);
                 }
@@ -250,8 +274,11 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
                             .attack_view_blocked(&m.target.query, m.ctx.position))
                         || !m.target.within_range)
             }
-            // wantToSquishTarget needs a turret weapon.
-            WANT_TO_SQUISH => false,
+            // wantToSquishTarget needs the current weapon on a turret.
+            WANT_TO_SQUISH => {
+                let slot = self.context.inputs().slot;
+                self.turreted & (1 << slot) != 0 && m.target.pursuit.squish
+            }
             // cannotPossiblyAttackObject: a living enemy is ATTACKRESULT_POSSIBLE for
             // the ported unit/weapon subset unless it is masked.
             CANNOT_ATTACK => m.target.cannot_attack,
@@ -273,6 +300,7 @@ impl Default for Attack {
             turreted: 0,
             follow: false,
             approach: Approach::default(),
+            pursue: Pursue::default(),
             portable: false,
         }
     }
@@ -337,6 +365,7 @@ impl Attack {
             turreted: 0,
             follow: false,
             approach: Approach::default(),
+            pursue: Pursue::default(),
             portable: false,
         }
     }
@@ -405,6 +434,7 @@ impl Attack {
     }
     pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
         self.approach.hash_state(crc);
+        self.pursue.hash_state(crc);
         if self.set_locomotor {
             crc.update(b"aim-locomotor");
         }
@@ -471,6 +501,7 @@ impl Attack {
                 context,
                 shot: false,
                 approach: &mut self.approach,
+                pursue: &mut self.pursue,
                 mobile: None,
                 turreted: self.turreted,
                 immobile: !self.mobile,
@@ -485,6 +516,7 @@ impl Attack {
         self.aiming = false;
         self.firing = false;
         self.approach = Approach::default();
+        self.pursue = Pursue::default();
         self.machine.initialize(
             now,
             &mut Bound {
@@ -494,6 +526,7 @@ impl Attack {
                 context,
                 shot: false,
                 approach: &mut self.approach,
+                pursue: &mut self.pursue,
                 mobile,
                 turreted: self.turreted,
                 immobile: !self.mobile,
@@ -516,6 +549,7 @@ impl Attack {
             context,
             shot: false,
             approach: &mut self.approach,
+            pursue: &mut self.pursue,
             mobile,
             turreted: self.turreted,
             immobile: !self.mobile,
@@ -541,6 +575,7 @@ impl Attack {
                     context,
                     shot: false,
                     approach: &mut self.approach,
+                    pursue: &mut self.pursue,
                     mobile,
                     turreted: self.turreted,
                     immobile: !self.mobile,
@@ -566,6 +601,7 @@ impl Attack {
             context,
             shot: false,
             approach: &mut self.approach,
+            pursue: &mut self.pursue,
             mobile: None,
             turreted: self.turreted,
             immobile: !self.mobile,

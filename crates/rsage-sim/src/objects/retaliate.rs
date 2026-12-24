@@ -19,6 +19,9 @@ pub struct AiConfig {
     /// `RepulsedDistance` (TAiData default 0): how far past its vision range a
     /// repulsed object runs.
     pub repulsed_distance: f32,
+    /// `AICrushesInfantry` (TAiData default true; campaign map.ini files turn it
+    /// off): a computer player's turreted vehicle chases infantry it can crush.
+    pub crushes_infantry: bool,
 }
 impl Default for AiConfig {
     fn default() -> Self {
@@ -27,6 +30,7 @@ impl Default for AiConfig {
             friends_radius: 120.0,
             ignore_insignificant_buildings: false,
             repulsed_distance: 0.0,
+            crushes_infantry: true,
         }
     }
 }

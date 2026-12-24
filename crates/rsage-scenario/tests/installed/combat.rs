@@ -2270,3 +2270,24 @@ fn neutron_blast_clears_the_crewless_vehicles_decal() {
         Some(rsage_sim::objects::DecalMark::None)
     );
 }
+
+#[test]
+fn crusader_pursues_a_retreating_battlemaster() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [400.0, 500.0, 40.0]],
+            [2, 2, "ChinaTankBattleMaster", [600.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1, 2, {"type": "do_move_to", "position": [1800.0, 500.0, 40.0]}],
+            [3, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 1, "see": "The turreted tank pursues the fleeing victim, shelling it on the move", "state": "AI_ATTACK_OBJECT", "min_shots": 4, "near": [667.0, 502.0], "within": 40.0},
+            {"tick": 500, "object": 2, "see": "The fleeing tank dies before escaping", "removed": true},
+        ],
+    }));
+}
