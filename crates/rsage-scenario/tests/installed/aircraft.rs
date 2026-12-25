@@ -1054,6 +1054,85 @@ fn leaflet_drop_disables_enemies() {
     }));
 }
 
+/// China's EMP Pulse (OCLSpecialPower SUPERWEAPON_EMPPulse): a cargo plane drops the
+/// EMPPulseBomb, whose EMPPulseEffectSpheroid (EMPUpdate) disables the Crusader under
+/// it for DisabledDuration 30 s and kills the Comanche hovering over the spot; the
+/// Ranger, as infantry, is not affected.
+#[test]
+fn emp_pulse_disables_vehicles_and_downs_aircraft() {
+    general_power_strike(
+        (
+            "FactionChina",
+            "ChinaCommandCenter",
+            "SCIENCE_EMPPulse",
+            "SuperweaponEMPPulse",
+        ),
+        json!([
+            {"tick": 350, "object": 903, "see": "The Crusader runs until the pulse", "emp": false},
+            {"tick": 355, "object": 903, "see": "The pulse disables it", "emp": true, "health": 480},
+            {"tick": 355, "object": 904, "see": "and kills the Comanche in the air", "dead": true},
+            {"tick": 1250, "object": 903, "see": "The disable holds for 30 seconds", "emp": true},
+            {"tick": 1260, "object": 903, "see": "and then ends", "emp": false},
+            {"tick": 1300, "object": 902, "see": "The Ranger was never touched", "emp": false, "health": 180},
+        ]),
+    );
+}
+
+/// The GLA Anthrax Bomb (OCLSpecialPower SUPERWEAPON_AnthraxBomb): its blast kills
+/// the Ranger and the Comanche above the target at once, and the poison field it
+/// leaves keeps eating the Crusader until it dies.
+#[test]
+fn anthrax_bomb_poisons_the_target_area() {
+    general_power_strike(
+        (
+            "FactionGLA",
+            "GLACommandCenter",
+            "SCIENCE_AnthraxBomb",
+            "SuperweaponAnthraxBomb",
+        ),
+        json!([
+            {"tick": 325, "object": 902, "see": "Before the bomb lands the Ranger is whole", "health": 180},
+            {"tick": 330, "object": 902, "see": "The blast kills it", "dead": true},
+            {"tick": 330, "object": 904, "see": "and the Comanche above", "dead": true},
+            {"tick": 330, "object": 903, "see": "and hurts the Crusader", "health": 270},
+            {"tick": 700, "object": 903, "see": "The poison keeps eating it", "health": 30},
+            {"tick": 750, "object": 903, "see": "until it dies", "dead": true},
+        ]),
+    );
+}
+
+/// A Command Center's general power fired at a Ranger, a Crusader and a Comanche by a
+/// player promoted to rank 8 who bought the power's science.
+fn general_power_strike(power: (&str, &str, &str, &str), expect: serde_json::Value) {
+    let (faction, center, science, name) = power;
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": faction, "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, center, [1250.0, 700.0, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1600.0, 1000.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1650.0, 1000.0, 0.0]],
+            [904, 2, "AmericaVehicleComanche", [1620.0, 1050.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": science}],
+            [11, 1, {"type": "do_special_power_at_location", "power": name, "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": expect,
+    }));
+}
+
 /// The Command Center's General's strike powers through their buttons: one A-10
 /// strafes toward the target and its missiles kill an enemy Ranger and Crusader there, a
 /// Paradrop lands five Rangers by parachute and a Daisy Cutter kills a Crusader. Each
