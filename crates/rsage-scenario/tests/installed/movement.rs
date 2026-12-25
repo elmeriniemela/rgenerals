@@ -937,3 +937,40 @@ fn colonel_burton_backs_down_a_cliff() {
         ],
     }));
 }
+
+/// A computer player's aggressive guarding Ranger on its own new building site is moved
+/// off it by the AI (moveObjectsForConstruction, CMD_FROM_AI). As it is busy, the move is a temporary
+/// AI_MOVE_TO (privateMoveToPosition, setTemporaryState for 20 seconds). Its
+/// AIMoveToState::update turns the move into an attack move (MAA_Action_To_AttackMove)
+/// and then keeps moving, so the Ranger leaves the site at once and the temporary
+/// state ends on arrival instead of reissuing the move every frame.
+#[test]
+fn busy_aggressive_ranger_clears_a_building_site() {
+    let script = json!({
+        "name": "Aggressive", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_set_attitude", "team": "teamSkirmishAmerica1", "attitude": 2}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [[900, 2, "AmericaInfantryRanger", [1150.0, 2250.0, 0.0]], [899, 2, "AmericaVehicleDozer", [1100.0, 2200.0, 0.0]]],
+        "scripts": [{"player": 2, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [5, 2, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [6, 2, {"type": "do_guard_position", "position": [1150.0, 2250.0, 0.0], "mode": 0}],
+            [30, 2, {"type": "create_selected_group", "new_group": true, "objects": [899]}],
+            [31, 2, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [1150, 2250, 0], "angle": 0}],
+        ],
+        "expect": [
+            {"tick": 40, "object": 900, "see": "The site clearing turned the guard into a temporary attack move", "state": "AI_ATTACK_MOVE_TO", "attitude": 2},
+            {"tick": 120, "object": 900, "see": "The Ranger is already walking off the site", "state": "AI_ATTACK_MOVE_TO", "near": [1175, 2289], "within": 5},
+            {"tick": 300, "object": 900, "see": "It arrived and idles beside the site", "state": "AI_IDLE", "near": [1131, 2320], "within": 3, "move_sounds": 157},
+            {"tick": 700, "object": 900, "see": "No move is reissued after the temporary state ends", "state": "AI_IDLE", "move_sounds": 157},
+        ],
+    }));
+}
