@@ -21,7 +21,7 @@ impl CanAttack {
 
 impl World {
     /// `getVictimAntiMask`.
-    fn victim_anti_mask(&self, victim: &Object) -> u32 {
+    pub(super) fn victim_anti_mask(&self, victim: &Object) -> u32 {
         let t = &self.templates[victim.template];
         if t.is_kind_of("SMALL_MISSILE") {
             w::ANTI_SMALL_MISSILE
@@ -52,14 +52,7 @@ impl World {
         };
         match &d.weapon_slots {
             None => d.lead().anti,
-            Some(slots) => slots.iter().flatten().fold(0, |mask, c| {
-                mask | if c.anti_ground { w::ANTI_GROUND } else { 0 }
-                    | if c.anti_air {
-                        w::ANTI_AIRBORNE_VEHICLE | w::ANTI_AIRBORNE_INFANTRY
-                    } else {
-                        0
-                    }
-            }),
+            Some(slots) => slots.iter().flatten().fold(0, |mask, c| mask | c.anti),
         }
     }
     /// `Object::isMobile`: not IMMOBILE and not disabled; a held transport rider

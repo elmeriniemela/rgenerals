@@ -111,8 +111,8 @@ pub fn best_state<'a>(
 pub struct Candidate {
     pub damage: f32,
     pub damage_type: DamageType,
-    pub anti_ground: bool,
-    pub anti_air: bool,
+    /// The weapon's `WeaponAntiMaskType` bits (AntiGround, AntiAirborneVehicle, ...).
+    pub anti: u32,
     /// `AutoChooseSources` bits by CommandSourceType (default: every source).
     #[serde(default = "every_source", skip_serializing_if = "is_every_source")]
     pub auto_choose: u32,
@@ -136,12 +136,6 @@ pub const FROM_AI: u32 = 2;
 pub const FROM_DOZER: u32 = 3;
 /// `CMD_DEFAULT_SWITCH_WEAPON` (4) is tested as a mask, which is the FROM_AI bit.
 const DEFAULT_SWITCH_AS_MASK: u32 = 4;
-
-#[derive(Debug, Clone, Copy)]
-pub enum Target {
-    Ground,
-    Air,
-}
 
 /// The victim's side of `ActiveBody::estimateDamage`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -180,7 +174,7 @@ impl Victim<'_> {
 /// listed kind, so the Comanche missiles' `VEHICLE STRUCTURE` prefers nothing.
 pub fn choose(
     slots: &[Option<Candidate>; 3],
-    target: Target,
+    target: u32,
     victim: Victim,
     ready: [bool; 3],
     source: u32,
@@ -197,10 +191,7 @@ pub fn choose(
         {
             continue;
         }
-        if !match target {
-            Target::Ground => weapon.anti_ground,
-            Target::Air => weapon.anti_air,
-        } {
+        if weapon.anti & target == 0 {
             continue;
         }
         let mut damage =
@@ -251,8 +242,7 @@ mod tests {
         let gun = Candidate {
             damage: 10.0,
             damage_type: DamageType::ComancheVulcan,
-            anti_ground: true,
-            anti_air: false,
+            anti: ANTI_GROUND,
             auto_choose: u32::MAX,
             preferred: vec![],
             attack_garrisoned: false,
@@ -262,7 +252,7 @@ mod tests {
         assert_eq!(
             choose(
                 &slots,
-                Target::Ground,
+                ANTI_GROUND,
                 Victim {
                     armor: Some(&armor),
                     ..Default::default()
@@ -276,7 +266,7 @@ mod tests {
         assert_eq!(
             choose(
                 &slots,
-                Target::Ground,
+                ANTI_GROUND,
                 Victim {
                     armor: Some(&armor),
                     ..Default::default()
@@ -290,7 +280,7 @@ mod tests {
         assert_eq!(
             choose(
                 &slots,
-                Target::Ground,
+                ANTI_GROUND,
                 Victim {
                     armor: Some(&armor),
                     ..Default::default()
@@ -315,7 +305,7 @@ mod tests {
         assert_eq!(
             choose(
                 &slots,
-                Target::Ground,
+                ANTI_GROUND,
                 Victim {
                     armor: Some(&armor),
                     ..Default::default()
@@ -329,7 +319,7 @@ mod tests {
         assert_eq!(
             choose(
                 &slots,
-                Target::Ground,
+                ANTI_GROUND,
                 Victim {
                     armor: Some(&armor),
                     ..Default::default()
@@ -350,7 +340,7 @@ mod tests {
         assert_eq!(
             choose(
                 &slots,
-                Target::Ground,
+                ANTI_GROUND,
                 Victim {
                     armor: Some(&armor),
                     ..Default::default()

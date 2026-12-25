@@ -1101,6 +1101,53 @@ fn anthrax_bomb_poisons_the_target_area() {
     );
 }
 
+/// The Air Force General's Spectre Gunship (SpectreGunshipUpdate): the gunship flies
+/// in, orbits the target and its howitzer and gattling riders kill the Ranger and the
+/// Crusader below. The hovering Comanche cannot fight back: its 20mm cannon is
+/// AntiAirborneInfantry only and its missiles are ground-only, so WeaponSet's anti mask
+/// rejects the airborne gunship, and the gattling rider's InvulnerableAllArmor makes it
+/// no target either.
+#[test]
+fn spectre_gunship_orbits_and_kills_the_target() {
+    general_power_strike(
+        (
+            "FactionAmericaAirForceGeneral",
+            "AirF_AmericaCommandCenter",
+            "SCIENCE_SpectreGunship1",
+            "AirF_SuperweaponSpectreGunship",
+        ),
+        json!([
+            {"tick": 200, "object": 909, "see": "The gunship flies in", "unit": "AirF_AmericaJetSpectreGunship1", "min_altitude": 100},
+            {"tick": 240, "object": 902, "see": "Before it opens fire the Ranger is whole", "health": 180},
+            {"tick": 300, "object": 902, "see": "Its guns kill the Ranger", "dead": true},
+            {"tick": 400, "object": 903, "see": "and the Crusader", "dead": true},
+            {"tick": 500, "object": 904, "see": "The Comanche never engages", "health": 220, "state": "AI_IDLE"},
+            {"tick": 500, "object": 909, "see": "and the gunship is untouched", "health": 600},
+        ]),
+    );
+}
+
+/// The Air Force General's Carpet Bomb from the Strategy Center (OCLSpecialPower
+/// AirF_SuperweaponCarpetBomb): the bomber's string of bombs kills the Ranger and the
+/// Crusader on the target; the Comanche in the air is left alone.
+#[test]
+fn air_force_carpet_bomb_from_the_strategy_center() {
+    general_power_strike(
+        (
+            "FactionAmericaAirForceGeneral",
+            "AirF_AmericaStrategyCenter",
+            "SCIENCE_AirF_CarpetBomb",
+            "AirF_SuperweaponCarpetBomb",
+        ),
+        json!([
+            {"tick": 280, "object": 902, "see": "Before the bombs land the Ranger is whole", "health": 180},
+            {"tick": 300, "object": 902, "see": "The bombs kill it", "dead": true},
+            {"tick": 320, "object": 903, "see": "and the Crusader", "dead": true},
+            {"tick": 400, "object": 904, "see": "The Comanche above is left alone", "health": 220},
+        ]),
+    );
+}
+
 /// A Command Center's general power fired at a Ranger, a Crusader and a Comanche by a
 /// player promoted to rank 8 who bought the power's science.
 fn general_power_strike(power: (&str, &str, &str, &str), expect: serde_json::Value) {

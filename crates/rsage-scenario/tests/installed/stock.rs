@@ -43,7 +43,7 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     assert_eq!(
         rsage_sim::weapon_set::choose(
             slots,
-            rsage_sim::weapon_set::Target::Ground,
+            rsage_sim::weapon_set::ANTI_GROUND,
             rsage_sim::weapon_set::Victim {
                 armor: Some(ranger_armor),
                 ..Default::default()
@@ -57,7 +57,7 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     assert_eq!(
         rsage_sim::weapon_set::choose(
             slots,
-            rsage_sim::weapon_set::Target::Air,
+            rsage_sim::weapon_set::ANTI_AIRBORNE_VEHICLE,
             rsage_sim::weapon_set::Victim {
                 armor: Some(ranger_armor),
                 ..Default::default()

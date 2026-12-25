@@ -7332,15 +7332,7 @@ impl World {
             return None;
         }
         let body = self.body_victim(victim);
-        let kind = if victim_template
-            .kind_of
-            .iter()
-            .any(|kind| kind == "AIRCRAFT")
-        {
-            crate::weapon_set::Target::Air
-        } else {
-            crate::weapon_set::Target::Ground
-        };
+        let kind = self.victim_anti_mask(victim);
         let from = match from {
             ai::CommandSource::Player => crate::weapon_set::FROM_PLAYER,
             ai::CommandSource::Script => crate::weapon_set::FROM_SCRIPT,

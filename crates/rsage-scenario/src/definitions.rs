@@ -185,7 +185,7 @@ pub fn load_weapon_set(
         }
     }
     if !others.is_empty() {
-        use rsage_sim::weapon_set::{ANTI_AIRBORNE_INFANTRY, ANTI_AIRBORNE_VEHICLE, Candidate};
+        use rsage_sim::weapon_set::Candidate;
         // WeaponTemplateSet per-slot AutoChooseSources and PreferredAgainst.
         let slot_tokens = |token: &str, slot: usize| -> Option<Vec<String>> {
             let names = table::names("TheWeaponSlotTypeNames")?;
@@ -246,9 +246,7 @@ pub fn load_weapon_set(
             Ok(Candidate {
                 damage,
                 damage_type,
-                anti_ground: get_bool("AntiGround").unwrap_or(true),
-                anti_air: get_bool("AntiAirborneVehicle").unwrap_or(false)
-                    || get_bool("AntiAirborneInfantry").unwrap_or(false),
+                anti: anti_mask(&fields),
                 auto_choose: auto_choose(slot)?,
                 preferred: slot_tokens("PreferredAgainst", slot).unwrap_or_default(),
                 attack_garrisoned: get_bool("AllowAttackGarrisonedBldgs").unwrap_or(false),
@@ -258,8 +256,7 @@ pub fn load_weapon_set(
         slots[lead_slot] = Some(Candidate {
             damage: lead.damage,
             damage_type: lead.damage_type,
-            anti_ground: lead.anti & rsage_sim::weapon_set::ANTI_GROUND != 0,
-            anti_air: lead.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
+            anti: lead.anti,
             auto_choose: auto_choose(lead_slot)?,
             preferred: slot_tokens("PreferredAgainst", lead_slot).unwrap_or_default(),
             attack_garrisoned: lead.attack_garrisoned,
@@ -795,7 +792,6 @@ pub fn temp_weapon(
         .unwrap_or("NORMAL")
         .to_owned();
     use rsage_sim::projectile as p;
-    use rsage_sim::weapon_set as w;
     let affects = match last("RadiusDamageAffects").map(|e| &e.value) {
         Some(Value::Flags(names)) => names.iter().fold(0, |bits, name| {
             bits | match name.as_str() {
@@ -858,23 +854,29 @@ pub fn temp_weapon(
         },
         reload_frames: frames("ClipReloadTime"),
         attack_range: real("AttackRange"),
-        anti: fields.iter().fold(w::ANTI_GROUND, |anti, e| {
-            let bit = match e.token.as_str() {
-                "AntiGround" => w::ANTI_GROUND,
-                "AntiAirborneVehicle" => w::ANTI_AIRBORNE_VEHICLE,
-                "AntiAirborneInfantry" => w::ANTI_AIRBORNE_INFANTRY,
-                "AntiProjectile" => w::ANTI_PROJECTILE,
-                "AntiSmallMissile" => w::ANTI_SMALL_MISSILE,
-                "AntiMine" => w::ANTI_MINE,
-                "AntiParachute" => w::ANTI_PARACHUTE,
-                "AntiBallisticMissile" => w::ANTI_BALLISTIC_MISSILE,
-                _ => return anti,
-            };
-            match e.value {
-                Value::Bool(true) => anti | bit,
-                _ => anti & !bit,
-            }
-        }),
+        anti: anti_mask(&fields),
+    })
+}
+
+/// `WeaponTemplate`'s anti mask: WEAPON_ANTI_GROUND unless the Anti* fields say otherwise.
+fn anti_mask(fields: &[Entry]) -> u32 {
+    use rsage_sim::weapon_set as w;
+    fields.iter().fold(w::ANTI_GROUND, |anti, e| {
+        let bit = match e.token.as_str() {
+            "AntiGround" => w::ANTI_GROUND,
+            "AntiAirborneVehicle" => w::ANTI_AIRBORNE_VEHICLE,
+            "AntiAirborneInfantry" => w::ANTI_AIRBORNE_INFANTRY,
+            "AntiProjectile" => w::ANTI_PROJECTILE,
+            "AntiSmallMissile" => w::ANTI_SMALL_MISSILE,
+            "AntiMine" => w::ANTI_MINE,
+            "AntiParachute" => w::ANTI_PARACHUTE,
+            "AntiBallisticMissile" => w::ANTI_BALLISTIC_MISSILE,
+            _ => return anti,
+        };
+        match e.value {
+            Value::Bool(true) => anti | bit,
+            _ => anti & !bit,
+        }
     })
 }
 

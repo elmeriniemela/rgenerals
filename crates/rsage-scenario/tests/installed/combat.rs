@@ -2500,7 +2500,9 @@ fn nuke_cannon_poses_its_unpacking_by_progress() {
 
 /// PartitionFilterWithinAttackRange accepts a target within range of any weapon slot:
 /// an idle Quad Cannon, whose ground gun reaches only 150, acquires a Comanche 200
-/// away with its 350-range anti-air gun (SECONDARY) and shoots it down.
+/// away with its 350-range anti-air gun (SECONDARY) and shoots it down. The Comanche
+/// starts on the ground and becomes an AIRBORNE_TARGET only once it climbs past its
+/// locomotor's AirborneTargetingHeight, so the air gun opens up as it rises.
 #[test]
 fn idle_quad_cannon_shoots_down_a_comanche() {
     play(json!({
@@ -2510,8 +2512,9 @@ fn idle_quad_cannon_shoots_down_a_comanche() {
         ],
         "allowed_boundaries": [],
         "expect": [
-            {"tick": 30, "object": 1, "see": "The idle Quad Cannon fires its air gun at once", "state": "AI_ATTACK_OBJECT", "slot": 1, "min_shots": 5},
-            {"tick": 150, "object": 2, "see": "The Comanche is shot down", "dead": true},
+            {"tick": 26, "object": 1, "see": "The grounded Comanche is no air target yet", "state": "AI_IDLE", "shots": 0},
+            {"tick": 60, "object": 1, "see": "Airborne, it draws the air gun", "state": "AI_ATTACK_OBJECT", "slot": 1, "min_shots": 5},
+            {"tick": 220, "object": 2, "see": "The Comanche is shot down", "dead": true},
         ],
     }));
 }
@@ -2528,10 +2531,10 @@ fn stinger_site_soldiers_shoot_past_their_own_site() {
             [6, 2, "AmericaVehicleComanche", [1250.0, 860.0, 0.0]],
         ],
         "expect": [
-            {"tick": 50, "object": 6, "see": "Missiles already hit the Comanche", "health": 103},
-            {"tick": 100, "object": 6, "see": "and shoot it down", "dead": true},
+            {"tick": 50, "object": 6, "see": "Missiles already hit the Comanche", "health": 25},
+            {"tick": 110, "object": 6, "see": "and shoot it down", "dead": true},
             {"tick": 300, "object": 5, "see": "Then they turn on the Crusader", "health": 300},
-            {"tick": 600, "object": 5, "see": "and destroy it", "removed": true},
+            {"tick": 600, "object": 5, "see": "and destroy it", "dead": true},
         ],
     }));
 }
