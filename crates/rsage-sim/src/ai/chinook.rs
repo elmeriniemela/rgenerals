@@ -121,6 +121,9 @@ pub(super) struct Order {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Goals {
     object: Option<u32>,
+    /// privateMoveToObject's goal object (rather than an attack or enter target).
+    #[serde(default)]
+    move_to_object: bool,
     position: [f32; 3],
     position_attack: bool,
     path: Vec<[f32; 3]>,
@@ -133,6 +136,7 @@ impl Goals {
     pub fn take(s: &mut AiState) -> Self {
         Self {
             object: s.goal_object.take(),
+            move_to_object: std::mem::take(&mut s.move_to_object),
             position: std::mem::replace(&mut s.goal_position, [0.0; 3]),
             position_attack: std::mem::take(&mut s.position_attack),
             path: std::mem::take(&mut s.goal_path),
@@ -144,6 +148,7 @@ impl Goals {
     }
     pub fn restore(self, s: &mut AiState) {
         s.goal_object = self.object;
+        s.move_to_object = self.move_to_object;
         s.goal_position = self.position;
         s.position_attack = self.position_attack;
         s.goal_path = self.path;
@@ -190,6 +195,7 @@ impl Chinook {
                 p.source as u8,
                 p.goals.position_attack as u8,
                 p.goals.group as u8,
+                p.goals.move_to_object as u8,
             ]);
             for v in [p.goals.object.unwrap_or(0), p.goals.ignore] {
                 crc.update(&v.to_le_bytes());

@@ -1346,3 +1346,57 @@ fn script_sneak_attack_finds_room_beside_the_enemy_base() {
         ],
     }));
 }
+
+/// The Nuke General's Helix with Nuke_Upgrade_HelixNukeBomb: the
+/// UnpauseSpecialPowerUpgrade wakes the StartsPaused Nuke_SpecialAbilityHelixNukeBomb,
+/// whose full 10 s reload then runs, and the Drop Nuke Bomb button (NEED_TARGET_POS)
+/// sends the Helix over the spot. SpecialAbilityUpdate drops the NukeBomb, whose blast
+/// leaves a RadiationFieldMedium, and as a persistent special (PersistentPrepTime with
+/// PersistenceRequiresRecharge) drops another once the power recharges.
+#[test]
+fn helix_drops_nuke_bombs_on_the_spot() {
+    helix_nuke_bomb(
+        json!({"type": "do_special_power_at_location", "power": "Nuke_SpecialAbilityHelixNukeBomb", "position": [905.0, 505.0, 40.0], "angle": 0.0, "source": null}),
+        json!([
+            {"tick": 1125, "object": 1, "see": "The Helix flies over the spot and unpacks", "state": "AI_BUSY", "near": [882, 505], "within": 5},
+            {"tick": 1150, "object": 4, "see": "The bomb falls", "unit": "NukeBomb"},
+            {"tick": 1200, "object": 5, "see": "and leaves radiation", "unit": "RadiationFieldMedium"},
+            {"tick": 1200, "object": 2, "see": "The blast and radiation hurt the Crusader", "health": 172.5},
+            {"tick": 1450, "object": 6, "see": "Recharged, the Helix drops another", "unit": "NukeBomb"},
+            {"tick": 1500, "object": 2, "see": "which finishes the Crusader", "dead": true},
+        ]),
+    );
+}
+
+/// ChinookAIUpdate (the Helix's AI) holds a command's goals while it decides how to
+/// carry it out, and the replayed command keeps privateMoveToObject's goal object: the
+/// Helix ordered to bomb a unit flies to that unit, not to the map origin.
+#[test]
+fn helix_flies_to_an_object_target() {
+    helix_nuke_bomb(
+        json!({"type": "do_special_power_at_object", "power": "Nuke_SpecialAbilityHelixNukeBomb", "target": 2, "source": null}),
+        json!([
+            {"tick": 1050, "object": 1, "see": "The Helix heads for the Crusader", "state": "AI_MOVE_TO", "near": [699, 502], "within": 10},
+            {"tick": 1150, "object": 4, "see": "and drops its bomb there", "unit": "NukeBomb", "near": [879, 505], "within": 5},
+        ]),
+    );
+}
+
+fn helix_nuke_bomb(order: serde_json::Value, expect: serde_json::Value) {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "Nuke_ChinaVehicleHelix", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [900.0, 500.0, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [930.0, 520.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Nuke_Upgrade_HelixNukeBomb"}],
+            [950, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [951, 1, order],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
+        "expect": expect,
+    }));
+}
