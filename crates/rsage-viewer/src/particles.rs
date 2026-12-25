@@ -1861,8 +1861,9 @@ pub struct FxSound {
 }
 
 /// `ParticleSystemManager` plus the projectile hooks.
-/// ActiveBody's damage state, AFLAME and UNDER_CONSTRUCTION.
-type BodyKey = (u8, bool, bool);
+/// ActiveBody's damage state, AFLAME, UNDER_CONSTRUCTION and a finished topple or
+/// collapse (POST_COLLAPSE).
+type BodyKey = (u8, bool, bool, bool);
 pub struct Particles {
     pub lib: Arc<Library>,
     /// GlobalData m_maxParticleCount (the detail level's MaxParticleCount); None keeps
@@ -2521,7 +2522,8 @@ impl Particles {
         self.damage.retain(|id, _| core.object(*id).is_some());
     }
     /// `ActiveBody::updateBodyParticleSystems` on each body damage state or aflame
-    /// change outside construction, and on construction completion: the old body
+    /// change outside construction, on construction completion and when a topple or
+    /// collapse finishes (StructureToppleUpdate, StructureCollapseUpdate): the old body
     /// systems die and the GameData auto fire and smoke systems attach at random
     /// distinct `<Prefix>01..16` bones of the current model (`createParticleSystems`).
     /// While aflame each grows a size (smoke becomes small fire), counts double and
@@ -2538,8 +2540,8 @@ impl Particles {
             let aflame = core.aflame(id);
             let constructing =
                 building.is_some_and(|s| s.get(&id).is_some_and(|s| s.under_construction));
-            let key = (damage as u8, aflame, constructing);
-            let entry = self.body.entry(id).or_insert(((0, false, false), vec![]));
+            let key = (damage as u8, aflame, constructing, core.post_collapse(id));
+            let entry = (self.body.entry(id)).or_insert(((0, false, false, false), vec![]));
             if entry.0 == key {
                 continue;
             }
