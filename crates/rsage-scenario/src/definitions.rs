@@ -169,8 +169,9 @@ pub fn load_weapon_set(
         excluded_modules: declared_behaviors(catalog, unit),
     };
     // Other slots fire too when their whole weapon is in the ported subset and deals
-    // damage (a spray's is secondary radius damage only); otherwise they only take
-    // part in weapon choice.
+    // damage (a spray's is secondary radius damage only, a SUICIDE weapon's the end of
+    // its wielder: the Demo Rebel's TerroristSuicideNotARealWeapon); otherwise they
+    // only take part in weapon choice.
     for (slot, name) in &others {
         let mut w = blank_weapon(name);
         if apply_weapon(&one("Weapon", name)?, &mut w).is_ok()
@@ -179,7 +180,10 @@ pub fn load_weapon_set(
                 || w.projectile
                     .as_ref()
                     .or(w.blast.as_ref())
-                    .is_some_and(|p| p.secondary_damage > 0.0))
+                    .is_some_and(|p| p.secondary_damage > 0.0)
+                || w.blast
+                    .as_ref()
+                    .is_some_and(|b| b.affects & rsage_sim::projectile::AFFECTS_KILLS_SELF != 0))
         {
             d.slots[*slot] = Some(w);
         }

@@ -1400,3 +1400,35 @@ fn helix_nuke_bomb(order: serde_json::Value, expect: serde_json::Value) {
         "expect": expect,
     }));
 }
+
+/// The Demo General's Suicide Bomb upgrade (Demo_Upgrade_SuicideBomb, researched at the
+/// Palace) gives the Rebel its Suicide Attack button: a target-less FIRE_WEAPON with
+/// the TERTIARY TerroristSuicideNotARealWeapon. That weapon deals no damage itself, but
+/// its SUICIDE affects (WEAPON_KILLS_SELF) kill the Rebel with DeathType SUICIDED,
+/// which fires the upgrade-enabled FireWeaponWhenDead Demo_SuicideDynamitePackPlusFire:
+/// the Dozer beside him dies and one 70 away, outside the 50 blast radius, is untouched.
+#[test]
+fn demo_rebel_suicide_attack_after_the_upgrade() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "Demo_GLAPalace", [400.0, 400.0, 40.0]],
+            [2, 1, "Demo_GLAInfantryRebel", [800.0, 500.0, 40.0]],
+            [3, 2, "AmericaVehicleDozer", [825.0, 500.0, 40.0]],
+            [4, 2, "AmericaVehicleDozer", [860.0, 530.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Demo_Upgrade_SuicideBomb"}],
+            [950, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [951, 1, {"type": "do_weapon", "slot": 2, "max_shots": 1}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 950, "object": 2, "see": "The Rebel has been shooting the Dozer", "state": "AI_ATTACK_OBJECT", "health": 120},
+            {"tick": 960, "object": 2, "see": "The Suicide Attack blows him up", "dead": true},
+            {"tick": 960, "object": 3, "see": "and the Dozer beside him", "dead": true},
+            {"tick": 960, "object": 4, "see": "The farther Dozer is outside the blast", "health": 250},
+        ],
+    }));
+}
