@@ -1225,7 +1225,10 @@ The stock maps' other script calls:
 - **NAMED_SET_BOOBYTRAPPED** is TEAM_SET_BOOBYTRAPPED for one unit.
 - **TEAM_REMOVE_ALL_OVERRIDE_RELATIONS** clears both of the team's override maps.
 - **UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE** sends the unit to the closest
-  object of the types inside the area.
+  object of the types inside the area on its side of the map edge.
+  TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE measures from the first (newest) member and
+  gives each member its own aiMoveToObject, so they follow a moving target; it stops
+  at the first member without an AI.
 - **Water tables**: WATER_CHANGE_HEIGHT sets a water polygon's height at once
   (`TerrainLogic::setWaterHeight` with 999,999.9 damage).
   WATER_CHANGE_HEIGHT_OVER_TIME (`changeWaterHeightOverTime`) moves it a step per

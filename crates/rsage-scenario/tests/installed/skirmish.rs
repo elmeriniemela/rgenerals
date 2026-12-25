@@ -241,6 +241,44 @@ fn script_team_attacks_an_area() {
     }));
 }
 
+/// TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE (doMoveTeamTowardsNearest): each member in
+/// turn gets aiMoveToObject on the enemy dozer inside the enemy's inner perimeter, so
+/// the Rangers follow it as it drives off rather than stopping where it stood.
+#[test]
+fn script_team_moves_towards_the_nearest_object_type() {
+    let script = json!({
+        "name": "Chase", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "create_object", "unit": "R1", "template": "AmericaInfantryRanger",
+                "team": "teamplayer0", "position": [1000.0, 1500.0, 0.0], "angle": 0.0},
+            {"type": "create_object", "unit": "R2", "template": "AmericaInfantryRanger",
+                "team": "teamplayer0", "position": [1030.0, 1500.0, 0.0], "angle": 0.0},
+            {"type": "team_move_towards_nearest", "team": "teamplayer0",
+                "types": "AmericaVehicleDozer", "area": "InnerPerimeter2"},
+        ],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [[900, 1, "AmericaPowerPlant", [1250.0, 900.0, 0.0]]],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [904]}],
+            [1, 2, {"type": "do_move_to", "position": [1500.0, 2400.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 900, "object": 904, "see": "The dozer drove off", "unit": "AmericaVehicleDozer", "near": [1500, 2400], "within": 20},
+            {"tick": 1500, "object": 905, "see": "The Rangers followed it", "unit": "AmericaInfantryRanger", "near": [1500, 2400], "within": 60},
+            {"tick": 1500, "object": 906, "see": "both of them", "unit": "AmericaInfantryRanger", "near": [1500, 2400], "within": 60},
+        ],
+    }));
+}
+
 /// Two stock AIs on Tournament Desert play 48,000 frames at a lobby difficulty (the
 /// Hard scripts add, for example, the GLA's GPS Scrambler and Sneak Attack) without
 /// reaching an unported boundary, and both build up and fight: each side's

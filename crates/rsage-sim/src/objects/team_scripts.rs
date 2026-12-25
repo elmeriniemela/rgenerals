@@ -1390,7 +1390,10 @@ impl World {
         relationship == crate::players::Relationship::Neutral
             && o.contain.as_ref().is_none_or(|c| c.riders.is_empty())
     }
-    /// doMoveTeamTowardsNearest: the closest object of the types inside the trigger area.
+    /// doMoveTeamTowardsNearest: the object of the types inside the trigger area, on
+    /// the first AI member's side of the map edge, closest (2D) to the first member
+    /// (getEstimateTeamPosition). Each member in turn takes the normal locomotor set
+    /// and aiMoveToObject; the walk stops at the first member without an AI.
     pub(super) fn team_move_towards_nearest(
         &mut self,
         engine: &Engine,
@@ -1405,32 +1408,63 @@ impl World {
         let Some(area) = self.qualified_trigger_area(current, area) else {
             return;
         };
-        let group: Vec<u32> = self
-            .team_group(instance)
-            .into_iter()
-            .filter(|&id| {
-                let o = self.object(id).unwrap();
-                o.ai.is_some() && !self.templates[o.template].is_kind_of("IMMOBILE")
-            })
-            .collect();
-        let Some(center) = self.group_center(&group) else {
+        let members = self.team_members(instance);
+        let Some(&first) = members.first() else {
             return;
         };
-        // PartitionFilterThing: equivalent templates match.
+        let filter = members
+            .iter()
+            .copied()
+            .find(|&id| self.object(id).unwrap().ai.is_some())
+            .unwrap_or(*members.last().unwrap());
+        let from = self.object(first).unwrap().position;
+        let Some(goal) = self.nearest_in_area(engine, types, area, from, filter) else {
+            return;
+        };
+        for id in members {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            if self.objects[index].as_ref().unwrap().ai.is_none() {
+                return;
+            }
+            if self.mover(index).is_some() {
+                let _ = self.choose_set(index, LOCOMOTORSET_NORMAL);
+            }
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.move_to_object(view, id, rng, effects, ctx, goal, CommandSource::Script)
+                },
+            );
+        }
+    }
+    /// doMove(Unit|Team)TowardsNearest's search: the object of the types (equivalent
+    /// templates match, PartitionFilterThing) in the trigger area on `filter`'s side
+    /// of the map edge closest (2D) to `from`.
+    fn nearest_in_area(
+        &self,
+        engine: &Engine,
+        types: &str,
+        area: usize,
+        from: [f32; 3],
+        filter: u32,
+    ) -> Option<u32> {
+        let side = self.off_map(self.object(filter)?.position);
         let names = self.templates_named(&engine.types(types));
-        let goal = self
-            .objects()
+        self.objects()
             .filter(|o| names.iter().any(|&t| self.equivalent(o.template, t)))
-            .filter(|o| !Self::effectively_dead(o) && self.point_in_area(area, o.position))
+            .filter(|o| self.point_in_area(area, o.position) && self.off_map(o.position) == side)
             .map(|o| {
                 let p = o.position;
-                ((p[0] - center[0]).powi(2) + (p[1] - center[1]).powi(2), p)
+                (
+                    (p[0] - from[0]).powi(2) + (p[1] - from[1]).powi(2),
+                    o.actor.id,
+                )
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, p)| p);
-        if let Some(goal) = goal {
-            self.group_move_to_position(&group, goal, CommandSource::Script);
-        }
+            .map(|(_, target)| target)
     }
     /// Player::sellEverythingUnderTheSun: its buildings.
     pub(super) fn sell_everything(&mut self, player: u32) {
@@ -2924,7 +2958,8 @@ impl World {
         );
     }
     /// doMoveUnitTowardsNearest: aiMoveToObject on the closest object of the types
-    /// inside the trigger area, with the normal locomotor set.
+    /// inside the trigger area on the unit's side of the map edge, with the normal
+    /// locomotor set.
     pub(super) fn unit_move_towards_nearest(
         &mut self,
         engine: &Engine,
@@ -2940,21 +2975,7 @@ impl World {
         let Some(area) = self.qualified_trigger_area(current, area) else {
             return;
         };
-        // PartitionFilterThing: equivalent templates match.
-        let names = self.templates_named(&engine.types(types));
-        let goal = self
-            .objects()
-            .filter(|o| names.iter().any(|&t| self.equivalent(o.template, t)))
-            .filter(|o| !Self::effectively_dead(o) && self.point_in_area(area, o.position))
-            .map(|o| {
-                let p = o.position;
-                (
-                    (p[0] - from[0]).powi(2) + (p[1] - from[1]).powi(2),
-                    o.actor.id,
-                )
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, target)| target);
+        let goal = self.nearest_in_area(engine, types, area, from, id);
         let Some(goal) = goal else { return };
         let Some(id) = self.script_unit_normal(unit).filter(|&u| u == id) else {
             return;

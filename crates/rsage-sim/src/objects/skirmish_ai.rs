@@ -470,7 +470,7 @@ impl World {
         let id = self.place_at(player, &(e.template.clone(), e.angle), at)?;
         // The build list's object name, initial health and unsellable flag.
         if !e.name.is_empty() {
-            self.name_object(id, &e.name);
+            self.cache_object_name(id, &e.name);
         }
         if e.health != 100 {
             self.set_initial_health(id, e.health)?;
@@ -853,7 +853,8 @@ impl World {
             && self.prerequisites_met(o.actor.player, template)
             && spec.cost.max(0) as u32 <= self.money(o.actor.player)
     }
-    /// AIPlayer::findDozer: the closest idle dozer, else a busy one not building.
+    /// AIPlayer::findDozer: the closest idle dozer, else a busy one not building
+    /// (GameLogic's object list, newest first: the newest such).
     fn ai_find_dozer(&mut self, i: usize, at: [f32; 3]) -> Option<u32> {
         let player = self.ai(i).player;
         let repair_dozer = self.ai_ref(i).repair.dozer;
@@ -861,7 +862,7 @@ impl World {
         let mut dozer: Option<u32> = None;
         let mut need = true;
         let mut closest: Option<(u32, f32)> = None;
-        for o in self.objects() {
+        for o in self.objects.iter().rev().flatten() {
             if o.actor.player != player
                 || !self.templates[o.template].is_kind_of("DOZER")
                 || o.ai.is_none()
@@ -1269,7 +1270,8 @@ impl World {
         let hub = self.hub.borrow();
         loop {
             let mut best: Option<(u32, f32)> = None;
-            for o in self.objects() {
+            // GameLogic's object list, newest first: the newest of equals.
+            for o in self.objects.iter().rev().flatten() {
                 let t = &self.templates[o.template];
                 if !t.is_kind_of("STRUCTURE") || !t.is_kind_of("SUPPLY_SOURCE") {
                     continue;

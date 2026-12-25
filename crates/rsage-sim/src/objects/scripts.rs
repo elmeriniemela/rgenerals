@@ -454,13 +454,27 @@ impl World {
             ai.set_attitude(attitude);
         }
     }
-    /// ScriptEngine::addObjectToCache: an object created with a map name. A map
-    /// object whose objectName is empty stays unnamed.
+    /// ScriptEngine::createNamedCache for a map object named at load, called in
+    /// creation order: the cache walks GameLogic's object list newest first, so of two
+    /// map objects sharing a name the later one answers to it. A map object whose
+    /// objectName is empty stays unnamed.
     pub fn name_object(&mut self, id: u32, name: &str) {
         if name.is_empty() {
             return;
         }
-        self.named.push((name.into(), id));
+        self.named.insert(0, (name.into(), id));
+    }
+    /// ScriptEngine::addObjectToCache: a name held by a destroyed object passes to
+    /// `id`; one a living object holds stays with it.
+    pub(super) fn cache_object_name(&mut self, id: u32, name: &str) {
+        if name.is_empty() {
+            return;
+        }
+        match self.named.iter().position(|(n, _)| n == name) {
+            Some(i) if self.object(self.named[i].1).is_none() => self.named[i].1 = id,
+            Some(_) => {}
+            None => self.named.push((name.into(), id)),
+        }
     }
     /// ScriptEngine::transferObjectName: the source's map name now names `to`.
     pub(super) fn transfer_object_name(&mut self, from: u32, to: u32) {
