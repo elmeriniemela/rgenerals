@@ -608,7 +608,10 @@ CAN_STEALTH (`calcStealthOwner`): it stealths with Jarmen Kell or a camouflaged 
 aboard, not with a rider that cannot stealth. A STEALTHED unit (detected or not)
 without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unless it rides a
 container whose passengers may fire (`getNextMoodTarget`;
-`combat::stealthed_burton_holds_idle_fire_and_stops`).
+`combat::stealthed_burton_holds_idle_fire_and_stops`). A StealthUpdate with
+GrantedBySpecialPower also allows it (`canAutoAcquireWhileStealthed`): the one every
+object inherits from DefaultThingTemplate is, so a unit stealthed only by a GPS
+Scrambler keeps acquiring (`combat::gps_scrambled_scorpion_keeps_acquiring_targets`).
 
 `StealthUpgrade` gives CAN_STEALTH, and stealth follows once StealthDelay has passed
 without a forbidden condition: Camo Netting stealths the GLA Stealth general's Command

@@ -1098,7 +1098,14 @@ fn ai_update(
         mood: Some(rsage_sim::ai::Mood {
             idle: auto_acquire_idle(fields).0,
             attack_buildings: auto_acquire_idle(fields).1,
-            stealthed: auto_acquire_idle(fields).2,
+            // canAutoAcquireWhileStealthed: AutoAcquireEnemiesWhenIdle Stealthed, or the
+            // object's StealthUpdate is GrantedBySpecialPower (DefaultThingTemplate's
+            // inherited one is, so units stealthed by a GPS Scrambler keep acquiring).
+            stealthed: auto_acquire_idle(fields).2
+                || thing.behaviors.iter().any(|b| {
+                    b.module.name == "StealthUpdate"
+                        && boolean(&b.module.fields, "GrantedBySpecialPower", false)
+                }),
             auto_acquire: auto_acquire_idle(fields).3,
             not_while_attacking: auto_acquire_idle(fields).4,
             check_rate: uint(fields, "MoodAttackCheckRate", 60),

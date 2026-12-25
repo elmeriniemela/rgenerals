@@ -1447,6 +1447,32 @@ fn stealthed_burton_holds_idle_fire_and_stops() {
     }));
 }
 
+/// `canAutoAcquireWhileStealthed` is also true for an object whose StealthUpdate is
+/// GrantedBySpecialPower, as DefaultThingTemplate's inherited one is. A Scorpion
+/// stealthed by a GPS Scrambler's GrantStealthBehavior therefore keeps acquiring
+/// while idle and opens fire on a Ranger that walks up, unlike Burton above.
+#[test]
+fn gps_scrambled_scorpion_keeps_acquiring_targets() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLATankScorpion", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [800.0, 500.0, 40.0]],
+            [3, 1, "GPSScrambler_InvisibleMarker", [500.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [90, 2, {"type": "do_move_to", "position": [620.0, 500.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 60, "object": 1, "see": "The scrambler stealths the Scorpion", "stealthed": true},
+            {"tick": 250, "object": 1, "see": "It waits while the Ranger walks up", "state": "AI_IDLE", "shots": 0, "stealthed": true},
+            {"tick": 350, "object": 1, "see": "then acquires it on its own while stealthed", "state": "AI_ATTACK_OBJECT", "shots": 2},
+            {"tick": 600, "object": 2, "see": "and the revealed tank draws return fire", "state": "AI_ATTACK_OBJECT"},
+        ],
+    }));
+}
+
 /// Burton's StealthForbiddenConditions = FIRING_PRIMARY: walking up to a Ranger and
 /// stabbing it with his secondary knife keeps him stealthed (StealthUpdate's
 /// ATTACKING and FIRING tests read OBJECT_STATUS_IS_FIRING_WEAPON and the slot's
