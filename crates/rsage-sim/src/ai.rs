@@ -2154,7 +2154,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     // command's internalClear does not move it (a temporary move
                     // outlives the machine's goal).
                     self.effects.attack_move = Some(self.ai.move_to.goal);
-                    return sm::CONTINUE;
+                    // The main state's update ends here (the command replaces it). A
+                    // temporary move keeps moving and ends on arrival, as its update
+                    // goes on after aiAttackMoveToPosition.
+                    if self.ai.temporary.is_none_or(|(s, _)| s != AI_MOVE_TO) {
+                        return sm::CONTINUE;
+                    }
                 }
                 // AIMoveToState::update: follow a goal object that may have moved.
                 if let Some((_, p)) = self.move_goal_object() {

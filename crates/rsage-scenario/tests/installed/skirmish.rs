@@ -149,8 +149,8 @@ fn usa_ai_destroys_an_idle_player() {
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 9000, "object": 152, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
-            {"tick": 9000, "object": 158, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
-            {"tick": 9000, "object": 156, "see": "The first wave's Rangers fight in player 1's base", "team": "USA N 1ST Wave Rangers1", "min_shots": 50, "near": [971, 771], "within": 150},
+            {"tick": 9000, "object": 154, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+            {"tick": 9000, "object": 155, "see": "The first wave's Rangers fight in player 1's base", "team": "USA N 1ST Wave Rangers1", "min_shots": 50, "near": [971, 771], "within": 150},
             {"tick": 19100, "object": 143, "see": "Player 1's Command Center is destroyed", "removed": true},
             {"tick": 19100, "object": 144, "see": "Player 1's dozer is destroyed", "removed": true},
             {"tick": 19100, "object": 147, "see": "The AI's Command Center stands undamaged", "health": 5000.0, "defeated": false, "winner": 2},
@@ -159,7 +159,7 @@ fn usa_ai_destroys_an_idle_player() {
             // The live Spectre deployment updates participate in the source's tied scheduler;
             // hurt idle AI infantry leave to heal at its Barracks (AutoFindHealingUpdate);
             // its Strategy Center shells under Bombardment (BattlePlanUpdate::enableTurret).
-            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 59800},
+            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 62100},
             {"tick": 54000, "object": 147, "see": "The USA AI completes the long run with no unsupported path and remains the winner", "winner": 2},
         ],
     }));
@@ -515,7 +515,7 @@ fn usa_ai_replaces_supply_and_production() {
             json!({"tick": tick + 1, "player": 2, "message": {"type": "sell"}}),
         ]
     };
-    let messages: Vec<_> = [(9000, 151), (9002, 152), (9004, 158)]
+    let messages: Vec<_> = [(9000, 151), (9002, 152), (9004, 154)]
         .into_iter()
         .flat_map(|(tick, object)| sell(tick, object))
         .collect();
@@ -531,7 +531,7 @@ fn usa_ai_replaces_supply_and_production() {
     let sold = [
         (151, "AmericaSupplyCenter"),
         (152, "AmericaBarracks"),
-        (158, "AmericaWarFactory"),
+        (154, "AmericaWarFactory"),
     ];
     // Finished structures of `unit` that player 2 owns.
     let built = |world: &rsage_scenario::World, unit: &str| -> Vec<u32> {
@@ -586,7 +586,7 @@ fn usa_ai_builds_under_a_parked_spy_drone() {
         "objects": [[1, "AmericaVehicleSpyDrone", [1000.0, 2160.0, 0.0]]],
         "expect": [
             {"tick": 9000, "object": 153, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
-            {"tick": 9000, "object": 159, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+            {"tick": 9000, "object": 154, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
             {"tick": 9000, "object": 143, "see": "The undetected drone still hovers over the base", "unit": "AmericaVehicleSpyDrone", "near": [1000, 2160], "within": 20, "dead": false},
         ],
     }));
