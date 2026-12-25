@@ -442,7 +442,7 @@ the terrain, else its `GroundCreationList` (stock: veteran and better vehicles n
 crushed, splatted or hijacked). The nugget's `InheritsVeterancy` gives a trainable
 creation the source's level (setVeterancyLevel) and the source's script name, and
 `InvulnerableTime` makes it an undetected defector (`goInvulnerable`): until the time
-ends or it dies or fires it is NEUTRAL to everyone and everyone's ally, so idle units do
+ends or it dies, fires or uses a player-ordered special power (`groupDoSpecialPower*`) it is NEUTRAL to everyone and everyone's ally, so idle units do
 not acquire it. `VeterancyGainCreate` raises a trainable creation to at least its
 `StartingLevel` when its player has the `ScienceRequired` (or none is named). A
 helicopter's death spiral ejects a veteran pilot (`OCLEjectPilot`) when its blades fly

@@ -557,7 +557,17 @@ impl World {
             {
                 continue;
             }
+            // canDoSpecialPower, then doSpecialPower and friend_setUndetectedDefector(FALSE):
+            // a player's power blows an undetected defector's cover.
+            let usable = self.object(id).is_some_and(|o| {
+                !o.disabled(self.tick)
+                    && !self.special_power_locked(o.actor.player, power)
+                    && self.special_power_status(id, power).is_some_and(|s| s.0)
+            });
             self.do_special_power(id, power, target, false);
+            if usable && let Some(i) = self.index(id) {
+                self.objects[i].as_mut().unwrap().defector_until = 0;
+            }
             self.drive_particle_beam(id);
         }
     }
