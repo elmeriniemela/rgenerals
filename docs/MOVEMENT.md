@@ -32,6 +32,9 @@ each mover's position is registered in the pathfinder.
   Held riders are excluded from the centroid, group path and move orders, including
   the Avenger's attached laser turret (`combat::avenger_turret_shoots_down_aircraft`).
   A held Chinook in a combat drop still receives orders for its deferred-command path.
+  A selected structure without an AI stays in the group (`AIGroup::add`) but neither
+  counts nor moves; a motionless member with an AI counts in the center and bounds
+  only (`movement::a_selected_structure_does_not_stop_a_group_move`).
 - AIMoveToState/AIInternalMoveToState: adjustment/snap and `updateGoal` on enter,
   `requestPath`, waiting, goal update on path arrival, MIN_REPATH_TIME/`isSamePosition`
   repaths, close-enough arrival with the four-cell guard, `friend_endingMove`.

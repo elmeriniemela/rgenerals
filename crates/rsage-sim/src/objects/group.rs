@@ -233,39 +233,42 @@ impl World {
                 })
             })
             .collect();
-        if members.len() != ids.len() {
-            self.boundary(
-                ids[0],
-                "move: group member without ground movement not ported",
-            );
+        // A selected structure without an AI stays in the group (AIGroup::add) but
+        // is never told to move; getMinMaxAndCenter counts every (unheld, as filtered
+        // above) member with an AI, a motionless one too.
+        let counted: Vec<(u32, [f32; 3])> = ids
+            .iter()
+            .filter_map(|&id| self.object(id))
+            .filter(|o| o.ai.is_some())
+            .map(|o| (o.actor.id, o.position))
+            .collect();
+        if members.is_empty() || counted.is_empty() {
             return;
         }
         let mut center = [0.0; 3];
         let mut min = [f32::MAX; 2];
         let mut max = [-f32::MAX; 2];
-        for m in &members {
+        for (_, pos) in &counted {
             for (i, v) in center.iter_mut().enumerate() {
-                *v += m.pos[i];
+                *v += pos[i];
             }
             for i in 0..2 {
-                min[i] = min[i].min(m.pos[i]);
-                max[i] = max[i].max(m.pos[i]);
+                min[i] = min[i].min(pos[i]);
+                max[i] = max[i].max(pos[i]);
             }
         }
         for v in &mut center {
-            *v /= members.len() as f32;
+            *v /= counted.len() as f32;
         }
-        // getMinMaxAndCenter: a formation when the first member has one (the others'
-        // IDs are not compared) and at least two members count. Helicopters and
-        // airborne jets keep their spread instead.
-        let first_formation = self
-            .object(members[0].mover.id)
-            .map_or(0, |o| o.formation_id);
+        // getMinMaxAndCenter: a formation when the first counted member has one (the
+        // others' IDs are not compared) and at least two members count. Helicopters
+        // and airborne jets keep their spread instead.
+        let first_formation = self.object(counted[0].0).map_or(0, |o| o.formation_id);
         let flying = members.iter().any(|m| {
             let t = &self.templates[self.object(m.mover.id).unwrap().template];
             t.is_kind_of("PRODUCED_AT_HELIPAD") || (t.is_kind_of("AIRCRAFT") && m.mover.airborne)
         });
-        let formation = !append && members.len() >= 2 && first_formation != 0 && !flying;
+        let formation = !append && counted.len() >= 2 && first_formation != 0 && !flying;
         let (unscaled_min, unscaled_max) = (min, max);
         let path = if append || formation {
             None

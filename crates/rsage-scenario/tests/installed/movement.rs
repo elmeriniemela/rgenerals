@@ -45,6 +45,30 @@ fn ranger_walks_through_an_idle_ranger() {
     }));
 }
 
+/// Source-derived AIGroup::add / groupMoveToPosition: a selected structure without an
+/// AI stays in the group but is never told to move, so a Humvee selected with a power
+/// plant still drives to the clicked spot (getMinMaxAndCenter counts only members with
+/// an AI).
+#[test]
+fn a_selected_structure_does_not_stop_a_group_move() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaPowerPlant", [1000.0, 1300.0, 40.0]],
+            [2, 1, "AmericaVehicleHumvee", [1000.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2]}],
+            [1, 1, {"type": "do_move_to", "position": [1300.0, 1000.0, 0.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 300, "object": 2, "see": "The Humvee reached the spot", "state": "AI_IDLE", "near": [1304.0, 1015.0], "within": 3.0},
+            {"tick": 300, "object": 1, "see": "The plant stays", "near": [1000.0, 1300.0], "within": 1.0},
+        ],
+    }));
+}
+
 /// Three Rangers gather at 1 s, march in columns from 10 s around the cliff band and stop
 /// together near (1900, 1600) at about 68 s.
 #[test]
