@@ -917,12 +917,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 {
                     data.bones = store.rappel_bones(vfs, &template.name)?;
                 }
-                // HelicopterSlowDeathBehavior's blade bone (getPristineBonePositions).
+                // HelicopterSlowDeathBehavior's blade bone (getPristineBonePositions) in
+                // the dead copter's RUBBLE state, the Comanche's AVComanche_D.
                 if let rsage_sim::objects::ModuleData::SlowDeath { data, .. } = &mut m.data
                     && let Some(heli) = &mut std::sync::Arc::make_mut(data).heli
                     && let Some(bone) = heli.blade_bone.clone()
                 {
-                    heli.blade_offset = store.state_bone(vfs, &template.name, "", &bone)?;
+                    heli.blade_offset = store.state_bone(vfs, &template.name, "RUBBLE", &bone)?;
                 }
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
                     let data = std::sync::Arc::make_mut(data);

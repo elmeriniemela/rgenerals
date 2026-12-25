@@ -122,9 +122,9 @@ with `ShouldDrawPips = No` (the Spectre Gunships) shows no container pips.
 
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
-Model-condition fire-point redeploys of carriers without turret fire points (their
-fire points come from the pristine default model, so a damaged model's bones are not
-used).
+Model-condition fire-point redeploys of carriers without turret fire points: their
+fire points come from the pristine default model (stock damaged models move them by
+under a tenth of a unit).
 
 ## Chinook transport flight
 

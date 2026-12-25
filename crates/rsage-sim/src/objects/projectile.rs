@@ -24,32 +24,31 @@ pub struct ProjectileSpec {
     /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missile_locomotor: Option<crate::locomotor::Definition>,
-    /// Condition states keyed by weapon set model conditions whose launch data or
-    /// barrels differ from the default state's.
+    /// The condition states keyed by weapon set, rider and damage model conditions,
+    /// in file order (none when all launch as the default state).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<LaunchVariant>,
 }
 
-/// One weapon-set condition state's launch data (`findBestInfo` at each shot).
+/// One condition state's launch data (`findBestInfo` at each shot).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct LaunchVariant {
-    /// The state's model condition names (`weapon_set::model_conditions`).
+    /// The state's model condition names (`weapon_set::model_conditions`, DAMAGED,
+    /// REALLYDAMAGED).
     pub conditions: Vec<String>,
     pub launch: [Option<LaunchSpec>; 3],
     pub barrels: [Barrels; 3],
 }
 
 impl ProjectileSpec {
-    /// The launch data and barrels of `slot` under the object's weapon set flags: the
-    /// variant matching the most of its conditions (all of a variant's conditions
-    /// must hold), else the default state's.
-    pub fn for_flags(&self, slot: usize, weapon_set_flags: u32) -> (Option<&LaunchSpec>, Barrels) {
-        let held: Vec<&str> = crate::weapon_set::model_conditions(weapon_set_flags).collect();
-        let best = self
-            .variants
-            .iter()
-            .filter(|v| v.conditions.iter().all(|c| held.contains(&c.as_str())))
-            .max_by_key(|v| v.conditions.len());
+    /// The launch data and barrels of `slot` in the state `findBestInfo` picks for the
+    /// held model conditions (`World::logic_conditions`).
+    pub fn for_state(&self, slot: usize, held: &[&str]) -> (Option<&LaunchSpec>, Barrels) {
+        let best = crate::weapon_set::best_state(
+            self.variants.iter().map(|v| v.conditions.as_slice()),
+            held,
+        )
+        .map(|i| &self.variants[i]);
         let default = if slot == 0 {
             self.launch.as_ref()
         } else {
@@ -373,10 +372,10 @@ impl World {
             let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
             let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
             let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0 as usize;
-            let flags = self.objects[index].as_ref().unwrap().weapon_set_flags;
+            let held = self.logic_conditions(self.objects[index].as_ref().unwrap());
             let specs = &self.projectiles.as_ref().unwrap().specs[template];
             let spec = specs
-                .for_flags(slot, flags)
+                .for_state(slot, &held)
                 .0
                 .cloned()
                 .expect("validated launch bone");
@@ -1133,5 +1132,20 @@ impl World {
             return false;
         }
         proj::should_collide(mask, &other)
+    }
+}
+
+impl World {
+    /// The model conditions the logic-side bone reads match condition states on: the
+    /// weapon set flags' (`weapon_set::model_conditions`) and the body damage state's.
+    pub(super) fn logic_conditions(&self, o: &Object) -> Vec<&'static str> {
+        let mut held: Vec<&str> = crate::weapon_set::model_conditions(o.weapon_set_flags).collect();
+        held.extend(match self.damage_state(o) {
+            body::BodyDamage::Pristine => None,
+            body::BodyDamage::Damaged => Some("DAMAGED"),
+            body::BodyDamage::ReallyDamaged => Some("REALLYDAMAGED"),
+            body::BodyDamage::Rubble => Some("RUBBLE"),
+        });
+        held
     }
 }

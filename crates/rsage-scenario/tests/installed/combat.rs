@@ -2565,3 +2565,29 @@ fn subdued_internet_center_idles_its_hacker_until_it_recovers() {
         ],
     }));
 }
+
+/// W3DModelDraw::getProjectileLaunchOffset reads the state findBestInfo picks for the
+/// current model conditions: a really damaged Crusader (REALLYDAMAGED, which copies
+/// DefaultConditionState's bones) fires its shells from AVLeopard_D's TurretMS01
+/// bone rather than the pristine AVLeopard's.
+#[test]
+fn really_damaged_crusader_fires_from_its_damaged_model() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1000.0, 1000.0, 40.0]],
+            [2, 1, "AmericaTankCrusader", [1000.0, 1100.0, 40.0]],
+        ],
+        "initial_health": [[2, 100]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_weapon_at_location", "slot": 0, "position": [1120.0, 1000.0, 40.0], "max_shots": 1}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [4, 1, {"type": "do_weapon_at_location", "slot": 0, "position": [1120.0, 1100.0, 40.0], "max_shots": 1}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 3, "see": "The pristine Crusader's shell leaves AVLeopard's TurretMS01", "unit": "GenericTankShell", "near": [1033.9, 1003.9], "within": 0.5, "min_altitude": 9.5},
+            {"tick": 7, "object": 4, "see": "the really damaged one's leaves AVLeopard_D's, lower", "unit": "GenericTankShell", "near": [1033.9, 1103.9], "within": 0.5, "max_altitude": 9.3},
+        ],
+    }));
+}

@@ -200,7 +200,7 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 |---|---|---|
 | Begin | Base draws, then the blade fly-off draw (`GameLogicRandomValueReal` truncated to frames), spiral start at the current heading, `setMaxLift(-gravity * (1 - FallHowFast))`, `setMaxBraking` | `begin_heli_death`, `Locomotor::set_max_lift` |
 | Fall | The dead AI keeps driving a `LocomotorWorksWhenDead` locomotor with no goal (`AIDeadState::update`), so hover lift is capped below gravity | `Motion::works_when_dead` |
-| Spiral | Each frame until grounded: pre-rotate by the self spin (ping-ponging between Min/MaxSelfSpin every SelfSpinUpdateDelay), motive force along the orbit angle, damping; blade OCL when the timer runs out | `update_heli_death` |
+| Spiral | Each frame until grounded: pre-rotate by the self spin (ping-ponging between Min/MaxSelfSpin every SelfSpinUpdateDelay), motive force along the orbit angle, damping; blade FX and OCL when the timer runs out, at BladeBoneName in the dead copter's RUBBLE state model (the Comanche's AVComanche_D) | `update_heli_death` |
 | Crash | At ground + 1: hit-ground OCL and DISABLED_HELD; after DelayFromGroundToFinalDeath the final OCL, the FinalRubbleObject at the copter's transform, destruction | `update_heli_death`, `create_rubble` |
 
 `aircraft::patriot_comanche` covers the fall and crash.
@@ -271,8 +271,7 @@ shrubbery crashes as if it had hit the ground (`hitATree`);
 ## Not ported
 
 JetAIUpdate's lock-on (LockonTime, its cursor and tick sound; no stock jet sets
-LockonTime). In the death spiral: the blade bone of the
-drawable's current (damaged) model rather than the default one. The attached smoke trail and the death loop
+LockonTime). The attached smoke trail and the death loop
 are the viewer's. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn
 with stored UVs and later material passes are skipped.

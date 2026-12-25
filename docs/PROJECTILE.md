@@ -27,11 +27,15 @@ from their weapon pose, so a Chemical rebel's toxin stream leaves its muzzle tow
 its target (`combat::chem_rebel_sprays_toxin_at_its_target`). The original reads the
 drawable's current state at each shot; rsage fixes the firing state's pose. A
 condition state keyed only by weapon set conditions (WEAPONSET_* and RIDER*, set with
-the weapon set flags) carries its own model, turret, launch bones and barrel count, used
-while its flags hold (the most matching state wins): a twice crate-upgraded Marauder
-alternates its twin BarrelUp02MS barrels
-(`combat::upgraded_marauder_fires_from_its_twin_barrels`). Damage-state bone
-differences are not modelled.
+the weapon set flags) or the body damage (DAMAGED, REALLYDAMAGED) carries its own
+model, turret, launch bones and barrel count; like `parseConditionState` it starts as
+a copy of DefaultConditionState when there is one. Each shot picks among them as
+`findBestInfo` does (the most held conditions, then the fewest unheld ones): a twice
+crate-upgraded Marauder alternates its twin BarrelUp02MS barrels
+(`combat::upgraded_marauder_fires_from_its_twin_barrels`), and a really damaged
+Crusader fires from AVLeopard_D's lower TurretMS01
+(`combat::really_damaged_crusader_fires_from_its_damaged_model`). States keyed by
+other model conditions (MOVING, FIRING_*, ...) are not matched.
 
 | Step | Source | Rust |
 |---|---|---|
@@ -121,7 +125,7 @@ terrain decal (a horde ring) until a crew takes it over
 
 ## Not ported
 
-The damaged `AVLeopard_D` model's bones. Shell animation is not presented. Main turret drawing is described in
+Shell animation is not presented. Main turret drawing is described in
 [MODELS](MODELS.md#original-raw-idle-animation-subset).
 
 ## Guided missiles: Tomahawk

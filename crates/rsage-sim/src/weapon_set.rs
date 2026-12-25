@@ -85,6 +85,27 @@ pub fn best_match(conditions: impl IntoIterator<Item = u32>, flags: u32) -> Opti
     result
 }
 
+/// `findBestInfoSlow` over a model draw's named condition states that follow its
+/// (empty) default state: the index of the state with the most held conditions, then
+/// the fewest unheld ones (the earlier wins ties); None keeps the default state.
+pub fn best_state<'a>(
+    states: impl IntoIterator<Item = &'a [String]>,
+    held: &[&str],
+) -> Option<usize> {
+    let (mut result, mut best_yes, mut best_extraneous) = (None, 0, 0);
+    for (index, conditions) in states.into_iter().enumerate() {
+        let matched = conditions
+            .iter()
+            .filter(|c| held.contains(&c.as_str()))
+            .count();
+        let extraneous = conditions.len() - matched;
+        if matched > best_yes || (matched >= best_yes && extraneous < best_extraneous) {
+            (result, best_yes, best_extraneous) = (Some(index), matched, extraneous);
+        }
+    }
+    result
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {
