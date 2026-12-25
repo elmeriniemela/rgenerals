@@ -2925,6 +2925,9 @@ pub struct World {
     physics_enabled: bool,
     physics: BTreeMap<u32, (Handle, crate::physics::Physics)>,
     locomotors: BTreeMap<u32, crate::locomotor::Locomotor>,
+    /// The other locomotors of a several-locomotor set (`m_locomotorSet`).
+    #[serde(default)]
+    spare_locomotors: BTreeMap<u32, SpareLocomotors>,
     /// TheAI->pathfinder() when ground movement is enabled (lent out during callbacks).
     pathfinder: Option<Pathfinder>,
     movement_enabled: bool,
@@ -3165,6 +3168,14 @@ struct RetainedSpecs {
     missile_locomotors: Arc<[Option<crate::locomotor::Definition>]>,
 }
 
+/// A locomotor set's locomotors besides the current one: each one's Surfaces, and
+/// the locomotor itself while it is not current (`current`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SpareLocomotors {
+    current: usize,
+    surfaces: Vec<u32>,
+    idle: Vec<Option<crate::locomotor::Locomotor>>,
+}
 /// Host-prepared ground movement inputs for one template.
 #[derive(Debug, Clone, Serialize)]
 pub struct MoveSpec {
@@ -3179,8 +3190,12 @@ pub struct MoveSpec {
     pub crusher: bool,
     /// Locomotor GroupMovementPriority, generated index (back/middle/front).
     pub group_priority: i32,
-    /// Locomotor Surfaces mask.
+    /// Locomotor Surfaces mask (the union over the set).
     pub surfaces: u32,
+    /// A set of several locomotors (the cliff climbers'): each one's Surfaces and
+    /// definition in set order; `locomotor` is the first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternates: Vec<(u32, crate::locomotor::Definition)>,
     pub bounding_radius: f32,
     pub infantry: bool,
     /// KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT && AIData AttackUsesLineOfSight.
@@ -4226,6 +4241,7 @@ impl World {
             physics_enabled: false,
             physics: BTreeMap::new(),
             locomotors: BTreeMap::new(),
+            spare_locomotors: BTreeMap::new(),
             pathfinder: None,
             movement_enabled: false,
             partition_cell_size: 0.0,
@@ -5490,8 +5506,8 @@ impl World {
             return Err("invalid legs locomotor definition".into());
         }
         let position = o.position;
-        let locomotor =
-            crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
+        let locomotor = self.new_locomotors(id, spec)?;
+        let o = self.objects[index].as_ref().unwrap();
         let mover = Mover {
             id,
             bounding_radius: spec.bounding_radius,
@@ -5675,8 +5691,7 @@ impl World {
         let Some(spec) = self.set_spec(index, set) else {
             return Ok(());
         };
-        let locomotor =
-            crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
+        let locomotor = self.new_locomotors(id, &spec)?;
         let max_speed = locomotor.max_speed(false);
         let works_when_dead = locomotor.works_when_dead();
         let o = self.objects[index].as_mut().unwrap();
@@ -5698,7 +5713,81 @@ impl World {
             );
         }
         self.locomotors.insert(id, locomotor);
+        self.choose_good_locomotor(index);
         Ok(())
+    }
+    /// `LocomotorSet::addLocomotor` for each of the set's locomotors in order (each
+    /// constructed with its draws). Returns the first; the others wait as spares.
+    fn new_locomotors(
+        &mut self,
+        id: u32,
+        spec: &MoveSpec,
+    ) -> Result<crate::locomotor::Locomotor, String> {
+        let first =
+            crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
+        self.spare_locomotors.remove(&id);
+        if spec.alternates.len() > 1 {
+            let mut idle = vec![None];
+            for (_, d) in &spec.alternates[1..] {
+                idle.push(Some(crate::locomotor::Locomotor::new(
+                    d.clone(),
+                    &mut self.random.logic,
+                )?));
+            }
+            let surfaces = spec.alternates.iter().map(|a| a.0).collect();
+            self.spare_locomotors.insert(
+                id,
+                SpareLocomotors {
+                    current: 0,
+                    surfaces,
+                    idle,
+                },
+            );
+        }
+        Ok(first)
+    }
+    /// `AIUpdateInterface::chooseGoodLocomotorFromCurrentSet`: the set's first
+    /// locomotor legal on the object's pathfind cell (a cliff climber's cliff
+    /// locomotor on a cliff); none legal keeps the current one. A new locomotor
+    /// drops precise-Z, ultra-accurate and no-slow-down movement.
+    fn choose_good_locomotor(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let (Some(spare), Some(finder)) =
+            (self.spare_locomotors.get_mut(&id), self.pathfinder.as_ref())
+        else {
+            return;
+        };
+        let layer =
+            o.ai.as_ref()
+                .and_then(Ai::motion)
+                .map_or(crate::route::LAYER_GROUND, |m| m.mover.layer);
+        let acceptable = finder.surfaces_at(layer, o.position);
+        let Some(pick) = spare.surfaces.iter().position(|s| s & acceptable != 0) else {
+            return;
+        };
+        if pick == spare.current {
+            return;
+        }
+        let Some(mut next) = spare.idle[pick].take() else {
+            return;
+        };
+        next.set_ultra_accurate(false);
+        next.set_precise_z(false);
+        let (downhill_only, works_when_dead) =
+            (next.definition().downhill_only, next.works_when_dead());
+        let previous = self.locomotors.insert(id, next);
+        spare.idle[spare.current] = previous;
+        spare.current = pick;
+        if let Some(m) = self.objects[index]
+            .as_mut()
+            .unwrap()
+            .ai
+            .as_mut()
+            .and_then(Ai::motion_mut)
+        {
+            m.locomotor_changed(downhill_only, works_when_dead);
+        }
     }
     /// `AIUpdateInterface::setLocomotorUpgrade`: SET_NORMAL_UPGRADED on the next choice,
     /// which the original makes at once for an object on its normal set.
@@ -6783,6 +6872,22 @@ impl World {
                         .set_wake_delay(*handle, self.tick, SLEEP_NONE);
                     return blocked;
                 }
+                // moveTowardsPositionClimb's look-ahead: the ground one unit toward
+                // the goal (Coord3D::normalize leaves a zero vector alone).
+                let ahead_ground = if loco.definition().climber {
+                    let (dx, dy) = (goal[0] - position[0], goal[1] - position[1]);
+                    let length = (dx * dx + dy * dy).sqrt();
+                    let (dx, dy) = if length > 0.0 {
+                        (dx / length, dy / length)
+                    } else {
+                        (dx, dy)
+                    };
+                    (self.terrain.as_ref())
+                        .and_then(|t| t.sample(position[0] + dx, position[1] + dy).ok())
+                        .map_or(0.0, |s| s.height)
+                } else {
+                    0.0
+                };
                 let r = loco.step_on_ground(
                     self.tick,
                     position,
@@ -6799,6 +6904,7 @@ impl World {
                         no_slow_down,
                         deck_offset,
                         surface: water_surface.unwrap_or(ground),
+                        ahead_ground,
                     },
                     // moveTowardsPositionWheels' turn projection: validMovementTerrain, so
                     // structure footprints (obstacle cells) never block the turn.
@@ -7614,6 +7720,7 @@ impl World {
         }
         self.physics.remove(&id);
         self.locomotors.remove(&id);
+        self.spare_locomotors.remove(&id);
         if let Some(p) = &mut self.projectiles {
             p.flights.remove(&id);
             p.missiles.remove(&id);
@@ -9149,6 +9256,9 @@ impl World {
             let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             physics.scrub_velocity_2d(speed * 0.8);
         }
+        // doLocomotor's chooseGoodLocomotorFromCurrentSet, made before the state
+        // machine reads the speed.
+        self.choose_good_locomotor(index);
         // getMaxSpeedForCondition with the current damage state.
         let max_speed = self
             .locomotors

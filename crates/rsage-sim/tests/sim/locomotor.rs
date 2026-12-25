@@ -8,6 +8,7 @@ fn definition(width: f32) -> Definition {
         speed: 2.0,
         wheels: None,
         treads: false,
+        climber: false,
         tread_pivot: None,
         damaged_speed: 1.0,
         turn_rate: 0.2,

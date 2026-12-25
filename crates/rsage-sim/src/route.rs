@@ -2578,6 +2578,15 @@ impl Pathfinder {
         }
         surfaces(kind) & surfaces_mask != 0
     }
+    /// chooseBestLocomotorForPosition's acceptable surfaces: the cell type's
+    /// (a cell off the map counts as clear).
+    pub fn surfaces_at(&self, layer: u8, pos: [f32; 3]) -> u32 {
+        let (x, y) = (floor_int(pos[0] / CELL_SIZE), floor_int(pos[1] / CELL_SIZE));
+        surfaces(
+            self.get_cell_on(layer, x, y)
+                .map_or(CELL_CLEAR, |c| self.cells[c].kind),
+        )
+    }
     /// validMovementPosition(pos): REAL_TO_INT truncation, unlike worldToCell.
     pub fn valid_movement_position(&self, crusher: bool, surfaces: u32, pos: [f32; 3]) -> bool {
         self.valid_movement_position_on(crusher, LAYER_GROUND, surfaces, pos)

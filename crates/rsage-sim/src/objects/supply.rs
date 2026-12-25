@@ -206,11 +206,16 @@ impl World {
         flags.extend(super::deploy::flag(o.deploy.0));
         // SlavedUpdate's repair arm.
         flags.extend(Self::slave_arm_flag(o));
+        // AIInternalMoveToState: a climber backing down shows RAPPELLING instead.
         if o.ai()
             .and_then(|ai| ai.motion())
             .is_some_and(|m| m.snapshot().climbing)
         {
-            flags.push("CLIMBING");
+            let backing = self
+                .locomotors
+                .get(&id)
+                .is_some_and(|l| l.moving_backwards());
+            flags.push(if backing { "RAPPELLING" } else { "CLIMBING" });
         }
         match o.conditions.exploded {
             Some(false) => flags.push("EXPLODED_FLAILING"),

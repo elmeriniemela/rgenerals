@@ -434,9 +434,9 @@ state matching as structures, rather than a fixed idle/fire/run priority.
 `W3DModelDraw::adjustAnimSpeedToMovementSpeed` scales playback by natural duration /
 (distance ÷ physics speed × MSEC_PER_LOGICFRAME_REAL), retaining the multiplier at
 zero speed. Entry frame and initial speed follow the state's animation flags and
-speed range. Moving on an unpinched cliff cell adds CLIMBING (Colonel Burton),
-kept when the unit stops there (`AIInternalMoveToState::update`, source-derived,
-no gameplay test). ATTACKING follows the attack state, and a flung corpse is
+speed range. Moving on an unpinched cliff cell adds CLIMBING (Colonel Burton), or
+RAPPELLING while his locomotor backs down the face, kept when the unit stops there
+(`AIInternalMoveToState::update`; `movement::colonel_burton_backs_down_a_cliff`). ATTACKING follows the attack state, and a flung corpse is
 EXPLODED_FLAILING until it lands, then EXPLODED_BOUNCING (evidence
 `combat::rocket_killed_ranger_is_flung`). `World::model_flags` lists these with the
 docking conditions. A map whose WorldInfo `weather` is SNOWY sets SNOW on every

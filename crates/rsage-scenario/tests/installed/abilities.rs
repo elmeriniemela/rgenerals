@@ -1211,7 +1211,7 @@ fn burton_flees_away_from_his_own_charge() {
             [73, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonRemoteCharges", "target": 4, "source": null}],
         ],
         "expect": [
-            {"tick": 300, "object": 3, "see": "Burton plants his charge on the plant", "state": "AI_MOVE_TO", "near": [1569.0, 1237.0]},
+            {"tick": 340, "object": 3, "see": "Burton plants his charge on the plant", "state": "AI_MOVE_TO", "near": [1569.0, 1237.0]},
             {"tick": 1000, "object": 3, "see": "He fled away from his older charge, not back toward it", "state": "AI_IDLE", "near": [1561.0, 1211.0]},
             {"tick": 1000, "object": 5, "see": "That charge still waits for him", "unit": "RemoteC4Charge"},
         ],

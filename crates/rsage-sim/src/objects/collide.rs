@@ -631,8 +631,7 @@ impl World {
         if self
             .locomotors
             .get(&id)
-            .and_then(|l| l.snapshot().wheels.as_ref())
-            .is_some_and(|w| w.moving_backwards)
+            .is_some_and(|l| l.moving_backwards())
         {
             return false;
         }

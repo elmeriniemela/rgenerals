@@ -71,6 +71,9 @@ pub struct Definition {
     /// TREADS appearance (`moveTowardsPositionTreads`); no reversing.
     #[serde(default)]
     pub treads: bool,
+    /// CLIMBER appearance (`moveTowardsPositionClimb`: cliff-climbing infantry).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub climber: bool,
     /// A TREADS TurnPivotOffset and the bounding circle radius it scales.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tread_pivot: Option<(f32, f32)>,
@@ -389,6 +392,11 @@ pub struct Snapshot {
     pub tread_braking_factor: f32,
     /// -1 negative, 0 none (including final partial turn), +1 positive.
     pub turning: i32,
+    /// The CLIMBING and MOVING_BACKWARDS flags of `moveTowardsPositionClimb`.
+    #[serde(default)]
+    pub climbing: bool,
+    #[serde(default)]
+    pub climbing_backwards: bool,
 }
 #[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct WheelState {
@@ -466,6 +474,8 @@ pub struct Inputs {
     /// handleBehaviorZ's surface: `getSurfaceHtAtPt` (the water over the ground) for
     /// SURFACE_RELATIVE_HEIGHT, the highest layer below for RELATIVE_TO_HIGHEST_LAYER.
     pub surface: f32,
+    /// CLIMBER: the ground height one unit from the object toward the goal.
+    pub ahead_ground: f32,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Result {
@@ -558,6 +568,8 @@ impl Locomotor {
                 braking: false,
                 tread_braking_factor: 1.0,
                 turning: 0,
+                climbing: false,
+                climbing_backwards: false,
             },
         })
     }
@@ -566,6 +578,15 @@ impl Locomotor {
     }
     pub fn snapshot(&self) -> &Snapshot {
         &self.state
+    }
+    /// `isMovingBackwards`: a wheeled vehicle reversing or a climber backing down.
+    pub fn moving_backwards(&self) -> bool {
+        self.state.climbing_backwards
+            || self
+                .state
+                .wheels
+                .as_ref()
+                .is_some_and(|w| w.moving_backwards)
     }
     /// `getMaxSpeedForCondition`: capped by `m_maxSpeed`.
     pub fn max_speed(&self, damaged: bool) -> f32 {
@@ -797,6 +818,8 @@ impl Locomotor {
                 self.move_treads(now, &mut position, angle, physics, input)
             } else if self.definition.wheels.is_some() {
                 self.move_wheels(now, &mut position, angle, physics, input, &mut passable)
+            } else if self.definition.climber {
+                self.move_climb(now, position, angle, physics, input)
             } else {
                 self.move_legs(now, position, angle, physics, input)
             };
@@ -1210,6 +1233,100 @@ impl Locomotor {
                 }
             } else {
                 -self.braking()
+            };
+            let mut force = mass * acceleration;
+            let maximum = mass * delta;
+            if force.abs() > maximum.abs() {
+                force = maximum;
+            }
+            physics
+                .apply_motive_force(
+                    [
+                        force * rsage_compat::numeric::cos(angle),
+                        force * rsage_compat::numeric::sin(angle),
+                        0.0,
+                    ],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
+                    now,
+                )
+                .expect("bounded locomotor force");
+        }
+        angle
+    }
+    /// moveTowardsPositionClimb: legs without wandering that slow on steep ground
+    /// while CLIMBING (more than a cell of height to the goal, until within a unit)
+    /// and back down a slope that falls away toward the goal.
+    fn move_climb(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        input: Inputs,
+    ) -> f32 {
+        let mut desired_speed = input.desired_speed;
+        let dz = position[2] - input.goal[2];
+        if dz * dz > 10.0 * 10.0 {
+            self.state.climbing = true;
+        }
+        if dz.abs() < 1.0 {
+            self.state.climbing = false;
+        }
+        let mut backwards = false;
+        if self.state.climbing {
+            if input.ahead_ground < position[2] - 0.1 {
+                backwards = true;
+            }
+            let slope = (input.ahead_ground - position[2]).abs().max(1.0);
+            if slope > 1.0 {
+                desired_speed /= slope * 4.0;
+            }
+        }
+        self.state.climbing_backwards = backwards;
+        let mut desired_angle = atan2(input.goal[1] - position[1], input.goal[0] - position[0]);
+        let mut relative_angle = normalize(desired_angle - angle);
+        if backwards {
+            desired_angle = normalize(desired_angle - PI);
+            relative_angle = normalize(desired_angle - angle);
+        }
+        let turn_goal = [
+            position[0] + rsage_compat::numeric::cos(desired_angle) * 1000.0,
+            position[1] + rsage_compat::numeric::sin(desired_angle) * 1000.0,
+            position[2],
+        ];
+        let angle = self.rotate(position, angle, turn_goal, self.turn_rate(input.damaged));
+        let coefficient = (relative_angle.abs() / (PI / 4.0)).min(1.0);
+        let mut goal_speed = (1.0 - coefficient) * desired_speed;
+        let mut actual_speed = physics.forward_speed_2d([
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ]);
+        if backwards {
+            actual_speed = -actual_speed;
+        }
+        if input.path_distance < slowdown(actual_speed, self.braking()) && !input.no_slow_down {
+            goal_speed = 0.0;
+        }
+        let delta = if backwards {
+            actual_speed - goal_speed
+        } else {
+            goal_speed - actual_speed
+        };
+        if delta != 0.0 {
+            let mass = physics.definition().mass;
+            let max_acceleration = if input.damaged {
+                self.definition.damaged_acceleration
+            } else {
+                self.definition.acceleration
+            };
+            let acceleration = match (backwards, delta > 0.0) {
+                (true, _) if delta < 0.0 => -max_acceleration,
+                (true, _) => self.braking(),
+                (false, true) => max_acceleration,
+                (false, false) => -self.braking(),
             };
             let mut force = mass * acceleration;
             let maximum = mass * delta;
@@ -1831,6 +1948,7 @@ impl Locomotor {
                     no_slow_down: false,
                     deck_offset: 0.0,
                     surface,
+                    ahead_ground: 0.0,
                 };
                 angle = self.move_hover(now, position, angle, physics, input);
             }

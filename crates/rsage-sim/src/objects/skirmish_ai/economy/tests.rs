@@ -150,6 +150,7 @@ fn world() -> World {
     ));
     let movement = MoveSpec {
         locomotor: crate::locomotor::Definition {
+            climber: false,
             wheels: None,
             treads: false,
             tread_pivot: None,
@@ -182,6 +183,7 @@ fn world() -> World {
         crusher_level: 0,
         group_priority: 0,
         surfaces: 1,
+        alternates: Vec::new(),
         bounding_radius: 1.0,
         infantry: false,
         line_of_sight: false,

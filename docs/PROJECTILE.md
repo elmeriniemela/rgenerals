@@ -183,7 +183,7 @@ inside its radius scatter while those crossing it between pulses still hit
 ### Not ported
 
 Water surface
-heights and `MissileCallsOnDie` (no stock weapon sets it). The World records each step's weapon detonations for
+heights. The World records each step's weapon detonations for
 the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The
 thrust and missile arithmetic follows the source; the moving-target lead uses the target's yaw (ground units).
 

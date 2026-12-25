@@ -2234,7 +2234,6 @@ impl Store {
     }
     /// The first locomotor of the template's locomotor set `set`.
     pub fn set_locomotor(&self, name: &str, set: &str) -> Result<rsage_sim::locomotor::Definition> {
-        use rsage_assets::data::table;
         let thing = self.thing(name)?;
         let loco = thing
             .locomotors
@@ -2242,6 +2241,16 @@ impl Store {
             .find(|s| s.first().is_some_and(|v| v == set))
             .and_then(|s| s.get(1))
             .ok_or_else(|| Error(format!("no {set} locomotor for {name}")))?;
+        self.locomotor_definition(name, loco)
+    }
+    /// One named locomotor of the template.
+    fn locomotor_definition(
+        &self,
+        name: &str,
+        loco: &str,
+    ) -> Result<rsage_sim::locomotor::Definition> {
+        use rsage_assets::data::table;
+        let thing = self.thing(name)?;
         let blocks = self.catalog.definitions("Locomotor", loco);
         let field = |token: &str| {
             blocks
@@ -2269,7 +2278,9 @@ impl Store {
             }
         };
         let ground_surfaces = matches!(field("Surfaces"), Some(Value::Flags(v))
-            if v.iter().any(|s| s == "GROUND") && v.iter().all(|s| matches!(s.as_str(), "GROUND" | "RUBBLE")));
+            if v.iter().any(|s| s == "GROUND") && v.iter().all(|s| matches!(s.as_str(), "GROUND" | "RUBBLE")))
+            // A cliff locomotor (the second of a climbing unit's set) drives the same way.
+            || matches!(field("Surfaces"), Some(Value::Flags(v)) if v.len() == 1 && v[0] == "CLIFF");
         let air_surfaces =
             matches!(field("Surfaces"), Some(Value::Flags(v)) if v.len() == 1 && v[0] == "AIR");
         let appearance = named("Appearance", "TheLocomotorAppearanceNames", "OTHER")?;
@@ -2280,7 +2291,10 @@ impl Store {
         )?;
         let ground_mover = ground_surfaces
             // LOCO_MOTORCYCLE moves and holds position as LOCO_WHEELS_FOUR does.
-            && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS" | "MOTORCYCLE" | "TREADS")
+            && matches!(
+                appearance.as_str(),
+                "TWO_LEGS" | "CLIMBER" | "FOUR_WHEELS" | "MOTORCYCLE" | "TREADS"
+            )
             && behavior_z == "NO_Z_MOTIVE_FORCE";
         // Flying HOVER (Chinook) or WINGS (jets) with lift; other airborne appearances
         // stay unsupported.
@@ -2353,6 +2367,7 @@ impl Store {
                 None
             },
             treads: appearance == "TREADS",
+            climber: appearance == "CLIMBER",
             tread_pivot: match scalar("TurnPivotOffset", 0.0)? {
                 p if appearance == "TREADS" && p != 0.0 => {
                     let g = self.geometry(name)?;
@@ -2507,6 +2522,7 @@ impl Store {
         };
         // LocomotorSet::getValidSurfaces: the union over the set's locomotors.
         let mut mask = 0;
+        let mut alternates = Vec::new();
         for set_loco in thing
             .locomotors
             .iter()
@@ -2523,8 +2539,9 @@ impl Store {
             else {
                 return Err(Error("missing locomotor surfaces".into()));
             };
+            let mut own = 0;
             for s in surfaces {
-                mask |= match s.as_str() {
+                own |= match s.as_str() {
                     "GROUND" => rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
                     "RUBBLE" => rsage_sim::pathfinding::LOCOMOTORSURFACE_RUBBLE,
                     "AIR" => rsage_sim::pathfinding::LOCOMOTORSURFACE_AIR,
@@ -2533,7 +2550,18 @@ impl Store {
                     _ => return Err(Error(format!("unsupported locomotor surface {s}"))),
                 };
             }
+            mask |= own;
+            alternates.push((own, set_loco.as_str()));
         }
+        // LocomotorSet::findLocomotor picks among several locomotors by surface.
+        let alternates = if alternates.len() > 1 {
+            alternates
+                .into_iter()
+                .map(|(own, l)| Ok((own, self.locomotor_definition(name, l)?)))
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            Vec::new()
+        };
         let g = self.geometry(name)?;
         let bounding_radius = match g.shape {
             rsage_sim::partition::Shape::Box => (g.major * g.major + g.minor * g.minor).sqrt(),
@@ -2554,6 +2582,7 @@ impl Store {
                 _ => return Err(Error("unsupported GroupMovementPriority".into())),
             },
             surfaces: mask,
+            alternates,
             bounding_radius,
             infantry: thing.is_kind_of("INFANTRY"),
             line_of_sight: self.globals.attack_uses_line_of_sight

@@ -912,3 +912,28 @@ fn dozer_backs_out_of_its_command_center() {
         ],
     }));
 }
+
+/// Source-derived `chooseGoodLocomotorFromCurrentSet` and `moveTowardsPositionClimb`:
+/// Colonel Burton's locomotor set holds a ground and a cliff locomotor, and each frame
+/// he takes the one legal on his cell. Crossing Tournament Desert's southern cliff band
+/// he climbs down it at the cliff locomotor's slower speed, backing down the steep
+/// face (CLIMBING turns him away from a goal below him) and slowing by four times the
+/// slope, then walks on at his ground speed.
+#[test]
+fn colonel_burton_backs_down_a_cliff() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryColonelBurton", [500.0, 1060.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [500.0, 1180.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 46, "object": 1, "see": "Burton backs down the cliff face, facing up it", "state": "AI_MOVE_TO", "near": [495.3, 1085.2], "within": 1.0, "facing": 247, "flags": ["RAPPELLING"]},
+            {"tick": 101, "object": 1, "see": "Lower down he climbs forward again", "state": "AI_MOVE_TO", "near": [512.9, 1116.6], "within": 1.0, "facing": 54, "flags": ["CLIMBING"]},
+            {"tick": 186, "object": 1, "see": "He arrives later than walking at ground speed would", "state": "AI_MOVE_TO"},
+            {"tick": 191, "object": 1, "see": "and stands at the goal", "state": "AI_IDLE", "near": [500.7, 1190.6], "within": 1.0},
+        ],
+    }));
+}

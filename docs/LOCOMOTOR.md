@@ -51,6 +51,17 @@ forces away from invalid cells before pursuing the next path point, allowing an
 already escaping mover to continue. Dozers and ALLOW_INVALID_POSITION bypass
 recovery. Synthetic evidence: `invalid_cliff_position_pushes_back_without_impeding_escape`.
 
+A set of several locomotors (Colonel Burton's, the Saboteur's and the Combat Bike's
+ground and cliff locomotors) constructs each in set order with its draws.
+`chooseGoodLocomotorFromCurrentSet` runs before each AI update: the set's first
+locomotor legal on the object's pathfind cell becomes current (none legal keeps the
+current one) and drops precise-Z and ultra-accurate movement. The CLIMBER appearance
+moves by `moveTowardsPositionClimb`: CLIMBING starts more than a cell above or below
+the path goal and ends within a unit; while climbing, ground falling away one unit
+toward the goal turns the climber around to back down it, and a slope steeper than
+one divides the speed by four times the slope. Group speed is not recomputed on a
+change. Evidence: `movement::colonel_burton_backs_down_a_cliff`.
+
 ## Scope and evidence
 
 Controllers are created after object creation in object-ID order. The three draws are

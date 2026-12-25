@@ -383,9 +383,14 @@ impl Motion {
         works_when_dead: bool,
     ) {
         self.mover.surfaces = surfaces;
-        self.mover.downhill_only = downhill_only;
         self.close_enough = close_enough;
         self.max_speed = max_speed;
+        self.locomotor_changed(downhill_only, works_when_dead);
+    }
+    /// chooseGoodLocomotorFromCurrentSet's switch within a set: the new locomotor's
+    /// own flags, with no-slow-down and ultra-accurate movement dropped.
+    pub fn locomotor_changed(&mut self, downhill_only: bool, works_when_dead: bool) {
+        self.mover.downhill_only = downhill_only;
         self.works_when_dead = works_when_dead;
         self.no_slow_down = false;
         self.ultra_accurate = false;
@@ -1433,8 +1438,8 @@ impl MoveState {
             self.blocked_repath_timestamp = ctx.now;
         }
         // Model condition: MOVING unless blocked > 1/4 second; an unblocked mover on
-        // an unpinched cliff cell also CLIMBs (kept when it stops there). The
-        // RAPPELLING variant needs a backing wheeled locomotor and never shows.
+        // an unpinched cliff cell also CLIMBs (kept when it stops there), or
+        // RAPPELs while its locomotor moves backwards (the condition flags).
         m.model_moving = m.blocked_frames <= LOGICFRAMES_PER_SECOND / 4;
         if m.model_moving {
             let cell = [
