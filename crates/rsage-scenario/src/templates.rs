@@ -3403,13 +3403,14 @@ impl Store {
         } else {
             None
         };
-        let barrels = self.barrels(vfs, template);
+        let barrels = self.barrels(vfs, template, None);
         let empty = rsage_sim::objects::ProjectileSpec {
             launch: None,
             extra_launch: [None, None],
             height,
             barrels,
             missile_locomotor,
+            variants: vec![],
         };
         if !launches.contains(&true) {
             // A weaponless launcher (the Nuke Silo) fires temp projectile weapons from
@@ -3427,7 +3428,7 @@ impl Store {
                 return Ok(empty);
             }
             return Ok(self
-                .launch_specs(vfs, template, thing, &[true, false, false])
+                .launch_specs(vfs, template, thing, &[true, false, false], None)
                 .map_or(empty.clone(), |[launch, a, b]| {
                     rsage_sim::objects::ProjectileSpec {
                         launch,
@@ -3436,10 +3437,30 @@ impl Store {
                     }
                 }));
         }
-        let [launch, a, b] = self.launch_specs(vfs, template, thing, &launches)?;
+        let [launch, a, b] = self.launch_specs(vfs, template, thing, &launches, None)?;
+        // W3DModelDraw::getProjectileLaunchOffset reads the current condition state
+        // (findBestInfo): a weapon set flag's own state (the Marauder's crate-upgraded
+        // twin barrels, the Scud's crate warhead bones) launches from its own bones.
+        let mut variants = vec![];
+        for (conditions, fields) in weapon_set_states(thing) {
+            let Ok(own) = self.launch_specs(vfs, template, thing, &launches, Some(fields)) else {
+                continue;
+            };
+            let variant = rsage_sim::objects::LaunchVariant {
+                conditions,
+                launch: own,
+                barrels: self.barrels(vfs, template, Some(fields)),
+            };
+            if variant.launch != [launch.clone(), a.clone(), b.clone()]
+                || variant.barrels != empty.barrels
+            {
+                variants.push(variant);
+            }
+        }
         Ok(rsage_sim::objects::ProjectileSpec {
             launch,
             extra_launch: [a, b],
+            variants,
             ..empty
         })
     }
@@ -3451,6 +3472,7 @@ impl Store {
         template: &ThingTemplate,
         thing: &rsage_assets::data::ThingTemplate,
         launches: &[bool],
+        variant: Option<&[Entry]>,
     ) -> Result<[Option<rsage_sim::projectile::LaunchSpec>; 3]> {
         use rsage_sim::matrix::Matrix;
         use rsage_sim::projectile::LaunchSpec;
@@ -3485,6 +3507,7 @@ impl Store {
                 _ => None,
             })
             .ok_or_else(|| Error(format!("{} has no default condition state", template.name)))?;
+        let state = variant.unwrap_or(state);
         let tokens = |token: &str| -> Option<Vec<String>> {
             state.iter().rev().find_map(|e| match &e.value {
                 Value::Tokens(t) if e.token == token => Some(t.clone()),
@@ -3657,30 +3680,40 @@ impl Store {
         &self,
         vfs: &VirtualFileSystem,
         template: &ThingTemplate,
+        variant: Option<&[Entry]>,
     ) -> [rsage_sim::objects::Barrels; 3] {
         use rsage_sim::objects::Barrels;
         let mut out = [Barrels::default(); 3];
         let Some(thing) = self.thing(&template.name).ok() else {
             return out;
         };
-        let Some(model) = template.draw.as_ref().map(|d| d.model.to_ascii_lowercase()) else {
+        let Some(mut model) = template.draw.as_ref().map(|d| d.model.to_ascii_lowercase()) else {
             return out;
         };
-        let state: Vec<&Entry> = thing
-            .draws
-            .iter()
-            .take(1)
-            .flat_map(|d| d.module.fields.iter())
-            .flat_map(|e| match (&e.token[..], &e.value) {
-                ("DefaultConditionState", Value::Block { fields, .. }) => fields.iter().collect(),
-                ("ConditionState", Value::Block { args, fields })
-                    if args.as_slice() == ["NONE"] =>
-                {
-                    fields.iter().collect()
-                }
-                _ => vec![],
-            })
-            .collect();
+        if let Some(own) = variant.and_then(state_model) {
+            model = own.to_ascii_lowercase();
+        }
+        let state: Vec<&Entry> = if let Some(v) = variant {
+            v.iter().collect()
+        } else {
+            thing
+                .draws
+                .iter()
+                .take(1)
+                .flat_map(|d| d.module.fields.iter())
+                .flat_map(|e| match (&e.token[..], &e.value) {
+                    ("DefaultConditionState", Value::Block { fields, .. }) => {
+                        fields.iter().collect()
+                    }
+                    ("ConditionState", Value::Block { args, fields })
+                        if args.as_slice() == ["NONE"] =>
+                    {
+                        fields.iter().collect()
+                    }
+                    _ => vec![],
+                })
+                .collect()
+        };
         let bones = rsage_assets::w3d::pristine_bones(vfs, &format!("art/w3d/{model}.w3d"))
             .unwrap_or_default();
         let has = |n: &str| bones.iter().any(|(b, _)| b == n);
@@ -4709,6 +4742,52 @@ pub struct SpawnClass {
 /// state of its FIRING_<A|B|C> condition, else of USING_WEAPON_<A|B|C> (rebels and
 /// other infantry define only that one). A state is a ConditionState naming the
 /// condition, or the state an AliasConditionState with it follows.
+/// The model draw's condition states keyed only by weapon set model conditions
+/// (`TheWeaponSetTypeToModelConditionTypeMap`), with their flags.
+fn weapon_set_states(thing: &rsage_assets::data::ThingTemplate) -> Vec<(Vec<String>, &[Entry])> {
+    let Some(module) = thing.draws.iter().find(|m| {
+        matches!(
+            m.module.name.as_str(),
+            "W3DModelDraw"
+                | "W3DTruckDraw"
+                | "W3DTankDraw"
+                | "W3DTankTruckDraw"
+                | "W3DOverlordTankDraw"
+                | "W3DOverlordAircraftDraw"
+                | "W3DDependencyModelDraw"
+        )
+    }) else {
+        return vec![];
+    };
+    module
+        .module
+        .fields
+        .iter()
+        .filter_map(|e| match (&e.token[..], &e.value) {
+            ("ConditionState", Value::Block { args, fields })
+                if !args.is_empty()
+                    && args
+                        .iter()
+                        .all(|a| a.starts_with("WEAPONSET_") || a.starts_with("RIDER")) =>
+            {
+                Some((args.clone(), fields.as_slice()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A condition state's own `Model`.
+fn state_model(fields: &[Entry]) -> Option<String> {
+    fields
+        .iter()
+        .rev()
+        .find_map(|e| match (&e.token[..], &e.value) {
+            ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+            _ => None,
+        })
+}
+
 fn firing_model(fields: &[Entry], slot: usize) -> Option<(Option<String>, Option<String>, bool)> {
     let conditions = [
         ["FIRING_A", "FIRING_B", "FIRING_C"][slot],

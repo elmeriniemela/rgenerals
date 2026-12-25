@@ -24,6 +24,42 @@ pub struct ProjectileSpec {
     /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missile_locomotor: Option<crate::locomotor::Definition>,
+    /// Condition states keyed by weapon set model conditions whose launch data or
+    /// barrels differ from the default state's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<LaunchVariant>,
+}
+
+/// One weapon-set condition state's launch data (`findBestInfo` at each shot).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct LaunchVariant {
+    /// The state's model condition names (`weapon_set::model_conditions`).
+    pub conditions: Vec<String>,
+    pub launch: [Option<LaunchSpec>; 3],
+    pub barrels: [Barrels; 3],
+}
+
+impl ProjectileSpec {
+    /// The launch data and barrels of `slot` under the object's weapon set flags: the
+    /// variant matching the most of its conditions (all of a variant's conditions
+    /// must hold), else the default state's.
+    pub fn for_flags(&self, slot: usize, weapon_set_flags: u32) -> (Option<&LaunchSpec>, Barrels) {
+        let held: Vec<&str> = crate::weapon_set::model_conditions(weapon_set_flags).collect();
+        let best = self
+            .variants
+            .iter()
+            .filter(|v| v.conditions.iter().all(|c| held.contains(&c.as_str())))
+            .max_by_key(|v| v.conditions.len());
+        let default = if slot == 0 {
+            self.launch.as_ref()
+        } else {
+            self.extra_launch[slot - 1].as_ref()
+        };
+        match best {
+            Some(v) => (v.launch[slot].as_ref().or(default), v.barrels[slot]),
+            None => (default, self.barrels[slot]),
+        }
+    }
 }
 
 fn no_extra_launch(v: &[Option<LaunchSpec>; 2]) -> bool {
@@ -337,13 +373,13 @@ impl World {
             let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
             let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
             let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0 as usize;
+            let flags = self.objects[index].as_ref().unwrap().weapon_set_flags;
             let specs = &self.projectiles.as_ref().unwrap().specs[template];
-            let spec = if slot == 0 {
-                specs.launch.clone()
-            } else {
-                specs.extra_launch[slot - 1].clone()
-            }
-            .expect("validated launch bone");
+            let spec = specs
+                .for_flags(slot, flags)
+                .0
+                .cloned()
+                .expect("validated launch bone");
             proj::launch_transform(&object, &spec, barrel, turret_angle, turret_pitch)
         };
         let launch = world.translation();

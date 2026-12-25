@@ -25,8 +25,13 @@ pristine bones. A firing state with its own model launches from that model's one
 as the Scud Storm's raised missiles do (`abilities::gla_scud_storm`). Infantry aim
 from their weapon pose, so a Chemical rebel's toxin stream leaves its muzzle toward
 its target (`combat::chem_rebel_sprays_toxin_at_its_target`). The original reads the
-drawable's current state at each shot; rsage fixes the firing state's pose, and other
-condition-specific barrel layouts remain unported.
+drawable's current state at each shot; rsage fixes the firing state's pose. A
+condition state keyed only by weapon set conditions (WEAPONSET_* and RIDER*, set with
+the weapon set flags) carries its own model, turret, launch bones and barrel count, used
+while its flags hold (the most matching state wins): a twice crate-upgraded Marauder
+alternates its twin BarrelUp02MS barrels
+(`combat::upgraded_marauder_fires_from_its_twin_barrels`). Damage-state bone
+differences are not modelled.
 
 | Step | Source | Rust |
 |---|---|---|

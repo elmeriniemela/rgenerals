@@ -105,7 +105,7 @@ pub mod wave_guide;
 pub use body::MapProperties;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
-pub use projectile::{Barrels, ProjectileSpec, System as ProjectileSystem};
+pub use projectile::{Barrels, LaunchVariant, ProjectileSpec, System as ProjectileSystem};
 pub use retaliate::AiConfig;
 pub use shroud::DynamicShroudData;
 pub use start::Start;
@@ -11153,10 +11153,10 @@ impl World {
             None => aim,
         };
         // Weapon::privateFireWeapon: past the drawable's barrel count, back to the first.
-        let barrels = self
-            .projectiles
-            .as_ref()
-            .map_or(Default::default(), |p| p.specs[template].barrels[slot]);
+        let barrels = self.projectiles.as_ref().map_or(Default::default(), |p| {
+            let flags = self.objects[index].as_ref().unwrap().weapon_set_flags;
+            p.specs[template].for_flags(slot, flags).1
+        });
         {
             let b = &mut self.objects[index].as_mut().unwrap().barrel[slot];
             if b.0 >= barrels.count {

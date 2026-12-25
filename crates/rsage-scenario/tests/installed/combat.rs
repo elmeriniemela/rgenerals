@@ -1998,6 +1998,34 @@ fn overlord_alternates_its_barrels() {
     }));
 }
 
+/// A Marauder twice crate-upgraded fires from its upgraded turret's twin barrels
+/// (W3DModelDraw::getProjectileLaunchOffset reads the WEAPONSET_CRATEUPGRADE_TWO
+/// condition state's numbered BarrelUp02MS bones), alternating between them.
+#[test]
+fn upgraded_marauder_fires_from_its_twin_barrels() {
+    play(json!({
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [1, 1, "GLATankMarauder", [1000.0, 1000.0, 40.0]],
+            [2, 2, "SalvageCrate", [1040.0, 1000.0, 40.0]],
+            [3, 2, "SalvageCrate", [1080.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_move_to", "position": [1080.0, 1000.0, 40.0]}],
+            [200, 1, {"type": "do_weapon_at_location", "slot": 0, "position": [1240.0, 1000.0, 40.0], "max_shots": 2147483647}],
+        ],
+        "expect": [
+            {"tick": 199, "object": 1, "see": "Two salvage crates gave the Marauder its second upgrade", "weapon_sets": ["WEAPONSET_CRATEUPGRADE_TWO"]},
+            {"tick": 205, "object": 8, "see": "The first shell leaves one barrel", "unit": "MarauderTankShell", "near": [1117.3, 1004.5], "within": 1},
+            {"tick": 229, "object": 9, "see": "the second the other", "unit": "MarauderTankShell", "near": [1117.8, 1011.5], "within": 1},
+            {"tick": 233, "object": 10, "see": "and the third the first again", "unit": "MarauderTankShell", "near": [1117.3, 1004.5], "within": 1},
+        ],
+    }));
+}
+
 /// The Dragon Tank's Fire Wall: each DragonTankFireWallWeapon flame detonates
 /// OCL_FireWallSegment, a burning segment on the InchForwardLocomotor (HOVER with
 /// NO_Z_MOTIVE_FORCE, moveTowardsPositionHover at its MinSpeed) that WanderAIUpdate
