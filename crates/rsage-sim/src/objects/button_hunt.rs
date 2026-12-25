@@ -242,9 +242,7 @@ impl World {
         let (Some(me), Some(o)) = (self.object(id), self.object(target)) else {
             return false;
         };
-        if Self::effectively_dead(o)
-            || self.shroud_status(me.actor.player, [o.position[0], o.position[1]])
-                == Some(crate::shroud::Status::Shrouded)
+        if Self::effectively_dead(o) || self.shrouded_for_action(id, target, CommandSource::Player)
         {
             return false;
         }

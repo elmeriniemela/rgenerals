@@ -530,8 +530,8 @@ fn china_hackers() {
             [2, 2, "AmericaPowerPlant", [1000, 1300, 40.0]],
             [3, 1, "ChinaInfantryBlackLotus", [1600, 1000, 40.0]],
             [4, 2, "AmericaSupplyCenter", [1600, 1350, 40.0]],
-            [5, 1, "ChinaInfantryBlackLotus", [2200, 1000, 40.0]],
-            [6, 2, "AmericaVehicleHumvee", [2200, 1250, 40.0]],
+            [5, 1, "ChinaInfantryBlackLotus", [1850, 1000, 60.0]],
+            [6, 2, "AmericaVehicleHumvee", [1850, 1250, 60.0]],
         ],
         "messages": [
             [71, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
@@ -609,7 +609,7 @@ fn bomb_truck_disguise() {
         "money": [[1, 0], [2, 0]],
         "objects": [
             [1, 1, "GLAVehicleBombTruck", [1150, 800, 40.0]],
-            [2, 2, "AmericaVehicleHumvee", [1900, 700, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [1330, 800, 40.0]],
             [3, 2, "AmericaPowerPlant", [1000, 1300, 40.0]],
             [4, 2, "AmericaVehicleHumvee", [1120, 1080, 40.0]],
         ],
@@ -637,7 +637,7 @@ fn bomb_truck_keeps_its_disguise_look_while_closing_in() {
         "money": [[1, 0], [2, 0]],
         "objects": [
             [1, 1, "GLAVehicleBombTruck", [1150, 800, 40.0]],
-            [2, 2, "AmericaVehicleHumvee", [1900, 700, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [1330, 800, 40.0]],
             [3, 2, "AmericaPowerPlant", [1000, 1300, 40.0]],
         ],
         "messages": [

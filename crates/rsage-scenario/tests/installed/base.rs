@@ -1013,7 +1013,7 @@ fn china_cash_hack_steals_from_the_enemy() {
             {"player": 2, "template": "FactionAmerica", "start": 2}]},
         "objects": [
             [900, 1, "ChinaCommandCenter", [1250.0, 700.0, 0.0]],
-            [901, 2, "AmericaPowerPlant", [1600.0, 1000.0, 0.0]],
+            [901, 2, "AmericaPowerPlant", [1450.0, 900.0, 0.0]],
         ],
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
         "messages": [

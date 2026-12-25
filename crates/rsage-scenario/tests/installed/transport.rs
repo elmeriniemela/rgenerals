@@ -956,14 +956,15 @@ fn standing_overlord_bunker_follows_its_firing_turret() {
 
 /// OverlordContain::onCapture: a stolen Overlord's Battle Bunker, the front of its own
 /// contain list, changes sides with it (Object::setTeam). The Overlord is busy shelling
-/// the ground while the Hijacker walks up.
+/// the ground while the Hijacker walks up; he starts with the Overlord's edge inside his
+/// ShroudClearingRange, since a human player cannot hijack what he does not see.
 #[test]
 fn hijacked_overlord_takes_its_bunker_along() {
     play(json!({
         "allowed_boundaries": [],
         "objects": [
             [1, 2, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
-            [2, 1, "GLAInfantryHijacker", [900.0, 560.0, 40.0]],
+            [2, 1, "GLAInfantryHijacker", [720.0, 560.0, 40.0]],
         ],
         "messages": [
             [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [1]}],

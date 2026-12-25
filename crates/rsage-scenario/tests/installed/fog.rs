@@ -107,6 +107,33 @@ fn captured_structure_changes_whose_sight_it_gives() {
     }));
 }
 
+/// ActionManager's isObjectShroudedForAction: a human player's own enter order fails
+/// against a building none of whose cells the player sees now (canEnterObject in
+/// AIEnterState::onEnter). Rangers sent into a bunker in sight garrison it; one sent
+/// into a bunker across the map in the shroud stays idle.
+#[test]
+fn infantry_cannot_enter_a_building_in_the_shroud() {
+    play(json!({
+        "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": false},
+        "objects": [
+            [1, 1, "AmericaInfantryRanger", [600.0, 500.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [620.0, 500.0, 40.0]],
+            [3, 1000, "CivilianBunker01", [700.0, 560.0, 40.0]],
+            [4, 1000, "CivilianBunker01", [700.0, 1800.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "enter", "target": 3}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [4, 1, {"type": "enter", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 1, "see": "The Ranger garrisoned the bunker in sight", "inside": 3},
+            {"tick": 300, "object": 2, "see": "The shrouded bunker refused the other", "state": "AI_IDLE", "near": [620, 500], "within": 5},
+        ],
+    }));
+}
+
 /// isLocationLegalToBuild's SHROUD_REVEALED: a player's dozer cannot build where the
 /// player does not see right now. A plant ordered 500 away, in the fog, is refused
 /// unpaid; one beside the dozer is paid for and started.

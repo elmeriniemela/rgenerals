@@ -841,7 +841,14 @@ A planted charge plays its StickyBombCreated sound, then UnitBombPing every seco
 before it blows; a remote charge pings from a second after planting
 (`abilities::planted_charges_ping_their_countdown`).
 
-Not ported: shroud checks on targets.
+`isObjectShroudedForAction` refuses a human player's non-script enter, hijack, car bomb,
+sabotage and object-targeted special power (capture, hacks) against a target that is
+fogged or shrouded to that player (no cell it touches is clear): `canEnterObject` in
+`privateEnter` and every AIEnterState frame, `canDoSpecialPowerAtObject` in
+`groupDoSpecialPowerAtObject`, and the viewer's context commands
+(`fog::infantry_cannot_enter_a_building_in_the_shroud`). Not ported: the same test in
+`canGetRepairedAt`, `canGetHealedAt`, `canRepairObject` and `canResumeConstructionOf`,
+whose stock targets are the player's own or allied structures and so are seen.
 
 ### Sabotage
 

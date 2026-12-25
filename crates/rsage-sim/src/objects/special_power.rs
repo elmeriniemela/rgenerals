@@ -551,6 +551,12 @@ impl World {
             None => group.unwrap_or_default(),
         };
         for id in members {
+            // canDoSpecialPowerAtObject (CMD_FROM_PLAYER): not at a fogged object.
+            if let Target::Object(t) = target
+                && self.shrouded_for_action(id, t, CommandSource::Player)
+            {
+                continue;
+            }
             self.do_special_power(id, power, target, false);
             self.drive_particle_beam(id);
         }

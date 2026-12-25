@@ -3682,8 +3682,8 @@ impl ai::World for View<'_> {
         let mover = self.0.mover(self.0.index(id)?)?;
         Some(Pathfinder::radius_and_center(&mover))
     }
-    fn can_enter(&self, id: u32, target: u32, check_capacity: bool) -> bool {
-        self.0.can_enter_object(id, target, check_capacity)
+    fn can_enter(&self, id: u32, target: u32, check_capacity: bool, source: CommandSource) -> bool {
+        self.0.can_enter_object(id, target, check_capacity, source)
     }
     fn valid_container_for(&self, container: u32, rider: u32, check_capacity: bool) -> bool {
         self.0.valid_container_for(container, rider, check_capacity)
@@ -5913,7 +5913,7 @@ impl World {
         let allowed = if repair {
             self.can_get_repaired_at(id, airfield)
         } else {
-            self.can_enter_object(id, airfield, false)
+            self.can_enter_object(id, airfield, false, source)
         };
         if allowed {
             self.jet_landing_command(id, airfield, source);

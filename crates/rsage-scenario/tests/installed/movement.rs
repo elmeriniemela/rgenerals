@@ -681,24 +681,25 @@ fn team_wanders_along_a_waypoint_path() {
 
 /// GarrisonContain's MobileGarrison (moveObjectsWithMe): Alpine Assault's slow
 /// garrisonable engine keeps the Ranger inside at its own position as it runs along
-/// the rails.
+/// the rails (on the map: off it no partition cell is clear, so a human player's order
+/// to enter fails, `isObjectShroudedForAction`).
 #[test]
 fn mobile_garrison_carries_its_riders_along_the_rails() {
     play(json!({
         "map_objects": true,
         "terrain": {"map": "maps/alpine assault/alpine assault.map", "active_boundary": 0},
         "objects": [
-            [9000, 1, "TrainEngineVerySlow", [2648.0, 1937.0, 0.0]],
-            [9001, 1, "AmericaInfantryRanger", [2648.0, 1880.0, 0.0]],
+            [9000, 1, "TrainEngineVerySlow", [2210.0, 1097.0, 0.0]],
+            [9001, 1, "AmericaInfantryRanger", [2210.0, 1180.0, 0.0]],
         ],
         "messages": [
             [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [9001]}],
             [2, 1, {"type": "enter", "target": 9000}],
         ],
         "expect": [
-            {"tick": 700, "object": 9001, "see": "The Ranger caught the slow engine and garrisoned it", "inside": 9000, "near": [2649.0, 2044.0]},
-            {"tick": 1000, "object": 9000, "see": "The engine rolls on down the rails", "near": [2648.0, 1970.0]},
-            {"tick": 1000, "object": 9001, "see": "and carries the Ranger with it", "inside": 9000, "near": [2648.0, 1970.0]},
+            {"tick": 300, "object": 9001, "see": "The Ranger caught the slow engine and garrisoned it", "inside": 9000, "near": [2211.0, 1086.0]},
+            {"tick": 1000, "object": 9000, "see": "The engine rolls on up the rails onto the bridge", "near": [2227.0, 911.0]},
+            {"tick": 1000, "object": 9001, "see": "and carries the Ranger with it", "inside": 9000, "near": [2227.0, 911.0]},
         ],
     }));
 }

@@ -2339,7 +2339,7 @@ impl World {
             let chosen = buildings.iter().rev().find(|&&(b, _)| {
                 let o = self.object(b).unwrap();
                 self.player_who_entered(o).is_none_or(|p| p == player)
-                    && self.can_enter_object(id, b, true)
+                    && self.can_enter_object(id, b, true, CommandSource::Script)
             });
             if let Some(&(b, _)) = chosen {
                 self.group_enter(&[id], b);

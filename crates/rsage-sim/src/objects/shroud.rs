@@ -354,6 +354,17 @@ impl World {
                 .any(|&c| shroud.status(player, c) == crate::shroud::Status::Clear)
         })
     }
+    /// `ActionManager`'s `isObjectShroudedForAction`: a human player's command not from
+    /// a script, against a target that is OBJECTSHROUD_FOGGED or worse to that player
+    /// (no cell it touches is clear).
+    pub(super) fn shrouded_for_action(&self, id: u32, target: u32, source: CommandSource) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        source != CommandSource::Script
+            && !self.ai_controlled(id)
+            && !self.partly_clear_to(target, o.actor.player)
+    }
     /// Whether the object is clear to the player (scenario expectations).
     pub fn object_clear_to(&self, id: u32, player: u32) -> bool {
         self.clear_to(id, player)

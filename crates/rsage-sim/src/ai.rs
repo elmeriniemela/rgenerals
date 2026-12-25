@@ -452,7 +452,13 @@ pub trait World {
         None
     }
     /// `ActionManager::canEnterObject` (CHECK_CAPACITY or not).
-    fn can_enter(&self, _id: u32, _target: u32, _check_capacity: bool) -> bool {
+    fn can_enter(
+        &self,
+        _id: u32,
+        _target: u32,
+        _check_capacity: bool,
+        _source: CommandSource,
+    ) -> bool {
         false
     }
     /// ContainModuleInterface::isValidContainerFor.
@@ -1651,7 +1657,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let Some(goal) = self.ai.goal_object else {
             return sm::FAILURE;
         };
-        if !self.world.can_enter(self.id, goal, true) {
+        let source = self.last_source.unwrap_or(CommandSource::Ai);
+        if !self.world.can_enter(self.id, goal, true, source) {
             return sm::FAILURE;
         }
         let Some(position) = self.world.facts(goal).map(|f| f.position) else {
@@ -1677,10 +1684,10 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::FAILURE;
         };
         self.ai.enter.goal = facts.position;
-        if !self.world.can_enter(self.id, goal, true) {
+        let source = self.last_source.unwrap_or(CommandSource::Ai);
+        if !self.world.can_enter(self.id, goal, true, source) {
             // An enemy container (say a building the enemy garrisoned first) is
             // attacked instead; the state continues until the attack replaces it.
-            let source = self.last_source.unwrap_or(CommandSource::Ai);
             if self.world.enemies(self.id, goal)
                 && self.world.can_attack_object_from(self.id, goal, source)
             {
@@ -4384,7 +4391,9 @@ impl Ai {
         mobile: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world, id, false, source) || !mobile || !world.can_enter(id, target, false)
+        if !self.allowed(world, id, false, source)
+            || !mobile
+            || !world.can_enter(id, target, false, source)
         {
             return false;
         }

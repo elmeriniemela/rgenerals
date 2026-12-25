@@ -191,7 +191,7 @@ impl World {
             &[Kind::StealCash],
             &[Kind::HackerDisable],
         ];
-        let t = self.object(target)?;
+        self.object(target)?;
         let powers_of = |id: u32, kinds: &[Kind]| -> Vec<String> {
             self.object(id).map_or(vec![], |o| {
                 o.modules
@@ -210,13 +210,11 @@ impl World {
         };
         for kinds in groups {
             let able = members.iter().any(|&m| {
-                self.object(m).is_some_and(|o| {
-                    self.shroud_status(o.actor.player, [t.position[0], t.position[1]])
-                        != Some(crate::shroud::Status::Shrouded)
-                }) && powers_of(m, kinds).iter().any(|power| {
-                    self.special_power_status(m, power).is_some_and(|s| s.0)
-                        && self.can_do_ability_at(m, power, target)
-                })
+                !self.shrouded_for_action(m, target, CommandSource::Player)
+                    && powers_of(m, kinds).iter().any(|power| {
+                        self.special_power_status(m, power).is_some_and(|s| s.0)
+                            && self.can_do_ability_at(m, power, target)
+                    })
             });
             if able {
                 return powers_of(*members.first()?, kinds).into_iter().next();

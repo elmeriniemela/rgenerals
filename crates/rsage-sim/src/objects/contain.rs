@@ -947,13 +947,19 @@ impl World {
     /// `ActionManager::canEnterObject` for a transport.
     /// AIUpdateInterface canEnter as the right click evaluates it.
     pub fn can_enter(&self, id: u32, target: u32) -> bool {
-        self.can_enter_object(id, target, true)
+        self.can_enter_object(id, target, true, CommandSource::Player)
     }
-    pub(super) fn can_enter_object(&self, id: u32, target: u32, check_capacity: bool) -> bool {
-        self.can_enter_object_mode(id, target, check_capacity, false)
+    pub(super) fn can_enter_object(
+        &self,
+        id: u32,
+        target: u32,
+        check_capacity: bool,
+        source: CommandSource,
+    ) -> bool {
+        self.can_enter_object_mode(id, target, check_capacity, false, source)
     }
     pub fn can_combat_drop(&self, id: u32, target: u32) -> bool {
-        self.can_enter_object_mode(id, target, false, true)
+        self.can_enter_object_mode(id, target, false, true, CommandSource::Player)
     }
     fn can_enter_object_mode(
         &self,
@@ -961,17 +967,13 @@ impl World {
         target: u32,
         check_capacity: bool,
         combat: bool,
+        source: CommandSource,
     ) -> bool {
         let (Some(o), Some(t)) = (self.object(id), self.object(target)) else {
             return false;
         };
-        if combat
-            && self.shroud_status(o.actor.player, [t.position[0], t.position[1]])
-                == Some(crate::shroud::Status::Shrouded)
+        if id == target || Self::effectively_dead(t) || self.shrouded_for_action(id, target, source)
         {
-            return false;
-        }
-        if id == target || Self::effectively_dead(t) {
             return false;
         }
         if self.under_construction(id) || self.under_construction(target) || t.sold {
