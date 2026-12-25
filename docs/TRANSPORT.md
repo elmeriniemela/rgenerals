@@ -275,7 +275,12 @@ ignores capacity): `onContaining`'s `aiEvacuateInstantly` puts both riders out b
 without scuttling the bike (`m_containing`), which then keeps the newcomer's weapon set and
 command set while riderless, and `addToContain`'s later `onContainedBy` leaves the newcomer
 outside yet MASKED, unselectable and believing itself contained
-(`transport::combat_bike_second_rider_empties_the_bike`).
+(`transport::combat_bike_second_rider_empties_the_bike`). TransportContain's patch 1.01
+fix carries a hero salvager's (Jarmen Kell's) secondary weapon timer between him and a
+cliff jumper (`Weapon::transferNextShotStatsFrom`: the next shot frame and reload status,
+not the clip), onto the bike after it takes his weapon set and back before it clears, so
+mounting never resets the vehicle snipe's reload
+(`transport::jarmen_kell_carries_his_snipe_reload_onto_a_combat_bike`).
 
 ## Garrisons: occupying civilian buildings
 

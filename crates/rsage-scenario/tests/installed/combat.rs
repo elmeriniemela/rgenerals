@@ -2481,3 +2481,33 @@ fn stinger_site_soldiers_shoot_past_their_own_site() {
         ],
     }));
 }
+
+/// `ActiveBody::onSubdualChange`: a subdued container orders its passengers idle, and
+/// (patch 1.01) an internet center that recovers sends its hackers back to hacking. A
+/// Microwave Tank subdues an Internet Center a Hacker works in: the Hacker stops, and
+/// once the subdual damage heals away he hacks again.
+#[test]
+fn subdued_internet_center_idles_its_hacker_until_it_recovers() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 2, "ChinaInternetCenter", [1000.0, 1000.0, 40.0]],
+            [2, 2, "ChinaInfantryHacker", [1000.0, 820.0, 40.0]],
+            [3, 1, "AmericaTankMicrowave", [700.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 2, {"type": "enter", "target": 1}],
+            [400, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [401, 1, {"type": "do_attack_object", "target": 1}],
+            [1000, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 690, "object": 1, "see": "The tank subdued the center", "subdued": true},
+            {"tick": 1000, "object": 2, "see": "Its Hacker packed up and earned nothing since", "state": "AI_IDLE", "inside": 1, "money": 15},
+            {"tick": 1100, "object": 1, "see": "Once the tank stopped, the subdual damage healed away", "subdued": false, "money": 15},
+            {"tick": 1400, "object": 2, "see": "and the Hacker hacks again", "inside": 1, "money": 25},
+        ],
+    }));
+}

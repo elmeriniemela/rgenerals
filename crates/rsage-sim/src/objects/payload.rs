@@ -408,7 +408,17 @@ impl World {
                 }
             } else {
                 o.subdued = now;
+                let id = o.actor.id;
                 self.sync_disabled_edge(j);
+                // onSubdualChange: a newly subdued container idles its passengers.
+                if now && !was {
+                    for rider in self.riders(id) {
+                        // A hacker packs up first (HackInternetAIUpdate::aiDoCommand).
+                        if !self.hack_gate(rider, CommandSource::Ai, JetCommand::Idle) {
+                            self.idle_object(rider);
+                        }
+                    }
+                }
             }
             let o = self.objects[j].as_mut().unwrap();
             o.subdual_countdown = rate;
@@ -450,9 +460,21 @@ impl World {
             if o.subdual_countdown == 0 {
                 o.subdual_countdown = rate;
                 o.subdual_damage -= amount;
+                let was = o.subdued;
                 o.subdued = !projectile && o.max_health <= o.subdual_damage;
                 o.gaining_subdual = false;
+                // onSubdualChange (patch 1.01): a recovered internet center sends
+                // its hackers back to hacking.
+                if was && !o.subdued && self.templates[o.template].is_kind_of("FS_INTERNET_CENTER")
+                {
+                    for rider in self.riders(id) {
+                        if self.kind(rider, "MONEY_HACKER") {
+                            self.hack_internet(rider, CommandSource::Ai);
+                        }
+                    }
+                }
             }
+            let o = self.objects[index].as_mut().unwrap();
             if o.subdual_damage > 0.0 {
                 self.subdual_healing.push(id);
             }

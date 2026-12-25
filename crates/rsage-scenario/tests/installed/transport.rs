@@ -1051,3 +1051,35 @@ fn battle_bus_passes_its_frenzy_to_its_riders() {
         ],
     }));
 }
+
+/// TransportContain's Patch 1.01 fix (`Weapon::transferNextShotStatsFrom`): Jarmen Kell
+/// carries his vehicle snipe's 30 second reload onto a Combat Bike. Having sniped one
+/// Humvee on foot, he boards a bike, which takes his weapon set (its Rebel's instant
+/// evacuation also puts him out, as in `combat_bike_second_rider_empties_the_bike`),
+/// and the bike is ordered to snipe a second: it waits out Kell's reload before the
+/// second driver dies.
+#[test]
+fn jarmen_kell_carries_his_snipe_reload_onto_a_combat_bike() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAInfantryJarmenKell", [1250.0, 700.0, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [1420.0, 700.0, 40.0]],
+            [3, 2, "AmericaVehicleHumvee", [1420.0, 900.0, 40.0]],
+            [4, 1, "GLAVehicleCombatBike", [1250.0, 780.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 2, "max_shots": 1}],
+            [150, 1, {"type": "enter", "target": 4}],
+            [300, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [301, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 3, "max_shots": 1}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 2, "see": "Kell sniped the first Humvee's driver", "player": 1000},
+            {"tick": 300, "object": 1, "see": "and boarded the bike", "inside": 4},
+            {"tick": 800, "object": 3, "see": "The bike's snipe still reloads", "player": 2},
+            {"tick": 1000, "object": 3, "see": "until Kell's 30 seconds are up", "player": 1000},
+        ],
+    }));
+}

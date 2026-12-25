@@ -232,7 +232,7 @@ impl World {
             .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle)
     }
-    fn kind(&self, id: u32, kind: &str) -> bool {
+    pub(super) fn kind(&self, id: u32, kind: &str) -> bool {
         self.object(id)
             .is_some_and(|o| self.templates[o.template].is_kind_of(kind))
     }

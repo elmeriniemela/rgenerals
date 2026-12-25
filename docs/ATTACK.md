@@ -285,6 +285,9 @@ original, so a fresh attack first climbs out of the overshoot. From a hit to the
 step the target takes TINT_STATUS_GAINING_SUBDUAL_DAMAGE's blue (over 150 frames, below
 the disabled gray; `presentation::tests::stock_subdual_hits_tint_until_the_heal_starts`).
 Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
+Becoming subdued (`ActiveBody::onSubdualChange`) orders a container's passengers idle (a
+hacker packs up first), and an internet center that recovers orders its hackers to hack
+again (patch 1.01; `combat::subdued_internet_center_idles_its_hacker_until_it_recovers`).
 Its MicrowaveDisableStream laser draws with every shot
 ([VIEWER](VIEWER.md#particles)), and FireSoundLoopTime loops its fire sound.
 Projectile garrison hit kills (the flash-bang) are described in [PROJECTILE](PROJECTILE.md).

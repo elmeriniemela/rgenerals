@@ -2589,8 +2589,14 @@ impl World {
             return;
         }
         let flag = crate::weapon_set::WEAPONSET_RIDER1 + n - 1;
+        if !entering {
+            // TransportContain::onRemoving runs before the weapon set flag clears.
+            self.transfer_snipe_timer(ri, ci, ri);
+        }
         self.set_weapon_set_flag(ci, flag, entering);
         if entering {
+            // TransportContain::onContaining, after the bike takes the rider's set.
+            self.transfer_snipe_timer(ri, ri, ci);
             self.objects[ci].as_mut().unwrap().command_set_override = Some(commands);
             // A stealthed bike is revealed for its StealthDelay as the rider mounts.
             if self.objects[ci].as_ref().unwrap().stealthed {
@@ -2619,6 +2625,36 @@ impl World {
                 m.immobile = true;
             }
         }
+    }
+    /// TransportContain's Patch 1.01 fix: a hero salvager (Jarmen Kell) riding a cliff
+    /// jumper (the Combat Bike) carries his secondary weapon's timer between them
+    /// (`Weapon::transferNextShotStatsFrom`: the next shot frame and reload status),
+    /// so mounting never resets the snipe's reload.
+    fn transfer_snipe_timer(&mut self, ri: usize, from: usize, to: usize) {
+        let bike_index = if from == ri { to } else { from };
+        let (Some(rider), Some(bike)) =
+            (self.objects[ri].as_ref(), self.objects[bike_index].as_ref())
+        else {
+            return;
+        };
+        if !self.templates[bike.template].is_kind_of("CLIFF_JUMPER")
+            || !self.templates[rider.template].is_kind_of("HERO")
+            || !self.templates[rider.template].is_kind_of("SALVAGER")
+        {
+            return;
+        }
+        let has = |i: usize| {
+            let o = self.objects[i].as_ref().unwrap();
+            o.weapons(&self.templates)
+                .is_some_and(|d| d.weapon(1).is_some())
+        };
+        if !has(from) || !has(to) {
+            return;
+        }
+        let slot = self.objects[from].as_ref().unwrap().slots[0];
+        let target = &mut self.objects[to].as_mut().unwrap().slots[0];
+        target.ready_at = slot.ready_at;
+        target.reloading = slot.reloading;
     }
     /// RiderChangeContain::update: a scuttled bike dies (TOPPLED) after its delay.
     pub(super) fn update_scuttle(&mut self) {
