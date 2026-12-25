@@ -362,6 +362,8 @@ fn blank_weapon(name: &str) -> SlotWeapon {
         return_to_base: false,
         shows_ammo_pips: false,
         damage_status: None,
+        weapon_speed: None,
+        laser_scatter: None,
         attack_garrisoned: false,
     }
 }
@@ -390,6 +392,8 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     let mut shock = [0.0f32; 3];
     // MinWeaponSpeed (WeaponTemplate's raw 999999 default) and ScaleWeaponSpeed.
     let (mut min_speed, mut scale_speed) = (999_999.0f32, false);
+    let mut laser = false;
+    let mut calls_on_die = false;
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
         rsage_sim::projectile::AFFECTS_ALLIES
@@ -637,9 +641,11 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
             // Presentation, or status effects with no ported reaction yet.
-            "FireFX" | "VeterancyFireFX" | "FireSound" | "FireSoundLoopTime" | "LaserName"
-            | "LaserBoneName" | "HitStoredTarget" | "SuspendFXDelay" | "MissileCallsOnDie"
-            | "ScatterLength" => {}
+            // isLaser: the beam hits at once.
+            "LaserName" => laser = v.str().is_some_and(|s| !s.is_empty() && s != "NONE"),
+            "FireFX" | "VeterancyFireFX" | "FireSound" | "FireSoundLoopTime" | "LaserBoneName"
+            | "HitStoredTarget" | "SuspendFXDelay" | "ScatterLength" => {}
+            "MissileCallsOnDie" => calls_on_die = matches!(v, Value::Bool(true)),
             "ContinuousFireOne" | "ContinuousFireTwo" => match v {
                 Value::Int(n) => {
                     d.continuous_fire[usize::from(e.token == "ContinuousFireTwo")] = *n
@@ -704,6 +710,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 detonation_ocl,
                 stream,
                 shock: (shock[0] > 0.0).then_some(shock),
+                calls_on_die,
                 historic: (historic.1 > 0).then(|| rsage_sim::projectile::Historic {
                     name: d.weapon.clone(),
                     time: historic.0,
@@ -714,6 +721,11 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             });
         }
         None => {
+            // fireWeaponTemplate: a shot without a projectile or laser deals its damage
+            // after the distance over WeaponSpeed (a zero speed stays instant).
+            d.weapon_speed = speed.filter(|_| !laser);
+            d.laser_scatter = (laser && (scatter > 0.0 || scatter_infantry > 0.0))
+                .then_some([scatter, scatter_infantry]);
             // dealDamageInternal without a projectile: the radius at the victim or the
             // weapon's own position, and SUICIDE's end of the source.
             if primary_radius > 0.0
@@ -731,11 +743,15 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     secondary_damage,
                     collide_mask: 0,
                     affects,
-                    pitch: None,
+                    // isWithinTargetPitch holds for every pitch-limited weapon (the
+                    // Laser General's tank guns).
+                    pitch: (min_pitch > -std::f32::consts::PI || max_pitch < std::f32::consts::PI)
+                        .then_some([min_pitch, max_pitch]),
                     detonation_ocl: None,
                     historic: None,
                     stream: None,
                     shock: (shock[0] > 0.0).then_some(shock),
+                    calls_on_die: false,
                 });
             }
         }

@@ -102,6 +102,9 @@ pub struct Weapon {
     /// ShockWaveAmount, ShockWaveRadius and ShockWaveTaperOff, with a positive amount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shock: Option<[f32; 3]>,
+    /// `MissileCallsOnDie`: a detonating missile dies (DETONATED) rather than vanishing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub calls_on_die: bool,
 }
 
 /// A weapon's historic bonus: `count` detonations within `radius` (2D) and `time`

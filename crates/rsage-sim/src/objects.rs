@@ -2978,6 +2978,9 @@ pub struct World {
     flights: BTreeMap<u32, payload::Flight>,
     parachutes: BTreeMap<u32, payload::Parachute>,
     pending_blasts: Vec<payload::PendingBlast>,
+    /// `WeaponStore::m_weaponDDI`: shots whose damage is still on its way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    delayed_damage: Vec<projectile::DelayedDamage>,
     /// `WeaponTemplate::m_historicDamage` by weapon: detonation frames and positions.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     historic: BTreeMap<String, Vec<(u32, [f32; 3])>>,
@@ -4249,6 +4252,7 @@ impl World {
             flights: BTreeMap::new(),
             parachutes: BTreeMap::new(),
             pending_blasts: vec![],
+            delayed_damage: vec![],
             historic: BTreeMap::new(),
             subdual_healing: vec![],
             burning: vec![],
@@ -8802,6 +8806,8 @@ impl World {
                 self.destroy(id).expect("deferred destruction");
             }
         }
+        // TheWeaponStore->UPDATE() after processDestroyList.
+        self.update_delayed_damage(&mut emit);
 
         for event in std::mem::take(&mut self.deferred_events) {
             emit(event);
@@ -10902,6 +10908,8 @@ impl World {
         let return_to_base = d.return_to_base;
         let damage_status = d.damage_status.clone();
         let scatter_targets = d.scatter_targets.clone();
+        let weapon_speed = d.weapon_speed;
+        let laser_scatter = d.laser_scatter;
         // Weapon::privateFireWeapon: a LeechRangeWeapon has unlimited range for the
         // rest of the attack.
         if d.leech_range {
@@ -10973,6 +10981,52 @@ impl World {
                 [p[0] + offset[0], p[1] + offset[1], p[2]]
             })
         });
+        // fireWeaponTemplate: a scattering laser draws a miss distance and angle; past
+        // its damage radius the beam burns the ground there rather than the victim, and a
+        // shot at a position always lands on the drawn point.
+        let aim = match laser_scatter {
+            Some([scatter, inaccuracy]) => {
+                let victim = j
+                    .filter(|_| aim.is_none())
+                    .map(|j| self.objects[j].as_ref().unwrap());
+                let kind =
+                    |k: &str| victim.is_some_and(|v| self.templates[v.template].is_kind_of(k));
+                let infantry = kind("INFANTRY");
+                if scatter > 0.0 || (inaccuracy > 0.0 && infantry) {
+                    let mut destination = aim
+                        .or_else(|| {
+                            victim.map(|v| {
+                                if kind("STRUCTURE") {
+                                    self.center_position(v)
+                                } else {
+                                    v.position
+                                }
+                            })
+                        })
+                        .unwrap_or(self.objects[index].as_ref().unwrap().position);
+                    let layer = victim.map_or(crate::route::LAYER_GROUND, Self::object_layer);
+                    let limit = scatter + if infantry { inaccuracy } else { 0.0 };
+                    let radius = self.random.logic.real(0.0, limit);
+                    let angle = self.random.logic.real(0.0, 2.0 * std::f32::consts::PI);
+                    destination[0] += radius * rsage_compat::numeric::cos(angle);
+                    destination[1] += radius * rsage_compat::numeric::sin(angle);
+                    destination[2] = self.terrain.as_ref().map_or(0.0, |t| {
+                        t.layer_height(destination[0], destination[1], layer)
+                    });
+                    let close = blast.as_ref().is_some_and(|b| {
+                        radius <= b.primary_radius || radius <= b.secondary_radius
+                    });
+                    if close && victim.is_some() {
+                        aim
+                    } else {
+                        Some(destination)
+                    }
+                } else {
+                    aim
+                }
+            }
+            None => aim,
+        };
         // Weapon::privateFireWeapon: past the drawable's barrel count, back to the first.
         let barrels = self
             .projectiles
@@ -10999,9 +11053,41 @@ impl World {
                 victim: j.filter(|_| aim.is_none()).map(|_| target),
             });
         }
+        // fireWeaponTemplate without a projectile or laser: the damage lands after the
+        // distance over WeaponSpeed, when that is a frame or more
+        // (`WeaponStore::setDelayedDamage`, ceiling of the fractional delay).
+        let travel = weapon_speed.filter(|_| !projectile).and_then(|speed| {
+            let to = aim.or_else(|| j.map(|j| self.objects[j].as_ref().unwrap().position))?;
+            let from = self.objects[index].as_ref().unwrap().position;
+            let length =
+                ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2) + (to[2] - from[2]).powi(2))
+                    .sqrt();
+            let frames = length / speed;
+            (frames >= 1.0).then(|| frames.ceil() as u32)
+        });
+        if let Some(frames) = travel
+            && !projectile
+            && blast.is_none()
+            && aim.is_none()
+            && let Some(j) = j
+        {
+            let position = self.objects[j].as_ref().unwrap().position;
+            self.delayed_damage.push(projectile::DelayedDamage {
+                frame: tick + frames,
+                source: id,
+                victim: Some(target),
+                position,
+                hit: projectile::DelayedHit::Direct {
+                    damage: raw_damage,
+                    damage_type,
+                    death_type: death_type.clone(),
+                    status: damage_status.clone(),
+                },
+            });
+        }
         // A projectile weapon deals no damage until its shell detonates; an instant
         // shot at a position without a radius hits nothing.
-        let hit = if projectile || blast.is_some() || aim.is_some() {
+        let hit = if projectile || blast.is_some() || aim.is_some() || travel.is_some() {
             None
         } else {
             // A swallowed hive hit fires the weapon but has no effect.
@@ -11086,6 +11172,7 @@ impl World {
                 damage_type,
                 death_type,
                 aim,
+                travel.map(|frames| tick + frames),
                 emit,
             ),
             (None, None) if projectile => self.launch_projectile(index, target, slot, aim),

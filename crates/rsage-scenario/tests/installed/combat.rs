@@ -1,6 +1,6 @@
 //! Stock ground combat: attack orders, turrets, projectiles, guard, veterancy and victory.
 //! Skips without the local game data.
-use crate::common::play;
+use crate::common::{play, play_fx};
 use serde_json::json;
 
 /// Ground attacks keep firing at a point after the victim is gone; a stopped gun
@@ -387,6 +387,53 @@ fn humvee_turret_attack() {
             {"tick": 2000, "object": 5, "see": "The Humvee ends idle", "state": "AI_IDLE"},
         ],
     }));
+}
+
+/// Source-derived WeaponStore::setDelayedDamage: the Humvee's gun (no projectile,
+/// WeaponSpeed 600, 20 a frame) hits the Ranger 140 away eight frames after each shot,
+/// counting the ceiling of the fractional delay.
+#[test]
+fn humvee_bullets_take_time_to_land() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [500.0, 500.0, 0.0]],
+            [2, 2, "AmericaInfantryRanger", [640.0, 500.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 1, "see": "The Humvee has fired twice", "shots": 2},
+            {"tick": 10, "object": 2, "see": "No bullet has reached the Ranger yet", "health": 180.0},
+            {"tick": 11, "object": 2, "see": "The first bullet lands eight frames after the shot", "health": 170.0},
+        ],
+    }));
+}
+
+/// Source-derived MissileAIUpdate::detonate with MissileCallsOnDie: the Superweapon
+/// General's EMP Patriot missile dies DETONATED when it detonates, so its
+/// InstantDeathBehavior plays WeaponFX_EMPRocketDetonation over each hit. Its
+/// FireWeaponWhenDeadBehavior (ScudStormDamageWeapon, no StartsActive, no TriggeredBy)
+/// never activates (UpgradeMux::wouldUpgrade needs a trigger), so the Crusader only
+/// takes the missiles' own damage.
+#[test]
+fn emp_patriot_missiles_die_when_they_detonate() {
+    let fx = play_fx(json!({
+        "objects": [
+            [1, 1, "SupW_AmericaPatriotBattery", [500.0, 500.0, 0.0]],
+            [2, 1, "AmericaPowerPlant", [300.0, 700.0, 0.0]],
+            [3, 2, "AmericaTankCrusader", [700.0, 500.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "The missiles wore the Crusader down", "max_health": 400.0},
+        ],
+    }));
+    let deaths = fx
+        .iter()
+        .filter(|f| f.2 == "WeaponFX_EMPRocketDetonation")
+        .count();
+    assert!(deaths >= 4, "{deaths}");
 }
 
 /// Three trained Missile Defenders kill an enemy Humvee with tracking missiles, then
@@ -956,17 +1003,17 @@ fn rocket_killed_ranger_is_flung() {
             [2, 2, {"type": "do_attack_object", "target": 1}],
         ],
         "expect": [
-            {"tick": 1169, "object": 1, "see": "The Ranger is still alive", "dead": false, "altitude": 0.0},
-            {"tick": 1170, "object": 1, "see": "It dies and is lifted off the ground", "dead": true, "min_altitude": 0.5},
-            {"tick": 1190, "object": 1, "see": "It flies through the air", "near": [600, 563]},
-            {"tick": 1190, "object": 1, "see": "It flails in the air", "flags": ["EXPLODED_FLAILING"]},
-            {"tick": 1192, "object": 1, "see": "high in the air", "min_altitude": 5},
-            {"tick": 1214, "object": 1, "see": "It is about to land", "max_altitude": 5},
-            {"tick": 1215, "object": 1, "see": "It lands", "near": [600, 568], "altitude": 0.0},
-            {"tick": 1216, "object": 1, "see": "It bounces", "flags": ["EXPLODED_BOUNCING"]},
+            {"tick": 1353, "object": 1, "see": "The Ranger is still alive", "dead": false, "altitude": 0.0},
+            {"tick": 1354, "object": 1, "see": "It dies and is lifted off the ground", "dead": true, "min_altitude": 0.5},
+            {"tick": 1375, "object": 1, "see": "It flies through the air", "near": [592, 536]},
+            {"tick": 1375, "object": 1, "see": "It flails in the air", "flags": ["EXPLODED_FLAILING"]},
+            {"tick": 1376, "object": 1, "see": "high in the air", "min_altitude": 5},
+            {"tick": 1405, "object": 1, "see": "It is about to land", "max_altitude": 5},
+            {"tick": 1406, "object": 1, "see": "It lands", "near": [588, 530], "altitude": 0.0},
+            {"tick": 1407, "object": 1, "see": "It bounces", "flags": ["EXPLODED_BOUNCING"]},
             {"tick": 1100, "object": 2, "see": "The buggy is attacking", "flags": ["ATTACKING"]},
-            {"tick": 1454, "object": 1, "see": "Its corpse is still there", "dead": true},
-            {"tick": 1455, "object": 1, "see": "It is removed after its paused timers run out", "removed": true},
+            {"tick": 1645, "object": 1, "see": "Its corpse is still there", "dead": true},
+            {"tick": 1646, "object": 1, "see": "It is removed after its paused timers run out", "removed": true},
         ],
     }));
 }

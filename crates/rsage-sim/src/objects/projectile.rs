@@ -89,7 +89,7 @@ impl World {
         let Some(limits) = source
             .weapons(&self.templates)
             .and_then(|d| d.slot(source.current_slot.get()))
-            .and_then(|w| w.projectile)
+            .and_then(|w| w.projectile.or(w.blast))
             .and_then(|w| w.pitch)
         else {
             return true;
@@ -370,6 +370,7 @@ impl World {
                 bonus_flags,
                 bonus_set,
                 primary: None,
+                orphan: false,
             };
             let aim_victim = (scatter_radius <= 0.0 && aim.is_none()).then_some(target);
             self.missile_fire(pid, id, aim_victim, destination, heading, blast);
@@ -672,7 +673,7 @@ impl World {
             }
         };
         for (id, distance_squared) in victims {
-            let filtered = Some(id) != blast.primary;
+            let filtered = !blast.orphan && Some(id) != blast.primary;
             let kill_self =
                 filtered && weapon.affects & proj::AFFECTS_KILLS_SELF != 0 && id == blast.source;
             if filtered
@@ -692,10 +693,15 @@ impl World {
                 continue;
             }
             if !filtered {
+                let amount = if distance_squared <= primary_squared {
+                    primary_damage
+                } else {
+                    secondary_damage
+                };
                 if victim.has_body
                     && !Self::effectively_dead(victim)
                     && let Some((j, hit)) =
-                        self.hit_from(blast.launcher, j, primary_damage, blast.damage_type)
+                        self.hit_from(blast.launcher, j, amount, blast.damage_type)
                 {
                     self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
                 }
@@ -710,8 +716,7 @@ impl World {
             // Object::getRelationship with the source (both ways), else the firing
             // player's.
             use crate::players::Relationship;
-            let source = self.object(blast.source);
-            let (source_to_victim, victim_to_source) = match source {
+            let (source_to_victim, victim_to_source) = match self.object(blast.source) {
                 Some(s) => (
                     self.object_relationship(s, victim),
                     self.object_relationship(victim, s),
@@ -809,7 +814,7 @@ impl World {
 }
 
 /// The detonation weapon of a projectile (`dealDamageInternal`'s inputs).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Blast {
     /// The projectile object (the damage source).
     pub source: u32,
@@ -824,6 +829,31 @@ pub(super) struct Blast {
     pub bonus_set: Option<crate::veterancy::BonusSet>,
     /// The victim named by the shot, always hit if in range.
     pub primary: Option<u32>,
+    /// A delayed shot whose source is gone (`dealDamageInternal` without a source):
+    /// no victim is filtered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub orphan: bool,
+}
+/// `WeaponDelayedDamageInfo`: a shot's damage due at `frame`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct DelayedDamage {
+    pub frame: u32,
+    pub source: u32,
+    /// The intended victim; while it exists the damage follows it.
+    pub victim: Option<u32>,
+    pub position: [f32; 3],
+    pub hit: DelayedHit,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) enum DelayedHit {
+    /// A weapon without a radius: the victim alone.
+    Direct {
+        damage: f32,
+        damage_type: crate::damage_types::DamageType,
+        death_type: String,
+        status: Option<String>,
+    },
+    Blast(Box<Blast>),
 }
 /// HUGE_DAMAGE_AMOUNT.
 pub(super) const HUGE_DAMAGE: f32 = 999_999.0;
@@ -840,6 +870,7 @@ impl Blast {
             bonus_flags: f.bonus_flags,
             bonus_set: f.bonus_set.clone(),
             primary: None,
+            orphan: false,
         }
     }
 }
@@ -863,6 +894,7 @@ impl World {
         damage_type: crate::damage_types::DamageType,
         death_type: String,
         aim: Option<[f32; 3]>,
+        due: Option<u32>,
         emit: &mut impl FnMut(Event),
     ) {
         let o = self.objects[index].as_ref().unwrap();
@@ -899,8 +931,66 @@ impl World {
             bonus_flags,
             bonus_set,
             primary: (!at_self && aim.is_none()).then_some(target),
+            orphan: false,
         };
+        if let Some(frame) = due {
+            self.delayed_damage.push(DelayedDamage {
+                frame,
+                source: id,
+                victim: blast.primary,
+                position,
+                hit: DelayedHit::Blast(Box::new(blast)),
+            });
+            return;
+        }
         self.blast_damage(&blast, position, emit);
+    }
+    /// `WeaponStore::update`: each delayed shot due by now deals its damage
+    /// (`dealDamageInternal`), at its victim's current position while the victim exists.
+    pub(super) fn update_delayed_damage(&mut self, emit: &mut impl FnMut(Event)) {
+        if self.delayed_damage.is_empty() {
+            return;
+        }
+        let tick = self.tick;
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.delayed_damage)
+            .into_iter()
+            .partition(|d| tick >= d.frame);
+        self.delayed_damage = later;
+        for d in due {
+            match d.hit {
+                DelayedHit::Direct {
+                    damage,
+                    damage_type,
+                    death_type,
+                    status,
+                } => {
+                    let Some(j) = d.victim.and_then(|v| self.index(v)) else {
+                        continue;
+                    };
+                    let Some(k) = self.hive_redirect(j, d.source, damage_type) else {
+                        continue;
+                    };
+                    let Some(hit) = self.hit(k, damage, damage_type) else {
+                        continue;
+                    };
+                    if let Some(status) = &status
+                        && damage_type == crate::damage_types::DamageType::Status
+                        && !hit.died
+                    {
+                        self.do_status_damage(k, status, hit.damage);
+                    }
+                    self.finish_hit(d.source, k, hit, &death_type, emit);
+                }
+                DelayedHit::Blast(mut blast) => {
+                    blast.orphan = self.object(blast.source).is_none();
+                    let position = d
+                        .victim
+                        .and_then(|v| self.object(v))
+                        .map_or(d.position, |v| v.position);
+                    self.blast_damage(&blast, position, emit);
+                }
+            }
+        }
     }
     /// `PartitionData::collidesWith` input for one object.
     pub(super) fn collider(&self, id: u32) -> Option<proj::Collider> {

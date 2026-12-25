@@ -1700,6 +1700,7 @@ impl World {
                 detonation_ocl: None,
                 historic: None,
                 shock: w.shock,
+                calls_on_die: false,
             },
             damage: w.damage,
             damage_type: w.damage_type,
@@ -1707,6 +1708,7 @@ impl World {
             bonus_flags: 0,
             bonus_set: None,
             primary: blast.primary,
+            orphan: false,
         })
     }
     /// FireWeaponUpdate: the weapon at the object's own position, on its firing cadence.

@@ -159,7 +159,7 @@ fn usa_ai_destroys_an_idle_player() {
             // The live Spectre deployment updates participate in the source's tied scheduler;
             // hurt idle AI infantry leave to heal at its Barracks (AutoFindHealingUpdate);
             // its Strategy Center shells under Bombardment (BattlePlanUpdate::enableTurret).
-            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 60400},
+            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 59800},
             {"tick": 54000, "object": 147, "see": "The USA AI completes the long run with no unsupported path and remains the winner", "winner": 2},
         ],
     }));
@@ -335,6 +335,36 @@ fn rangers_do_not_capture_an_allys_building() {
         ],
         "expect": [
             {"tick": 2900, "object": 902, "see": "The ally keeps its power plant", "player": 2},
+        ],
+    }));
+}
+
+/// Source-derived Object::checkAndDetonateBoobyTrap: "friends don't touch friends
+/// boobies". An allied Ranger garrisons the neutral bunker a Rebel booby-trapped and stays
+/// unhurt: the trap's owner counts the Ranger's team as allies, so it does not go off.
+#[test]
+fn an_allys_booby_trap_spares_a_garrisoning_ranger() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 5000, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "team": 1}]},
+        "objects": [
+            [900, 1, "GLABarracks", [1250.0, 500.0, 0.0]],
+            [901, 1, "GLAInfantryRebel", [1400.0, 700.0, 0.0]],
+            [902, 1000, "CivilianBunker01", [1550.0, 700.0, 0.0]],
+            [903, 2, "AmericaInfantryRanger", [1550.0, 900.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAInfantryRebelBoobyTrapAttack"}],
+            [1500, 1, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [1501, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityBoobyTrap", "target": 902, "source": null}],
+            [2000, 2, {"type": "create_selected_group", "new_group": true, "objects": [903]}],
+            [2001, 2, {"type": "enter", "target": 902}],
+        ],
+        "expect": [
+            {"tick": 2600, "object": 903, "see": "The allied Ranger sits unhurt in the trapped bunker", "inside": 902, "health": 180.0},
         ],
     }));
 }
@@ -1187,7 +1217,9 @@ fn landmarks(side: &str, prefix: &str) -> Landmarks {
 ///   escalation script first runs within 0-2 s, so no member (built or
 ///   recruited) joins before frame 1200. The team forms before the first
 ///   attack, unless its units need a gate structure (the Stealth General's
-///   Palace); a newly selected team recruits idle units at once.
+///   Palace); a newly selected team recruits idle units at once. The condition
+///   also wants `_ATTACK_WAVE` <= 1, so a gated wave never forms when the
+///   counter passes 1 before the gate is done.
 /// - First attack: `_ESCALATION` reaches 15 within [4200, 4260]. The 5-second
 ///   `Attack Wave 1 Set` then sets `_ATTACK_WAVE` 1. The 90-second
 ///   `Attack Wave 1 Execute` first ran within 0-2 s, so `_LAUNCH_ATTACK` rises
@@ -1221,6 +1253,8 @@ fn stock_ai_landmarks(l: Landmarks, faction: &str) {
     let mut first_wave: [Option<(u32, usize)>; 2] = [None; 2];
     let mut second_worker = [None; 2];
     let mut launches: [Vec<u32>; 2] = Default::default();
+    // The first frame `_ATTACK_WAVE` passes 1, closing the first-wave condition.
+    let mut later_wave: [Option<u32>; 2] = [None; 2];
     while w.tick() < horizon {
         w.step(|_| {});
         let core = w.core();
@@ -1230,6 +1264,17 @@ fn stock_ai_landmarks(l: Landmarks, faction: &str) {
             let name = format!("_LAUNCH_ATTACK{p}");
             if flags.iter().any(|f| f.0 == name && f.1) {
                 launches[p].push(tick);
+            }
+            let wave_counter = format!("_ATTACK_WAVE{p}");
+            if later_wave[p].is_none()
+                && core
+                    .script_engine()
+                    .unwrap()
+                    .counters
+                    .iter()
+                    .any(|c| c.name == wave_counter && c.value > 1)
+            {
+                later_wave[p] = Some(tick);
             }
             let mut dozers = 0;
             for o in core
@@ -1296,6 +1341,18 @@ fn stock_ai_landmarks(l: Landmarks, faction: &str) {
             "{faction} p{p}: launches {:?}",
             launches[p]
         );
+        // A gated first wave whose gate finishes after `_ATTACK_WAVE` passes 1 never
+        // forms: its condition wants `_ATTACK_WAVE` <= 1.
+        let gate_ready = l.wave_gate.iter().map(|g| at(&done[p], g)).max();
+        if first_wave[p].is_none()
+            && let (Some(ready), Some(closed)) = (gate_ready, later_wave[p])
+        {
+            assert!(
+                closed <= ready,
+                "{faction} p{p}: wave condition closed at {closed}, gate done at {ready}"
+            );
+            continue;
+        }
         let (team_at, unit) = first_wave[p]
             .unwrap_or_else(|| panic!("{faction} p{p}: no first-wave team by {horizon}"));
         let unit = &core.templates()[unit].name;

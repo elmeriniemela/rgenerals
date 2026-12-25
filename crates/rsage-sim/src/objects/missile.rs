@@ -547,10 +547,20 @@ impl World {
                     bonus_flags: m.bonus_flags,
                     bonus_set: m.bonus_set.clone(),
                     primary: None,
+                    orphan: false,
                 };
                 let position = self.object(id).unwrap().position;
                 // handleProjectileDetonation: the weapon fires from the missile.
                 self.blast_damage(&blast, position, emit);
+                // getDieOnDetonate: UNRESISTABLE damage of the missile's maximum health,
+                // DETONATED, so its die modules run.
+                if blast.weapon.calls_on_die {
+                    self.kill_object_as(
+                        id,
+                        crate::damage_types::DamageType::Unresistable,
+                        "DETONATED",
+                    );
+                }
             }
             None => {
                 if let Some(index) = self.index(id) {

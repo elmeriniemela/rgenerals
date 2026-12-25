@@ -118,6 +118,8 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
                 shows_ammo_pips: false,
                 damage_status: None,
                 attack_garrisoned: false,
+                weapon_speed: None,
+                laser_scatter: None,
                 blast: None,
                 blast_at_self: false,
                 delay_max: 0,

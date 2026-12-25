@@ -1639,8 +1639,8 @@ impl World {
         }
         self.deferred_events.extend(events);
     }
-    /// `Object::checkAndDetonateBoobyTrap`: a booby trap on this object goes off, unless
-    /// the victim is its owner's ally.
+    /// `Object::checkAndDetonateBoobyTrap`: the nearest booby trap on this object (on its
+    /// side of the map edge) goes off, unless its owner counts the victim's team as allies.
     pub(super) fn check_and_detonate_booby_trap(&mut self, id: u32, victim: Option<u32>) -> bool {
         let Some(o) = self.object(id).filter(|o| o.booby_trapped) else {
             return false;
@@ -1648,19 +1648,27 @@ impl World {
         let g = self.retained.geometries[o.template];
         let reach = BOOBY_TRAP_SCAN_RANGE + bounding_circle(g);
         let at = o.position;
-        let trap = self.objects().find(|b| {
-            b.producer == id
-                && self.templates[b.template].is_kind_of("BOOBY_TRAP")
-                && rsage_compat::numeric::hypot(b.position[0] - at[0], b.position[1] - at[1])
-                    <= reach
-        });
-        let Some((trap, owner)) = trap.map(|b| (b.actor.id, b.actor.player)) else {
+        let side = self.off_map(at);
+        let trap = self
+            .objects()
+            .filter(|b| {
+                b.producer == id
+                    && self.templates[b.template].is_kind_of("BOOBY_TRAP")
+                    && self.off_map(b.position) == side
+            })
+            .map(|b| {
+                let d = rsage_compat::numeric::hypot(b.position[0] - at[0], b.position[1] - at[1]);
+                (d, b)
+            })
+            .filter(|(d, _)| *d <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((trap, owner)) = trap.map(|(_, b)| (b.actor.id, b.actor.player)) else {
             return false;
         };
-        if victim
-            .and_then(|v| self.object(v))
-            .is_some_and(|v| v.actor.player == owner)
-        {
+        // "Friends don't touch friends boobies."
+        if victim.and_then(|v| self.object(v)).is_some_and(|v| {
+            self.player_object_relationship(owner, v) == crate::players::Relationship::Allies
+        }) {
             return false;
         }
         self.detonate_sticky_bomb(trap);

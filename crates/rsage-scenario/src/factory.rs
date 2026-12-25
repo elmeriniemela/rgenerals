@@ -1448,9 +1448,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::FireWeaponWhenDamaged {
                     tag,
                     data: Box::new(rsage_sim::objects::damage_weapon::Data {
-                        // Without an upgrade mux the behavior is always active.
-                        starts_active: last(fields, "TriggeredBy").is_none()
-                            || boolean(fields, "StartsActive", false),
+                        // An UpgradeMux: only StartsActive (giveSelfUpgrade) or a
+                        // TriggeredBy upgrade turns it on (wouldUpgrade needs one).
+                        starts_active: boolean(fields, "StartsActive", false),
                         trigger: upgrade_trigger(fields),
                         reaction: states("Reaction"),
                         continuous: states("Continuous"),
@@ -1581,9 +1581,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "FireWeaponWhenDeadBehavior" => {
                 ModuleData::FireWeaponWhenDead {
                     tag,
-                    // Without an upgrade mux the behavior is always active.
-                    starts_active: last(fields, "TriggeredBy").is_none()
-                        || boolean(fields, "StartsActive", false),
+                    // An UpgradeMux: only StartsActive (giveSelfUpgrade) or a
+                    // TriggeredBy upgrade turns it on (wouldUpgrade needs one), so the
+                    // Toxin General's base Terrorist toxin and the EMP Patriot missile's
+                    // Scud Storm weapon never fire.
+                    starts_active: boolean(fields, "StartsActive", false),
                     trigger: upgrade_trigger(fields),
                     mux: die_mux(fields)?,
                     weapon: match last(fields, "DeathWeapon") {
@@ -2267,8 +2269,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "FXListDie" => ModuleData::FxListDie {
                 tag,
                 mux: die_mux(fields)?,
-                starts_active: last(fields, "TriggeredBy").is_none()
-                    || boolean(fields, "StartsActive", true),
+                // m_initiallyActive defaults to TRUE (the Patch 1.02 hack).
+                starts_active: boolean(fields, "StartsActive", true),
                 trigger: upgrade_trigger(fields),
                 fx: field_text(fields, "DeathFX").unwrap_or_default(),
                 orient: boolean(fields, "OrientToObject", true),

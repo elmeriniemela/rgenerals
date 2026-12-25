@@ -251,4 +251,7 @@ back; a lost Worker unmasks it too. The hole's `setGeometryInfo` copy is not kep
 hole template already has its structure's geometry.
 
 Upgrade-gated `FireWeaponWhenDeadBehavior`s fire only when active and no conflicting upgrade is
-complete, so a Bomb Truck's default bomb detonates without its upgrades.
+complete, so a Bomb Truck's default bomb detonates without its upgrades. Only StartsActive or a
+TriggeredBy upgrade activates one (`UpgradeMux::wouldUpgrade` needs a trigger), so a module with
+neither never fires: the Toxin General's base Terrorist and Combat Bike toxin and the EMP Patriot
+missile's ScudStormDamageWeapon.

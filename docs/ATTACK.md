@@ -1051,7 +1051,17 @@ report lists none. Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
 at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have
 PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary
-damage. `DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
+damage, and a blast whose source no longer exists filters no victim by relationship. A
+weapon without a projectile or laser (`LaserName`) whose `WeaponSpeed` takes a frame or more
+to cross the 3D distance to its aim deals its damage that many frames later (the ceiling;
+`WeaponStore::setDelayedDamage`, dealt after `processDestroyList`), at its victim's
+current position while the victim exists: the Humvee gun, for one
+(`combat::humvee_bullets_take_time_to_land`). A laser with `ScatterRadius` or (at infantry)
+`ScatterRadiusVsInfantry` draws a miss distance and angle: past its damage radius the beam
+burns the ground at that point instead of naming the victim (the Laser General's tanks).
+Their guns' MinTargetPitch/MaxTargetPitch also hold (`isWithinTargetPitch` limits every
+pitch-limited weapon, not only projectiles).
+`DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
 detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody` and `UndeadBody`
 (the killing blow starts the second life at full `SecondLifeMaxHealth`, sets ARMORSET_SECOND_LIFE
 and rolls a slow death, [Battle Bus](#battle-bus))

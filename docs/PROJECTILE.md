@@ -149,7 +149,7 @@ the terrain edge; it destroys invalid transforms as `PhysicsBehavior::update` do
 | Move | `AIMoveToState` projectile goal (half height, climb, lead), `AIInternalMoveToState` per-frame quick repath, `getLocomotorDistanceToGoal` (3D), idle entry draw | `missile_update_move`, `missile::quick_path` |
 | Locomotor | `doLocomotor`, `locoUpdate_moveTowardsPosition` (projectile braking cheat), `moveTowardsPositionThrust`, `calcDirectionToApplyThrust`, `tryToRotateVector3D`, `locoUpdate_maintainCurrentPosition` | `locomotor.rs` `step_thrust`/`maintain_thrust`, `thrust.rs` |
 | Collide | `projectileHandleCollision` (armed, ground rule, `shouldProjectileCollideWith`), `collideTest_*` non-sphere pairs | `missile_collide`, `projectile::collides` |
-| Detonate | `detonate`, `handleProjectileDetonation`, `dealDamageInternal` with SELF and NOT_SIMILAR | `missile_detonate`, `blast_damage` |
+| Detonate | `detonate`, `handleProjectileDetonation`, `dealDamageInternal` with SELF and NOT_SIMILAR; `MissileCallsOnDie` then kills the missile (UNRESISTABLE, DETONATED) so its die modules run (`combat::emp_patriot_missiles_die_when_they_detonate`) | `missile_detonate`, `blast_damage` |
 
 The missile is created like a shell (next object ID, partition, physics) and its AI
 state machine draws its idle offsets on creation; the THRUST locomotor's three

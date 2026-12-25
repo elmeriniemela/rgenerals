@@ -74,6 +74,14 @@ pub struct SlotWeapon {
     pub shows_ammo_pips: bool,
     #[serde(default)]
     pub damage_status: Option<String>,
+    /// `WeaponSpeed` (per frame) of a weapon without a projectile or laser: its damage
+    /// lands once the shot has crossed the distance (`WeaponStore::setDelayedDamage`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_speed: Option<f32>,
+    /// A laser's `ScatterRadius` and `ScatterRadiusVsInfantry`: a draw past its damage
+    /// radius misses the victim and burns the ground instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<[f32; 2]>,
     /// `AllowAttackGarrisonedBldgs` (or SURRENDER damage).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub attack_garrisoned: bool,
