@@ -21,9 +21,10 @@ impl World {
         let Some(partition) = self.partition.as_ref() else {
             return;
         };
+        let side = self.off_map(position);
         let victims = partition.in_range(position, data.radius, |other| {
             let o = self.object(other)?;
-            if Self::effectively_dead(o) {
+            if Self::effectively_dead(o) || self.off_map(o.position) != side {
                 return None;
             }
             let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);

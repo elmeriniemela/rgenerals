@@ -172,9 +172,12 @@ impl World {
         let Some(me) = self.object(id) else {
             return vec![];
         };
+        // PartitionFilterSameMapStatus: only objects on the scanner's side of the edge.
+        let side = self.off_map(me.position);
         let mut found = partition.in_range(position, range, |other| {
             let o = self.object(other)?;
-            if !self.allied(me, o) || Self::effectively_dead(o) {
+            if !self.allied(me, o) || Self::effectively_dead(o) || self.off_map(o.position) != side
+            {
                 return None;
             }
             let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);

@@ -59,6 +59,7 @@ impl World {
                 && o.actor.player == me.actor.player
                 && self.templates[o.template].is_kind_of("VEHICLE")
                 && !Self::effectively_dead(o)
+                && self.off_map(o.position) == self.off_map(me.position)
                 && o.actor.health >= o.max_health * min_health
                 && self.would_like_to_collide(me.actor.id, o)
         })

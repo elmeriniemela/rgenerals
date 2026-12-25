@@ -305,21 +305,47 @@ impl World {
     /// more useful OCL spawns, every remaining object dies (tech buildings turn
     /// neutral), and the money is withdrawn. A garrisoned civilian building returns to
     /// its owner as it empties, so it leaves the team and survives; its occupants die
-    /// outside. Within the frame objects die in ID order, not the team member lists'.
+    /// outside. Objects die in team-list order (`player_team_members`).
+    /// The player's objects as killPlayer walks them: its team prototypes in order,
+    /// each prototype's instances newest first, each team's members newest first.
+    /// Objects without a team instance follow in ID order.
+    fn player_team_members(&self, player: u32) -> Vec<u32> {
+        let mut ids = vec![];
+        if let (Some(registry), Some(system)) = (self.players.as_ref(), self.teams.as_ref()) {
+            for (prototype, team) in registry.teams.iter().enumerate() {
+                if team.owner != player {
+                    continue;
+                }
+                for (instance, t) in system.instances.iter().enumerate().rev() {
+                    if t.prototype == prototype && !t.removed {
+                        ids.extend(self.team_members(instance as u32));
+                    }
+                }
+            }
+        }
+        ids.retain(|&id| self.object(id).is_some_and(|o| o.actor.player == player));
+        let listed: std::collections::HashSet<u32> = ids.iter().copied().collect();
+        ids.extend(
+            self.objects()
+                .filter(|o| o.actor.player == player && !listed.contains(&o.actor.id))
+                .map(|o| o.actor.id),
+        );
+        ids
+    }
     pub(super) fn kill_player(&mut self, player: u32) {
         // Team::evacuateTeam: OpenContain::removeAllContained, no scatter while the
         // container lives. Every tunnel counts the network's riders
         // (TunnelContain::getContainCount); the first one empties the shared list,
         // each rider placed at that tunnel (TunnelContain::onRemoving).
         let full: Vec<u32> = self
-            .objects()
-            .filter(|o| {
-                o.actor.player == player
-                    && !Self::effectively_dead(o)
+            .player_team_members(player)
+            .into_iter()
+            .filter(|&id| {
+                let o = self.object(id).unwrap();
+                !Self::effectively_dead(o)
                     && (o.contain.as_ref().is_some_and(|c| !c.riders.is_empty())
                         || Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some()))
             })
-            .map(|o| o.actor.id)
             .collect();
         for container in full {
             let index = self.index(container).unwrap();
@@ -343,9 +369,9 @@ impl World {
         }
         self.dead_players.insert(player);
         let doomed: Vec<u32> = self
-            .objects()
-            .filter(|o| o.actor.player == player && !Self::effectively_dead(o))
-            .map(|o| o.actor.id)
+            .player_team_members(player)
+            .into_iter()
+            .filter(|&id| !Self::effectively_dead(self.object(id).unwrap()))
             .collect();
         for id in doomed {
             // Team::killTeam: tech buildings go back to the neutral player.

@@ -787,10 +787,11 @@ ambient sound ([VIEWER](VIEWER.md#audio)). `skirmish::player_defeats_the_usa_ai`
 `cachePlayerPtrs` leaves observers (FactionObserver players, which a LAN lobby's
 observer slots play) out of the participants, so a local observer has no local player
 here. Not reached in a skirmish: the `hasAnyUnits`/`NOUNITS` rules (`startNewGame`
-replaces the default rules with VICTORY_NOBUILDINGS). Not ported: the kill order within a defeated team (object ID order is
-used; the original walks the team member lists), which no player sees since all of
-them die in the same frame. `Team::evacuateTeam` first empties every container; a
-GLA tunnel network's shared list empties at its first tunnel, where each rider then dies
+replaces the default rules with VICTORY_NOBUILDINGS). Objects die in the order
+killPlayer walks the teams: the player's prototypes, each one's instances newest
+first, each team's members newest first. `Team::evacuateTeam` first empties every
+container; a GLA tunnel network's shared list empties at its first tunnel in that
+order (the newest), where each rider then dies
 (`transport::defeated_players_tunnel_riders_die_outside`).
 
 ## AI suites

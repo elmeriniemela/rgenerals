@@ -487,9 +487,9 @@ fn tunnel_network() {
 }
 
 /// PLAYER_KILL on a GLA player with a Rebel in its tunnel network: Team::evacuateTeam
-/// empties the shared tunnel list at the first tunnel (TunnelContain::removeAllContained
-/// places each rider at that tunnel, unscattered) before killTeam, so the Rebel dies
-/// outside it.
+/// empties the shared tunnel list at the first tunnel in the team's member list, the
+/// newest (TunnelContain::removeAllContained places each rider at that tunnel,
+/// unscattered) before killTeam, so the Rebel dies outside the second-built tunnel.
 #[test]
 fn defeated_players_tunnel_riders_die_outside() {
     let script = |name, condition, action| {
@@ -529,7 +529,7 @@ fn defeated_players_tunnel_riders_die_outside() {
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": scripts, "groups": []}],
         "expect": [
             {"tick": 250, "object": 902, "see": "The Rebel is inside the tunnel system", "inside": 900},
-            {"tick": 320, "object": 902, "see": "Killed outside the first tunnel", "state": "AI_DEAD", "inside": 0, "near": [1100, 700]},
+            {"tick": 320, "object": 902, "see": "Killed outside the newer tunnel", "state": "AI_DEAD", "inside": 0, "near": [1500, 700]},
         ],
     }));
 }
