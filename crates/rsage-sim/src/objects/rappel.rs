@@ -67,13 +67,17 @@ impl World {
         let Some(rider) = self.object(id) else {
             return;
         };
-        let (owner, template) = (rider.actor.player, rider.template);
+        let template = rider.template;
         let mut killed = 0;
         for enemy in self.riders(building) {
             let Some(o) = self.object(enemy) else {
                 continue;
             };
-            if !self.player_enemies(owner, o.actor.player) {
+            // findEnemyInContainer: killer->getRelationship(rider).
+            let enemies = self.object(id).is_some_and(|killer| {
+                self.object_relationship(killer, o) == crate::players::Relationship::Enemies
+            });
+            if !enemies {
                 continue;
             }
             self.remove_from_contain(building, enemy, false);

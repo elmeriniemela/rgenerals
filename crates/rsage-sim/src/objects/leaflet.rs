@@ -33,7 +33,7 @@ impl World {
         else {
             return;
         };
-        let (id, player, position) = (o.actor.id, o.actor.player, o.position);
+        let (id, position) = (o.actor.id, o.position);
         let (Some(system), Some(partition)) = (self.projectiles.as_ref(), self.partition.as_ref())
         else {
             return;
@@ -60,7 +60,9 @@ impl World {
             let t = &self.templates[o.template];
             if victim == id
                 || !(t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE"))
-                || !self.player_enemies(o.actor.player, player)
+                || self.object(id).is_none_or(|canister| {
+                    self.object_relationship(o, canister) != crate::players::Relationship::Enemies
+                })
             {
                 continue;
             }

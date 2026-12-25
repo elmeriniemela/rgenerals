@@ -162,7 +162,9 @@ impl World {
             .objects()
             .filter(|t| {
                 let template = &self.templates[t.template];
-                self.player_enemies(by, t.actor.player)
+                // playerToSetFor->getRelationship(player->getDefaultTeam()).
+                self.player_team_relationship(by, t.actor.player)
+                    == crate::players::Relationship::Enemies
                     && match &kinds {
                         None => !template.kind_of.is_empty(),
                         Some(k) => k.iter().any(|k| template.is_kind_of(k)),

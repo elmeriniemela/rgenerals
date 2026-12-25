@@ -163,7 +163,8 @@ impl World {
                 let t = &self.templates[other.template];
                 other.actor.id != builder
                     && other.ai.is_some()
-                    && !self.player_enemies(player, other.actor.player)
+                    && self.player_object_relationship(player, other)
+                        != crate::players::Relationship::Enemies
                     && !t.is_kind_of("MINE")
                     && !t.is_kind_of("INERT")
                     && !t.is_kind_of("ALWAYS_SELECTABLE")
@@ -250,8 +251,9 @@ impl World {
         for other in self.objects() {
             if self.build_collision(p, spec.geometry, spec.height, a, other) {
                 let t = &self.templates[other.template];
-                let rel = match builder {
-                    Some(_) => self.player_relationship(player, other.actor.player),
+                let rel = match builder.and_then(|b| self.object(b)) {
+                    Some(b) => self.object_relationship(b, other),
+                    None if builder.is_some() => self.player_object_relationship(player, other),
                     None => Relationship::Neutral,
                 };
                 // An unseen stealthed object: the preview (IGNORE_STEALTHED) passes

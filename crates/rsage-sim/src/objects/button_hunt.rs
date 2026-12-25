@@ -210,7 +210,7 @@ impl World {
                 && self.off_map(o.position) == self.off_map(me.position)
                 && !self.stealthed_undetected(other)
                 && !self.stealth_garrisoned_for(o, me.actor.player)
-                && self.player_relationship(me.actor.player, o.actor.player) == relationship
+                && self.object_relationship(me, o) == relationship
                 && match kind {
                     "HIJACK_VEHICLE" => {
                         enemies
@@ -247,7 +247,7 @@ impl World {
             return false;
         }
         let t = &self.templates[o.template];
-        let enemies = self.player_enemies(me.actor.player, o.actor.player);
+        let enemies = self.hostile(me, o);
         match kind {
             "HIJACK_VEHICLE" => {
                 enemies

@@ -41,7 +41,7 @@ impl World {
             .iter()
             .any(|k| t.is_kind_of(k))
             && !other.hijacked
-            && self.player_enemies(me.actor.player, other.actor.player)
+            && self.hostile(me, other)
             && !(t.is_kind_of("TRANSPORT") && !self.riders(other.actor.id).is_empty())
     }
     /// `ConvertToCarBombCrateCollide::executeCrateBehavior`: a booby trap on the

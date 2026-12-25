@@ -929,7 +929,7 @@ impl World {
             + self.bounding_circle_radius(template).unwrap_or(0.0);
         !self.objects().any(|o| {
             let t = &self.templates[o.template];
-            if !self.player_enemies(player, o.actor.player)
+            if self.player_object_relationship(player, o) != crate::players::Relationship::Enemies
                 || Self::effectively_dead(o)
                 || t.is_kind_of("HARVESTER")
                 || t.is_kind_of("DOZER")
@@ -972,7 +972,7 @@ impl World {
     fn ai_enemy_overlap(&self, player: u32, template: usize, p: [f32; 3], angle: f32) -> bool {
         let spec = &self.construction.as_ref().unwrap().specs[template];
         self.objects().any(|o| {
-            self.player_enemies(player, o.actor.player)
+            self.player_object_relationship(player, o) == crate::players::Relationship::Enemies
                 && !Self::effectively_dead(o)
                 && self.build_collision(p, spec.geometry, spec.height, angle, o)
         })
@@ -1208,7 +1208,7 @@ impl World {
         let mut best: Option<u32> = None;
         let mut best_distance = HUGE_DIST * HUGE_DIST;
         for cur in &registry.players {
-            if !self.player_enemies(me, cur.id) {
+            if self.player_team_relationship(me, cur.id) != crate::players::Relationship::Enemies {
                 continue;
             }
             let (any, bad) = shape(self, cur.id);
@@ -1284,7 +1284,8 @@ impl World {
                     continue;
                 };
                 if dock.boxes * (hub.box_value as i32) < cash
-                    || self.player_enemies(player, o.actor.player)
+                    || self.player_object_relationship(player, o)
+                        == crate::players::Relationship::Enemies
                 {
                     continue;
                 }

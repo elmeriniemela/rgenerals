@@ -147,7 +147,11 @@ impl World {
                 if !t.kind_of.iter().any(|k| k.starts_with("FS_")) {
                     continue;
                 }
-            } else if data.spare_allies && self.player_allies(o.actor.player, player) {
+            } else if data.spare_allies
+                && self.object(id).is_some_and(|emp| {
+                    self.object_relationship(o, emp) == crate::players::Relationship::Allies
+                })
+            {
                 continue;
             }
             self.set_emp_until(v, until);

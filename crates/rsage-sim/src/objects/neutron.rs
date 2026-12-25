@@ -48,7 +48,14 @@ impl World {
         data: &NeutronBlastData,
     ) {
         let Some(o) = self.object(victim) else { return };
-        if victim == id || (!data.allies && self.player_allies(player, o.actor.player)) {
+        // getObject()->getRelationship(obj), the player's when the blast is gone.
+        let allies = match self.object(id) {
+            Some(blast) => {
+                self.object_relationship(blast, o) == crate::players::Relationship::Allies
+            }
+            None => self.player_allies(player, o.actor.player),
+        };
+        if victim == id || (!data.allies && allies) {
             return;
         }
         let t = &self.templates[o.template];

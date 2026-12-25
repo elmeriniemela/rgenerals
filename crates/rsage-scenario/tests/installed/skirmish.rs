@@ -279,6 +279,40 @@ fn script_team_moves_towards_the_nearest_object_type() {
     }));
 }
 
+/// TEAM_SET_OVERRIDE_RELATION_TO_PLAYER: a Hijacker whose team now counts the USA
+/// player as neutral (Object::getRelationship, Team's override) no longer takes
+/// that player's Humvee (ConvertToHijackedVehicleCrateCollide wants an enemy).
+#[test]
+fn a_team_override_spares_a_vehicle_from_hijacking() {
+    let script = json!({
+        "name": "Truce", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_player_relation", "team": "teamplayer0",
+            "player": "player1", "relation": "neutral"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLAInfantryHijacker", [1250.0, 700.0, 0.0]],
+            [901, 2, "AmericaVehicleHumvee", [1250.0, 800.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [6, 1, {"type": "enter", "target": 901}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 901, "see": "The Humvee stays the USA's", "player": 2},
+            {"tick": 600, "object": 900, "see": "and the Hijacker stays out of it", "unit": "GLAInfantryHijacker"},
+        ],
+    }));
+}
+
 /// Two stock AIs on Tournament Desert play 48,000 frames at a lobby difficulty (the
 /// Hard scripts add, for example, the GLA's GPS Scrambler and Sneak Attack) without
 /// reaching an unported boundary, and both build up and fight: each side's

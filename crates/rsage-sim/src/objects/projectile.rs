@@ -707,21 +707,33 @@ impl World {
             {
                 continue;
             }
+            // Object::getRelationship with the source (both ways), else the firing
+            // player's.
+            use crate::players::Relationship;
+            let source = self.object(blast.source);
+            let (source_to_victim, victim_to_source) = match source {
+                Some(s) => (
+                    self.object_relationship(s, victim),
+                    self.object_relationship(victim, s),
+                ),
+                None => {
+                    let r = self.player_relationship(victim.actor.player, blast.player);
+                    (r, r)
+                }
+            };
             // isEquivalentTo and an ALLIES relationship.
             if weapon.affects & proj::AFFECTS_NOT_SIMILAR != 0
                 && source_template.is_some_and(|t| {
                     self.templates[t].is_equivalent_to(&self.templates[victim.template])
                 })
-                && self.player_allies(victim.actor.player, blast.player)
+                && source_to_victim == Relationship::Allies
             {
                 continue;
             }
-            let required = if self.player_allies(victim.actor.player, blast.player) {
-                proj::AFFECTS_ALLIES
-            } else if self.player_enemies(victim.actor.player, blast.player) {
-                proj::AFFECTS_ENEMIES
-            } else {
-                proj::AFFECTS_NEUTRALS
+            let required = match victim_to_source {
+                Relationship::Allies => proj::AFFECTS_ALLIES,
+                Relationship::Enemies => proj::AFFECTS_ENEMIES,
+                Relationship::Neutral => proj::AFFECTS_NEUTRALS,
             };
             if weapon.affects & required == 0 {
                 continue;

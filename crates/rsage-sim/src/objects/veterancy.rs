@@ -114,7 +114,9 @@ impl World {
         }
         let victim_player = v.actor.player;
         let killer_player = self.objects[k].as_ref().unwrap().actor.player;
-        let enemies = self.player_enemies(killer_player, victim_player);
+        // Object::getRelationship(victim).
+        let enemies = self.object_relationship(self.objects[k].as_ref().unwrap(), v)
+            == crate::players::Relationship::Enemies;
         // Kills of one's own objects are not counted.
         let credited = (enemies && killer_player != victim_player).then_some(killer_player);
         self.score_lost_and_destroyed(victim, credited);

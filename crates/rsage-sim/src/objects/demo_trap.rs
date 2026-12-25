@@ -73,7 +73,7 @@ impl World {
         }
         self.objects[index].as_mut().unwrap().demo_trap.next_scan = data.scan;
         let o = self.objects[index].as_ref().unwrap();
-        let (center, player) = (o.position, o.actor.player);
+        let center = o.position;
         let range = data.range * data.range;
         let mut detonate = false;
         // iterateObjectsInRange (FROM_CENTER_2D), in id order here.
@@ -94,7 +94,9 @@ impl World {
             if t.is_kind_of("DOZER") && disarming && other.conditions.attacking {
                 continue;
             }
-            if !self.player_enemies(player, other.actor.player) {
+            if self.object_relationship(self.objects[index].as_ref().unwrap(), other)
+                != crate::players::Relationship::Enemies
+            {
                 // Without AutoDetonationWithFriendsInvolved a friend near ends the scan.
                 if !data.friendly {
                     return SLEEP_NONE;

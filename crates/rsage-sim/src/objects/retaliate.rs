@@ -91,8 +91,9 @@ impl World {
                 continue;
             };
             // PartitionFilterPlayerAffiliation(ALLOW_ALLIES, true).
-            let friend =
-                them.actor.player == player || self.player_allies(player, them.actor.player);
+            let friend = them.actor.player == player
+                || self.player_object_relationship(player, them)
+                    == crate::players::Relationship::Allies;
             if friend
                 && self.should_retaliate(them)
                 && self

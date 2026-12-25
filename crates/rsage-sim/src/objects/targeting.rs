@@ -143,7 +143,8 @@ impl World {
             if victim.disguise.is_some()
                 && let Some(player) = victim.disguise_player
                 && player != 0
-                && !self.player_enemies(source.actor.player, player)
+                && self.player_team_relationship(source.actor.player, player)
+                    != crate::players::Relationship::Enemies
             {
                 return CanAttack::NotPossible;
             }
@@ -167,7 +168,10 @@ impl World {
             && from_player
             && self
                 .apparent_controller(victim, source.actor.player)
-                .is_some_and(|a| !self.player_enemies(source.actor.player, a))
+                .is_some_and(|a| {
+                    self.team_relationship_to_player(source, a)
+                        != crate::players::Relationship::Enemies
+                })
             && (!victim.script_status.targetable || self.allied(source, victim))
         {
             return CanAttack::NotPossible;
@@ -409,7 +413,9 @@ impl World {
         let owner = self
             .apparent_controller(target, me.actor.player)
             .unwrap_or(target.actor.player);
-        if !self.player_enemies(me.actor.player, owner) {
+        if self.player_team_relationship(me.actor.player, owner)
+            != crate::players::Relationship::Enemies
+        {
             return true;
         }
         !computer && !t.is_kind_of("FS_BASE_DEFENSE") && !self.garrison_can_attack(target)

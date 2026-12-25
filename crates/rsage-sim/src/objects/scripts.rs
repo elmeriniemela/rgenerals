@@ -1252,7 +1252,7 @@ impl World {
                 let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
                 self.templates[o.template].is_kind_of("STRUCTURE")
                     && o.actor.player != player
-                    && self.player_relationship(player, o.actor.player)
+                    && self.player_object_relationship(player, o)
                         == crate::players::Relationship::Neutral
                     && !self.off_map(o.position)
                     && dx * dx + dy * dy <= range * range

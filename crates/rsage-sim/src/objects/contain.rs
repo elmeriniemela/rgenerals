@@ -633,7 +633,8 @@ impl World {
         let owner = o.actor.player;
         if self.hides_garrison(o)
             && let Some(original) = o.contain.as_ref().and_then(|c| c.original_player)
-            && !self.player_allies(owner, observer)
+            && self.player_team_relationship(owner, observer)
+                != crate::players::Relationship::Allies
         {
             return Some(original);
         }
@@ -654,11 +655,14 @@ impl World {
         self.object(id)
             .is_some_and(|o| self.tick < o.detected_until)
     }
-    /// ActionManager's `appearsToContainFriendlies`: the container's apparent owner
-    /// is not `observer`'s enemy.
-    pub(super) fn appears_to_contain_friendlies(&self, o: &Object, observer: u32) -> bool {
-        self.apparent_controller(o, observer)
-            .is_some_and(|apparent| !self.player_enemies(observer, apparent))
+    /// ActionManager's `appearsToContainFriendlies`: `observer`'s team does not
+    /// count the container's apparent owner (its default team) as an enemy.
+    pub(super) fn appears_to_contain_friendlies(&self, o: &Object, observer: &Object) -> bool {
+        self.apparent_controller(o, observer.actor.player)
+            .is_some_and(|apparent| {
+                self.team_relationship_to_player(observer, apparent)
+                    != crate::players::Relationship::Enemies
+            })
     }
     /// PartitionFilterStealthedAndUndetected's container case: an object whose riders
     /// are all STEALTH_GARRISON, the first undetected, under an apparent owner that
@@ -675,7 +679,10 @@ impl World {
                 .is_some_and(|r| self.tick >= r.detected_until)
             && self
                 .apparent_controller(o, observer)
-                .is_some_and(|apparent| self.player_enemies(observer, apparent))
+                .is_some_and(|apparent| {
+                    self.player_team_relationship(observer, apparent)
+                        == crate::players::Relationship::Enemies
+                })
     }
     /// A garrisoned structure clear-building attacks reach: occupied and not
     /// `ImmuneToClearBuildingAttacks` (`ActiveBody::estimateDamage`).

@@ -243,12 +243,13 @@ impl World {
                             let dy = o.position[1] - center.position[1];
                             let distance = (dx * dx + dy * dy).sqrt()
                                 - self.bounding_circle_radius(o.template).unwrap_or(0.0);
-                            (distance <= radius).then_some((o.actor.id, o.actor.player, distance))
+                            let enemy = self.player_object_relationship(player, o)
+                                == crate::players::Relationship::Enemies;
+                            (distance <= radius).then_some((o.actor.id, enemy, distance))
                         })
                         .min_by(|a, b| a.2.total_cmp(&b.2));
-                    let has_supplies = closest.is_some_and(|(id, owner, _)| {
-                        !self.player_enemies(player, owner)
-                            && self.hub.borrow().docks.get(&id).is_none_or(|d| d.boxes > 0)
+                    let has_supplies = closest.is_some_and(|(id, enemy, _)| {
+                        !enemy && self.hub.borrow().docks.get(&id).is_none_or(|d| d.boxes > 0)
                     });
                     if !has_supplies {
                         continue;

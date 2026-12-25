@@ -257,7 +257,7 @@ impl World {
                         let (count, stealth) = self.stealth_garrison_counts(target);
                         count > stealth
                     })
-                    && !self.appears_to_contain_friendlies(t, o.actor.player)
+                    && !self.appears_to_contain_friendlies(t, o)
             }
             // canDisableVehicleViaHacking.
             Some(Kind::VehicleHack) => {
@@ -266,7 +266,7 @@ impl World {
                     && enemies
                     && kind("VEHICLE")
                     && !hidden
-                    && !self.appears_to_contain_friendlies(t, o.actor.player)
+                    && !self.appears_to_contain_friendlies(t, o)
             }
             // canStealCashViaHacking.
             Some(Kind::StealCash) => {
@@ -276,7 +276,7 @@ impl World {
                     && kind("CAPTURABLE")
                     && !kind("REBUILD_HOLE")
                     && !hidden
-                    && !self.appears_to_contain_friendlies(t, o.actor.player)
+                    && !self.appears_to_contain_friendlies(t, o)
             }
             Some(Kind::Tnt) => kind("STRUCTURE") || (kind("VEHICLE") && !kind("AIRCRAFT")),
             Some(Kind::BoobyTrap) => kind("STRUCTURE") && !enemies,
@@ -327,7 +327,7 @@ impl World {
             && !kind("REBUILD_HOLE")
             && !self.under_construction(target)
             && !(self.stealthed_undetected(target) && t.disguised.is_none())
-            && !self.appears_to_contain_friendlies(t, o.actor.player)
+            && !self.appears_to_contain_friendlies(t, o)
     }
     /// `m_specialObjectIDList` with the missing ones dropped (validateSpecialObjects).
     fn special_objects(&self, id: u32, slot: usize) -> Vec<u32> {

@@ -1380,14 +1380,7 @@ impl World {
         if o.actor.player == player {
             return true;
         }
-        let relationship = self
-            .teams
-            .as_ref()
-            .zip(o.team_instance)
-            .and_then(|(system, team)| system.player_team_relations.get(&player)?.get(&team))
-            .copied()
-            .unwrap_or_else(|| self.player_relationship(player, o.actor.player));
-        relationship == crate::players::Relationship::Neutral
+        self.player_object_relationship(player, o) == crate::players::Relationship::Neutral
             && o.contain.as_ref().is_none_or(|c| c.riders.is_empty())
     }
     /// doMoveTeamTowardsNearest: the object of the types inside the trigger area, on

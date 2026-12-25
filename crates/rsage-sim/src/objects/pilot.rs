@@ -106,7 +106,7 @@ impl World {
                 payload::CrateKind::Salvage { .. } => t.is_kind_of("SALVAGER"),
                 payload::CrateKind::Hijack => self.hijack_valid(me, other),
                 payload::CrateKind::Sabotage { victim, .. } => {
-                    victim.takes(t) && self.player_enemies(me.actor.player, other.actor.player)
+                    victim.takes(t) && self.hostile(me, other)
                 }
                 _ => true,
             }

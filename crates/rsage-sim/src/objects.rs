@@ -3265,6 +3265,35 @@ impl World {
             .copied()
             .unwrap_or_else(|| self.player_relationship(from, to))
     }
+    /// `Player::getRelationship(o->getTeam())`: the player's override for the
+    /// object's team, else the players' relationship.
+    pub(super) fn player_object_relationship(
+        &self,
+        player: u32,
+        o: &Object,
+    ) -> crate::players::Relationship {
+        self.teams
+            .as_ref()
+            .zip(o.team_instance)
+            .and_then(|(system, team)| system.player_team_relations.get(&player)?.get(&team))
+            .copied()
+            .unwrap_or_else(|| self.player_relationship(player, o.actor.player))
+    }
+    /// `Object::getRelationship`: an undetected defector is neutral to all and
+    /// everyone's ally; otherwise Team::getRelationship.
+    pub(super) fn object_relationship(
+        &self,
+        a: &Object,
+        b: &Object,
+    ) -> crate::players::Relationship {
+        if self.undetected_defector(a) {
+            crate::players::Relationship::Neutral
+        } else if self.undetected_defector(b) {
+            crate::players::Relationship::Allies
+        } else {
+            self.team_relationship(a, b)
+        }
+    }
     pub fn player_allies(&self, from: u32, to: u32) -> bool {
         self.player_relationship(from, to) == crate::players::Relationship::Allies
     }
@@ -3280,14 +3309,23 @@ impl World {
     /// player; else Player::getRelationship: `a`'s player override for `b`'s team,
     /// then the players' relationship.
     fn team_relationship(&self, a: &Object, b: &Object) -> crate::players::Relationship {
-        if let (Some(system), Some(tb)) = (self.teams.as_ref(), b.team_instance) {
+        self.team_relationship_to(a, b.team_instance, b.actor.player)
+    }
+    /// Team::getRelationship from `a`'s team to `team`, which `player` controls.
+    fn team_relationship_to(
+        &self,
+        a: &Object,
+        team: Option<u32>,
+        player: u32,
+    ) -> crate::players::Relationship {
+        if let (Some(system), Some(tb)) = (self.teams.as_ref(), team) {
             if let Some(t) = a
                 .team_instance
                 .and_then(|ta| system.instances.get(ta as usize))
                 && let Some(r) = t
                     .relations
                     .get(&tb)
-                    .or_else(|| t.player_relations.get(&b.actor.player))
+                    .or_else(|| t.player_relations.get(&player))
             {
                 return *r;
             }
@@ -3299,7 +3337,20 @@ impl World {
                 return *r;
             }
         }
-        self.player_relationship(a.actor.player, b.actor.player)
+        self.player_relationship(a.actor.player, player)
+    }
+    /// `a->getTeam()->getRelationship(player->getDefaultTeam())`.
+    pub(super) fn team_relationship_to_player(
+        &self,
+        a: &Object,
+        player: u32,
+    ) -> crate::players::Relationship {
+        let team = self
+            .players
+            .as_ref()
+            .and_then(|r| r.player(player))
+            .map(|p| p.default_team as u32);
+        self.team_relationship_to(a, team, player)
     }
     /// `getRelationship(other) == ALLIES`.
     fn allied(&self, a: &Object, b: &Object) -> bool {
