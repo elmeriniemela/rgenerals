@@ -1076,8 +1076,7 @@ Approximations: LowPassCutoff uses a software one-pole filter in place of Miles'
 occlusion curve; the 3-D provider's rolloff and pan are a stereo model of Miles' 3-D
 sample; `processPlayingList` runs once per rendered frame; random choices use a
 viewer-local generator, not the audio random stream; streams ignore PitchShift as Miles
-does. Enter answers VoiceEnter without the heal-pad, garrison and hostile variants, and
-attack voices ignore VoiceAttackAir and the damage-type voices. Money, rank, veterancy,
+does. Money, rank, veterancy,
 disabled state and superweapon timers are read once per rendered frame, so a deposit and
 a withdrawal in the same frame sound as their net change; promotions ignore stealth;
 a stealthed enemy's first detection gives the detecting local player

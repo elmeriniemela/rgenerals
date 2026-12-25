@@ -734,6 +734,30 @@ fn bomb_truck_detonates_now() {
     }));
 }
 
+/// A contact weapon's ground attack (`privateAttackPosition`, `computeAttackPath`): a
+/// Bomb Truck ordered onto the ground behind a power plant drives around it and blows
+/// itself up at the spot, killing the Ranger standing there.
+#[test]
+fn bomb_truck_force_attacks_the_ground_past_a_building() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1000, 800, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1200, 800, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [1400, 800, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [10, 1, {"type": "do_force_attack_ground", "position": [1400.0, 800.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 1, "see": "Past the plant, still driving to the spot", "state": "AI_ATTACK_POSITION", "near": [1313.0, 821.0], "within": 10.0},
+            {"tick": 400, "object": 1, "see": "Detonated at the spot", "removed": true},
+            {"tick": 400, "object": 3, "see": "The Ranger at the spot died", "state": "AI_DEAD"},
+        ],
+    }));
+}
+
 /// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE with an object list, as the GLA
 /// "Bomb Truck Attack" subroutines use it on their "Tanks": the truck disguises as
 /// the list's nearest enemy vehicle (each type's closest, the nearer kept).

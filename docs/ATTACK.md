@@ -161,8 +161,9 @@ last node within three cells, failing on a path under one cell) with the
 locomotor's no-slow-down flag set until the locomotor changes. In-range contact
 approaches succeed without the view test, `outOfWeaponRangeObject` skips it, and
 an auto-acquired human contact attacker still approaches.
-`combat::burton_knife_attack` covers the knife button on stock data. Contact
-attack-path paths to positions remain unported.
+`combat::burton_knife_attack` covers the knife button on stock data. A contact weapon
+attacking a position paths there the same way, so a Bomb Truck ordered onto open ground
+drives around a building and detonates at the spot.
 
 `combat::ranger_move_attack` exercises it on stock data; its expectations
 assert the move/stop, approach, first shot, return fire and outcome.
