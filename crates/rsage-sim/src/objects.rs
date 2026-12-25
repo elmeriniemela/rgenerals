@@ -165,6 +165,10 @@ mod turret_angle_tests {
 pub struct DozerData {
     pub repair_health_percent_per_second: f32,
     pub bored_range: f32,
+    /// getBoredRange for a computer player's unit: a DozerAIUpdate's BoredRange times
+    /// AIData's AIDozerBoredRadiusModifier; a WorkerAIUpdate's BoredRange unscaled.
+    #[serde(default)]
+    pub ai_bored_range: f32,
 }
 /// How a body treats damage that would kill it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -8605,11 +8609,15 @@ impl World {
                                 .is_some_and(|ai| ai.truck().is_some_and(|t| t.acting_as_truck))
                             {
                                 self.update_construction(index);
-                                self.update_dozer_idle(
-                                    index,
-                                    bored,
-                                    dozer.map_or(0.0, |d| d.bored_range),
-                                );
+                                let id = self.objects[index].as_ref().unwrap().actor.id;
+                                let range = dozer.map_or(0.0, |d| {
+                                    if self.ai_controlled(id) {
+                                        d.ai_bored_range
+                                    } else {
+                                        d.bored_range
+                                    }
+                                });
+                                self.update_dozer_idle(index, bored, range);
                             } else if self.objects[index].is_some() {
                                 // "If we are harvesting, we can be diverted to clear mines."
                                 self.set_mine_clearing_detail(index, true);

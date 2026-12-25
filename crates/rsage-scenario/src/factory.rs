@@ -672,6 +672,8 @@ pub struct Globals {
     guard_outer_human: f32,
     guard_inner_human: f32,
     guard_outer_ai: f32,
+    /// AIData AIDozerBoredRadiusModifier.
+    ai_dozer_bored_radius_modifier: f32,
     guard_inner_ai: f32,
     alert_range_modifier: f32,
     aggressive_range_modifier: f32,
@@ -722,6 +724,7 @@ impl Globals {
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
             guard_inner_human: real(&ai, "GuardInnerModifierHuman", 0.0),
             guard_outer_ai: real(&ai, "GuardOuterModifierAI", 0.0),
+            ai_dozer_bored_radius_modifier: real(&ai, "AIDozerBoredRadiusModifier", 0.0),
             guard_inner_ai: real(&ai, "GuardInnerModifierAI", 0.0),
             alert_range_modifier: real(&ai, "AlertRangeModifier", 0.0),
             aggressive_range_modifier: real(&ai, "AggressiveRangeModifier", 0.0),
@@ -1090,6 +1093,12 @@ fn ai_update(
             rsage_sim::objects::DozerData {
                 repair_health_percent_per_second: real(fields, "RepairHealthPercentPerSecond", 0.0),
                 bored_range: real(fields, "BoredRange", 0.0),
+                ai_bored_range: real(fields, "BoredRange", 0.0)
+                    * if m.module.name == "DozerAIUpdate" {
+                        globals.ai_dozer_bored_radius_modifier
+                    } else {
+                        1.0
+                    },
             }
         }),
         forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
@@ -3251,6 +3260,7 @@ mod tests {
             guard_outer_human: 0.0,
             guard_inner_human: 0.0,
             guard_outer_ai: 0.0,
+            ai_dozer_bored_radius_modifier: 0.0,
             guard_inner_ai: 0.0,
             alert_range_modifier: 0.0,
             aggressive_range_modifier: 0.0,

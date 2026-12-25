@@ -187,7 +187,9 @@ construction uses), drives there, and every frame heals
 `Object::attemptHealingFromSoleBenefactor` (one dozer at a time; the healer is remembered
 for two frames) until the building is whole. An idle dozer that has been bored for
 `BoredTime` also looks for the closest damaged friendly structure within `BoredRange` and
-repairs it by itself. Evidence is source-derived logic plus
+repairs it by itself. A computer player's DozerAIUpdate scans BoredRange times AIData
+`AIDozerBoredRadiusModifier` (stock 2.0) for repairs and mines; a Worker always uses its
+BoredRange (`getBoredRange`; `base::computer_dozers_look_twice_as_far_when_bored`). Evidence is source-derived logic plus
 `base::dozer_structures`; no stock executable was used. In it, from tick 2701, an enemy
 Ranger chips at the replacement power plant; the idle dozer repairs it back to 800 health
 at 16 health per second, including while it is still under fire. In play, right click a

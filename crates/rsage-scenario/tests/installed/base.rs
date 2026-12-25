@@ -111,6 +111,42 @@ fn dozer_structures() {
     }));
 }
 
+/// DozerAIUpdate::getBoredRange: a computer player's bored dozer scans BoredRange times
+/// AIData AIDozerBoredRadiusModifier (stock 2.0, so 300) for something to repair, a
+/// human's only BoredRange (150). Each dozer has its own damaged power plant 260 away.
+#[test]
+fn computer_dozers_look_twice_as_far_when_bored() {
+    let idle = json!({
+        "name": "Idle", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "base_construction", "player": "<This Player>", "enabled": false},
+            {"type": "unit_construction", "player": "<This Player>", "enabled": false},
+        ],
+        "false_actions": [],
+    });
+    play(json!({
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 1, "AmericaVehicleDozer", [1000.0, 1000.0, 40.0]],
+            [901, 1, "AmericaPowerPlant", [1260.0, 1000.0, 40.0]],
+            [910, 2, "AmericaVehicleDozer", [1600.0, 1600.0, 40.0]],
+            [911, 2, "AmericaPowerPlant", [1860.0, 1600.0, 40.0]],
+        ],
+        "initial_health": [[901, 50], [911, 50]],
+        "scripts": [{"player": 2, "difficulty": "normal", "scripts": [idle], "groups": []}],
+        "expect": [
+            {"tick": 400, "object": 910, "see": "The computer's bored dozer drove 260 to its plant", "near": [1814.0, 1625.0], "within": 10.0},
+            {"tick": 400, "object": 911, "see": "and is repairing it", "health": 459.1184},
+            {"tick": 400, "object": 900, "see": "The human's never left", "state": "AI_IDLE", "near": [1005.0, 1005.0], "within": 1.0},
+            {"tick": 400, "object": 901, "see": "its plant only regenerates", "health": 431.9187},
+        ],
+    }));
+}
+
 /// A dozer repairs a damaged power plant: the structure shows the repair wrench while
 /// it gains health, and the icon goes away once the plant is whole again.
 #[test]
