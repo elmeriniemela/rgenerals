@@ -130,6 +130,13 @@ pub struct VictoryReport {
 }
 
 impl World {
+    /// VictoryConditions' `areAllies`: each player counts the other's default team
+    /// as an ally.
+    fn are_allies(&self, a: u32, b: u32) -> bool {
+        use crate::players::Relationship::Allies;
+        self.player_team_relationship(a, b) == Allies
+            && self.player_team_relationship(b, a) == Allies
+    }
     /// `VictoryConditions::cachePlayerPtrs` for a scenario's playable sides.
     pub(super) fn enable_victory(&mut self, mut players: Vec<u32>) {
         players.sort_unstable();
@@ -173,9 +180,7 @@ impl World {
         // hasAchievedVictory: a surviving player is the local one or its ally.
         let achieved = v.single_alliance
             && v.players.iter().any(|&p| {
-                !self.single_player_defeated(p)
-                    && (p == local
-                        || (self.player_allies(p, local) && self.player_allies(local, p)))
+                !self.single_player_defeated(p) && (p == local || self.are_allies(p, local))
             });
         [
             achieved,
@@ -231,7 +236,7 @@ impl World {
             alive
                 .iter()
                 .skip(1)
-                .all(|&other| self.player_allies(first, other) && self.player_allies(other, first))
+                .all(|&other| self.are_allies(first, other))
         });
         let victory = self.victory.as_mut().unwrap();
         if !victory.single_alliance && single_alliance {
@@ -287,10 +292,7 @@ impl World {
                 .unwrap_or_default();
             let heir = ids.into_iter().find(|&other| {
                 other != player
-                    && self.player_relationship(player, other)
-                        == crate::players::Relationship::Allies
-                    && self.player_relationship(other, player)
-                        == crate::players::Relationship::Allies
+                    && self.are_allies(player, other)
                     && !self.single_player_defeated(other)
             });
             if let Some(heir) = heir {

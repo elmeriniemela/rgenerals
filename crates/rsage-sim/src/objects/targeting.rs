@@ -149,16 +149,16 @@ impl World {
                 return CanAttack::NotPossible;
             }
         }
-        let enemies = self.hostile(source, victim);
-        let allies = source.actor.player == victim.actor.player;
+        let r = self.object_relationship(source, victim);
+        let allies = r == crate::players::Relationship::Allies;
         let mine = victim_template.is_kind_of("MINE");
         // A player may still target a map object marked objectTargetable that is not
         // an ally.
-        if !enemies
+        if r != crate::players::Relationship::Enemies
             && !forced
             && !(mine && !allies)
             && from_player
-            && (!victim.script_status.targetable || self.allied(source, victim))
+            && (!victim.script_status.targetable || allies)
         {
             return CanAttack::NotPossible;
         }
@@ -172,7 +172,7 @@ impl World {
                     self.team_relationship_to_player(source, a)
                         != crate::players::Relationship::Enemies
                 })
-            && (!victim.script_status.targetable || self.allied(source, victim))
+            && (!victim.script_status.targetable || allies)
         {
             return CanAttack::NotPossible;
         }

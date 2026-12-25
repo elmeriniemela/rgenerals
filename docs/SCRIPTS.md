@@ -103,12 +103,15 @@ and PLAYER_RELATES_PLAYER the player relationship (the override actions name the
 itself, `findPlayerWithNameKey`). Object relationships follow Team::getRelationship:
 the team-to-team override, then team-to-player, then the player's team override
 (Player::getRelationship), then the players' relationship. Each check uses the
-original's form: object to object (hijack, sabotage, demo traps, kill credit, blast,
-EMP, leaflet and neutron filters, rappel clearing, command-button hunting), a player
-to an object's team (PartitionFilterPlayerAffiliation, construction clearing, the
-AI's supply and safety searches), or a team or player to another player's default
-team (disguises, apparent garrison owners, spy vision, the AI's enemy). Evidence:
-`skirmish::a_team_override_spares_a_vehicle_from_hijacking` and the source-derived synthetic
+original's form: object to object (attacks, special abilities such as capture,
+hijack, sabotage, demo traps, kill credit, blast, EMP, leaflet and neutron filters,
+rappel clearing, command-button hunting, enemy sighted), a player to an object's
+team (PartitionFilterPlayerAffiliation, which also passes the player's own objects;
+construction clearing; the AI's supply and safety searches), or a team or player to
+another player's default team (disguises, apparent garrison owners, spy vision, the
+AI's enemy, victory alliances, self-destruct heirs). Evidence:
+`skirmish::a_team_override_spares_a_vehicle_from_hijacking`,
+`skirmish::rangers_do_not_capture_an_allys_building` and the source-derived synthetic
 evidence:
 `objects::team_scripts::tests::player_units_in_area_refresh_and_team_relations_are_directed`
 and `overrides_attackers_and_team_transfer`.

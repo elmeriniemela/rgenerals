@@ -633,7 +633,10 @@ impl World {
                 return false;
             };
             let t = &self.templates[o.template];
-            self.player_object_relationship(player, o) == crate::players::Relationship::Enemies
+            // PartitionFilterPlayerAffiliation(ALLOW_ENEMIES): one's own pass too.
+            (o.actor.player == player
+                || self.player_object_relationship(player, o)
+                    == crate::players::Relationship::Enemies)
                 && (!filter.structure || t.is_kind_of("STRUCTURE"))
                 && (!filter.garrisonable || self.garrisonable(id))
                 && filter.kind.as_ref().is_none_or(|k| t.is_kind_of(k))
@@ -667,8 +670,9 @@ impl World {
         for o in self.objects() {
             let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
             if dx * dx + dy * dy <= range * range
-                && self.player_object_relationship(player, o)
-                    == crate::players::Relationship::Enemies
+                && (o.actor.player == player
+                    || self.player_object_relationship(player, o)
+                        == crate::players::Relationship::Enemies)
                 && self.off_map(o.position) == side
                 && self.command_button_valid_on(source, &button, o.actor.id)
             {

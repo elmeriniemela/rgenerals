@@ -386,7 +386,7 @@ impl World {
                     1 => Relationship::Neutral,
                     _ => Relationship::Allies,
                 };
-                if self.team_relationship(o, them) != want {
+                if self.object_relationship(o, them) != want {
                     return false;
                 }
             }
@@ -1244,16 +1244,17 @@ impl World {
         })
     }
     /// evaluateSkirmishSuppliesWithinDistancePerimeter's search: structures neutral to
-    /// the player and on the map within `range` (2D from `center`); the largest
+    /// the player or its own, on the map within `range` (2D from `center`); the largest
     /// warehouse cash (Player::getSupplyBoxValue is the GameData box value).
     fn richest_neutral_warehouse(&self, player: u32, center: [f32; 3], range: f32) -> f32 {
         self.objects()
             .filter(|o| {
                 let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
                 self.templates[o.template].is_kind_of("STRUCTURE")
-                    && o.actor.player != player
-                    && self.player_object_relationship(player, o)
-                        == crate::players::Relationship::Neutral
+                    // PartitionFilterPlayerAffiliation(ALLOW_NEUTRAL): one's own pass.
+                    && (o.actor.player == player
+                        || self.player_object_relationship(player, o)
+                            == crate::players::Relationship::Neutral)
                     && !self.off_map(o.position)
                     && dx * dx + dy * dy <= range * range
             })
@@ -1318,6 +1319,7 @@ impl World {
         let found = self.objects().any(|o| {
             let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
             o.actor.player != p
+                && self.player_object_relationship(p, o) != crate::players::Relationship::Allies
                 && self.templates[o.template].is_kind_of("TECH_BUILDING")
                 && dx * dx + dy * dy < range * range
         });

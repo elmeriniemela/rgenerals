@@ -1181,8 +1181,8 @@ impl World {
         )
     }
     /// doTeamCaptureNearestUnownedFactionUnit: the group enters the closest (2D, from
-    /// the group center) unmanned object on the map that the team's player does not
-    /// own.
+    /// the group center) unmanned object on the map that PartitionFilterPlayerAffiliation
+    /// (ALLOW_ENEMIES | ALLOW_NEUTRAL) passes: not an ally's (one's own passes).
     pub(super) fn team_capture_nearest_unmanned(&mut self, engine: &Engine, team: &str) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
@@ -1194,7 +1194,13 @@ impl World {
         };
         let target = self
             .objects()
-            .filter(|o| o.unmanned && o.actor.player != owner && !self.off_map(o.position))
+            .filter(|o| {
+                o.unmanned
+                    && (o.actor.player == owner
+                        || self.player_object_relationship(owner, o)
+                            != crate::players::Relationship::Allies)
+                    && !self.off_map(o.position)
+            })
             .map(|o| {
                 let d = (o.position[0] - center[0]).powi(2) + (o.position[1] - center[1]).powi(2);
                 (d, o.actor.id)

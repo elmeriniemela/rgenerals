@@ -313,6 +313,32 @@ fn a_team_override_spares_a_vehicle_from_hijacking() {
     }));
 }
 
+/// canCaptureBuilding: a capturable building is fair game unless its owner is an ally
+/// (Object::getRelationship), so a Ranger refuses its lobby ally's power plant.
+#[test]
+fn rangers_do_not_capture_an_allys_building() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 5000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "team": 1}]},
+        "objects": [
+            [900, 1, "AmericaBarracks", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaInfantryRanger", [1400.0, 700.0, 0.0]],
+            [902, 2, "AmericaPowerPlant", [1550.0, 700.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}],
+            [1700, 1, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [1701, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 902, "source": null}],
+        ],
+        "expect": [
+            {"tick": 2900, "object": 902, "see": "The ally keeps its power plant", "player": 2},
+        ],
+    }));
+}
+
 /// Two stock AIs on Tournament Desert play 48,000 frames at a lobby difficulty (the
 /// Hard scripts add, for example, the GLA's GPS Scrambler and Sneak Attack) without
 /// reaching an unported boundary, and both build up and fight: each side's

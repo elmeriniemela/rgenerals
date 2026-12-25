@@ -236,8 +236,9 @@ impl World {
             return false;
         }
         let kind = |k: &str| self.templates[t.template].is_kind_of(k);
-        let enemies = self.hostile(o, t);
-        let allies = o.actor.player == t.actor.player;
+        let r = self.object_relationship(o, t);
+        let enemies = r == crate::players::Relationship::Enemies;
+        let allies = r == crate::players::Relationship::Allies;
         // STEALTHED, not DETECTED, not DISGUISED.
         let hidden = self.stealthed_undetected(target) && t.disguised.is_none();
         let constructing = self.under_construction_site(target);
