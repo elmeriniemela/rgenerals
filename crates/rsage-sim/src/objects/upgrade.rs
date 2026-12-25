@@ -244,7 +244,10 @@ impl World {
             && self.players.is_some()
         {
             self.join_team(j, prototype);
-            self.objects[j].as_mut().unwrap().team_instance = instance;
+            self.objects[j]
+                .as_mut()
+                .unwrap()
+                .set_team_instance(instance, &mut self.team_joins);
         }
         if self.supply_enabled {
             if let Err(note) = self.attach_dock(j) {

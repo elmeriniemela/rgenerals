@@ -379,7 +379,7 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.producer = locomotive;
         o.team = team;
-        o.team_instance = instance;
+        o.set_team_instance(instance, &mut self.team_joins);
         Some(id)
     }
     /// `hitchNewCarriagebyTemplate` / `hitchNewCarriagebyProximity`'s shared start:

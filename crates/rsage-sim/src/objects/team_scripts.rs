@@ -1074,7 +1074,10 @@ impl World {
                 if let Some(default) = default {
                     self.join_team(index, default);
                 }
-                self.objects[index].as_mut().unwrap().team_instance = None;
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .set_team_instance(None, &mut self.team_joins);
             }
         }
         if disband {
@@ -1300,7 +1303,10 @@ impl World {
             t.instances[instance as usize].removed = true;
         }
     }
-    /// doTeamGarrisonNearestBuilding: nearest-first, filling each building's free slots.
+    /// doTeamGarrisonNearestBuilding: from the first member, nearest-first (3D) on its
+    /// map side, each building's free slots filled in member order. A team led by a
+    /// MONEY_HACKER looks for any internet center; others for buildings
+    /// canPlayerGarrison allows the team's controller.
     pub(super) fn team_garrison_nearest(&mut self, engine: &Engine, team: &str) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
@@ -1309,16 +1315,21 @@ impl World {
         let Some(leader) = members.first().and_then(|&id| self.object(id)) else {
             return;
         };
-        let (from, player) = (leader.position, leader.actor.player);
+        let (from, player) = (leader.position, self.team_owner(instance));
+        let hacker = self.templates[leader.template].is_kind_of("MONEY_HACKER");
+        let side = self.off_map(from);
         let mut buildings: Vec<(f32, u32, usize)> = self
             .objects()
             .filter(|o| {
-                self.garrisonable(o.actor.id)
-                    && !Self::effectively_dead(o)
-                    && (o.actor.player >= MAP_PLAYER_BASE || o.actor.player == player)
+                self.off_map(o.position) == side
+                    && if hacker {
+                        self.templates[o.template].is_kind_of("FS_INTERNET_CENTER")
+                    } else {
+                        self.can_player_garrison(player, o)
+                    }
             })
             .filter_map(|o| {
-                let d = (o.position[0] - from[0]).powi(2) + (o.position[1] - from[1]).powi(2);
+                let d = (0..3).map(|i| (o.position[i] - from[i]).powi(2)).sum();
                 let free = self.contain_free_slots(o.actor.id)?;
                 Some((d, o.actor.id, free))
             })
@@ -1356,6 +1367,28 @@ impl World {
                 );
             }
         }
+    }
+    /// `ActionManager::canPlayerGarrison`: a living garrisonable structure that is the
+    /// player's own, or empty and on a team the player is neutral to.
+    fn can_player_garrison(&self, player: u32, o: &Object) -> bool {
+        if Self::effectively_dead(o)
+            || !self.templates[o.template].is_kind_of("STRUCTURE")
+            || !self.garrisonable(o.actor.id)
+        {
+            return false;
+        }
+        if o.actor.player == player {
+            return true;
+        }
+        let relationship = self
+            .teams
+            .as_ref()
+            .zip(o.team_instance)
+            .and_then(|(system, team)| system.player_team_relations.get(&player)?.get(&team))
+            .copied()
+            .unwrap_or_else(|| self.player_relationship(player, o.actor.player));
+        relationship == crate::players::Relationship::Neutral
+            && o.contain.as_ref().is_none_or(|c| c.riders.is_empty())
     }
     /// doMoveTeamTowardsNearest: the closest object of the types inside the trigger area.
     pub(super) fn team_move_towards_nearest(
@@ -4053,9 +4086,9 @@ mod tests {
         assert_eq!(set, [(2, "Stop".into()), (5, "New".into())]);
         assert_eq!(w.object(1).unwrap().custom_color, Some(0xFF10_2030));
         assert_eq!(engine.radar_events, [(0, [5.5, 5.5, 0.0], 4)]);
-        // Six half-second flashes for both members.
+        // Six half-second flashes for both members, newest first.
         let flashes: Vec<(u32, i32)> = engine.flashes.iter().map(|f| (f.1, f.2)).collect();
-        assert_eq!(flashes, [(1, 6), (3, 6)]);
+        assert_eq!(flashes, [(3, 6), (1, 6)]);
         assert!(engine.ending.input_disabled);
         // A 100 ms speech completes on the third frame after its first test, once.
         engine.audio_lengths = vec![("Line".into(), 100)];
@@ -4737,8 +4770,9 @@ mod tests {
             requests,
             [
                 emoticon(1, "Emoticon_Alarm", 45),
-                emoticon(1, "Emoticon_Happy", -30),
+                // The team's members, newest first.
                 emoticon(3, "Emoticon_Happy", -30),
+                emoticon(1, "Emoticon_Happy", -30),
                 UiRequest::ForceSelect {
                     object: 3,
                     center: true,

@@ -213,7 +213,11 @@ impl World {
                 !self.shrouded_for_action(m, target, CommandSource::Player)
                     && powers_of(m, kinds).iter().any(|power| {
                         self.special_power_status(m, power).is_some_and(|s| s.0)
-                            && self.can_do_ability_at(m, power, target)
+                            && if kinds == [Kind::HackerDisable] {
+                                self.can_disable_building_via_hacking(m, target)
+                            } else {
+                                self.can_do_ability_at(m, power, target)
+                            }
                     })
             });
             if able {
@@ -234,15 +238,12 @@ impl World {
         let kind = |k: &str| self.templates[t.template].is_kind_of(k);
         let enemies = self.hostile(o, t);
         let allies = o.actor.player == t.actor.player;
-        let hidden = self.stealthed_undetected(target);
+        // STEALTHED, not DETECTED, not DISGUISED.
+        let hidden = self.stealthed_undetected(target) && t.disguised.is_none();
         let constructing = self.under_construction_site(target);
         match kind_of(self.power_kind(power)) {
             Some(Kind::HackerDisable) => {
-                kind("STRUCTURE")
-                    && enemies
-                    && kind("CAPTURABLE")
-                    && !kind("REBUILD_HOLE")
-                    && !self.appears_to_contain_friendlies(t, o.actor.player)
+                kind("STRUCTURE") && enemies && kind("CAPTURABLE") && !kind("REBUILD_HOLE")
             }
             // canCaptureBuilding.
             Some(Kind::InfantryCapture | Kind::LotusCapture) => {
@@ -265,10 +266,6 @@ impl World {
                     && enemies
                     && kind("VEHICLE")
                     && !hidden
-                    && self
-                        .riders(target)
-                        .iter()
-                        .all(|&r| self.object(r).is_none_or(|r| self.hostile(o, r)))
                     && !self.appears_to_contain_friendlies(t, o.actor.player)
             }
             // canStealCashViaHacking.
@@ -313,6 +310,24 @@ impl World {
             }
             None => false,
         }
+    }
+    /// `ActionManager::canDisableBuildingViaHacking`, the Hacker's context click (the
+    /// source's readiness and shroud are checked by the caller): an enemy structure
+    /// that is capturable (or a tech building not IMMUNE_TO_CAPTURE), finished, not a
+    /// rebuild hole, seen through stealth and not apparently friendly.
+    fn can_disable_building_via_hacking(&self, id: u32, target: u32) -> bool {
+        let (Some(o), Some(t)) = (self.object(id), self.object(target)) else {
+            return false;
+        };
+        let kind = |k: &str| self.templates[t.template].is_kind_of(k);
+        !Self::effectively_dead(t)
+            && self.hostile(o, t)
+            && kind("STRUCTURE")
+            && (kind("CAPTURABLE") || (kind("FS_TECHNOLOGY") && !kind("IMMUNE_TO_CAPTURE")))
+            && !kind("REBUILD_HOLE")
+            && !self.under_construction(target)
+            && !(self.stealthed_undetected(target) && t.disguised.is_none())
+            && !self.appears_to_contain_friendlies(t, o.actor.player)
     }
     /// `m_specialObjectIDList` with the missing ones dropped (validateSpecialObjects).
     fn special_objects(&self, id: u32, slot: usize) -> Vec<u32> {
@@ -1786,7 +1801,10 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.actor.player = player;
         o.team = team;
-        o.team_instance = team.filter(|_| teams).map(|t| t as u32);
+        o.set_team_instance(
+            team.filter(|_| teams).map(|t| t as u32),
+            &mut self.team_joins,
+        );
         if complete && let Some(c) = self.construction.as_mut() {
             let energy = c.specs[template].energy;
             let mut move_power = |who: u32, sign: i32| {

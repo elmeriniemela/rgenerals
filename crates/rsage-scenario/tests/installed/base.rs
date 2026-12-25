@@ -480,6 +480,39 @@ fn script_partially_presses_a_battle_plan_button() {
     }));
 }
 
+/// TEAM_GARRISON_NEAREST_BUILDING (doTeamGarrisonNearestBuilding): a team led by a
+/// MONEY_HACKER (its first, newest member: Object::setTeam prepends) looks only for
+/// internet centers, so the Hacker walks past the nearer bunker and into the Internet
+/// Center.
+#[test]
+fn script_garrisons_a_hacker_in_the_internet_center() {
+    let script = json!({
+        "name": "Garrison", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "create_object", "unit": "Hacker", "template": "ChinaInfantryHacker",
+                "team": "teamplayer0", "position": [1250.0, 700.0, 0.0], "angle": 0.0},
+            {"type": "team_garrison_nearest", "team": "teamplayer0"},
+        ],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "CivilianBunker01", [1250.0, 850.0, 0.0]],
+            [901, 1, "ChinaInternetCenter", [1250.0, 1150.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 900, "object": 906, "see": "The Hacker, the team's newest member, went into the Internet Center", "unit": "ChinaInfantryHacker", "inside": 901},
+        ],
+    }));
+}
+
 /// Hold the Line's damage scalar never softens unresistable damage, and `Object::kill`
 /// (DamageInfo's m_kill) takes all remaining health (ActiveBody::attemptDamage): a
 /// burning soldier created under the plan still dies at the end of its
@@ -1426,7 +1459,7 @@ fn team_attack_moves_to_the_nearest_enemy_value() {
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [attack], "groups": []}],
         "expect": [
             {"tick": 5, "object": 900, "see": "The script attack-moves the Ranger's team", "state": "AI_ATTACK_MOVE_TO"},
-            {"tick": 1800, "object": 900, "see": "It stops at the valued cell beside the war factory", "state": "AI_IDLE", "near": [1611, 1040], "within": 10},
+            {"tick": 1800, "object": 900, "see": "It stops beside the war factory", "state": "AI_IDLE", "near": [1520, 1141], "within": 10},
         ],
     }));
 }

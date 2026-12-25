@@ -2156,13 +2156,17 @@ impl World {
             Some(player) => {
                 c.actor.player = player;
                 c.team = team;
-                c.team_instance = team.filter(|_| self.teams.is_some()).map(|t| t as u32);
+                c.set_team_instance(
+                    team.filter(|_| self.teams.is_some()).map(|t| t as u32),
+                    &mut self.team_joins,
+                );
             }
             None => {
                 if let Some(original) = state.original_player {
                     c.actor.player = original;
                     c.team = state.original_team;
-                    c.team_instance = state.original_instance;
+                    let instance = state.original_instance;
+                    c.set_team_instance(instance, &mut self.team_joins);
                 }
             }
         }
@@ -2199,7 +2203,8 @@ impl World {
         {
             c.actor.player = original;
             c.team = state.original_team.take();
-            c.team_instance = state.original_instance.take();
+            let instance = state.original_instance.take();
+            c.set_team_instance(instance, &mut self.team_joins);
         }
         self.recalc_garrison_owner(ci);
     }
@@ -2224,7 +2229,7 @@ impl World {
         }
     }
     /// The world position of garrison point `i` for the structure's damage state.
-    fn garrison_point(&self, ci: usize, i: usize) -> Option<[f32; 3]> {
+    pub(super) fn garrison_point(&self, ci: usize, i: usize) -> Option<[f32; 3]> {
         let c = self.objects[ci].as_ref().unwrap();
         let data = self.transport_data(ci)?;
         let g = data.garrison.as_ref()?;
@@ -2245,7 +2250,7 @@ impl World {
         }))
     }
     /// `findClosestFreeGarrisonPointIndex`.
-    fn closest_free_point(&self, ci: usize, target: [f32; 3]) -> Option<usize> {
+    pub(super) fn closest_free_point(&self, ci: usize, target: [f32; 3]) -> Option<usize> {
         let state = self.objects[ci].as_ref().unwrap().contain.as_ref()?;
         let mut best: Option<(usize, f32)> = None;
         for i in 0..MAX_GARRISON_POINTS {

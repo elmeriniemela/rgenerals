@@ -62,7 +62,7 @@ impl World {
                 _ => None,
             });
         let o = self.objects[h].as_mut().unwrap();
-        o.team_instance = team;
+        o.set_team_instance(team, &mut self.team_joins);
         o.max_health = max_health;
         o.actor.health = max_health;
         o.hole = Some(Hole {
@@ -199,7 +199,7 @@ impl World {
         hole.worker = id;
         let w = self.index(id).unwrap();
         let o = self.objects[w].as_mut().unwrap();
-        o.team_instance = team;
+        o.set_team_instance(team, &mut self.team_joins);
         o.unselectable = true;
         if hole.reconstructing != 0 {
             self.resume_construction(id, hole.reconstructing, CommandSource::Ai);
@@ -216,7 +216,7 @@ impl World {
         self.mask_hole_for(hole_id, site);
         let index = self.index(site).unwrap();
         let o = self.objects[index].as_mut().unwrap();
-        o.team_instance = team;
+        o.set_team_instance(team, &mut self.team_joins);
         // OBJECT_STATUS_RECONSTRUCTING: a one-shot spawner does not spawn again.
         let spawners: Vec<usize> = self.objects[index]
             .as_ref()

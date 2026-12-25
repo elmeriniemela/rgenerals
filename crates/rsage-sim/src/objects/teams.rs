@@ -61,7 +61,7 @@ impl World {
         // placement ran team->setActive().
         for o in self.objects.iter_mut().flatten() {
             if let Some(t) = o.team {
-                o.team_instance = Some(t as u32);
+                o.set_team_instance(Some(t as u32), &mut self.team_joins);
                 let instance = &mut self.teams.as_mut().unwrap().instances[t];
                 instance.created |= !instance.active;
                 instance.removed = false;
@@ -85,7 +85,10 @@ impl World {
         let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
         if let Some(index) = self.index(id) {
             self.join_team(index, prototype);
-            self.objects[index].as_mut().unwrap().team_instance = Some(instance);
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .set_team_instance(Some(instance), &mut self.team_joins);
         }
     }
     /// Object::setTeam: the unit takes the team prototype's initial attitude and, when
@@ -111,11 +114,14 @@ impl World {
             .copied()
             .flatten()
     }
+    /// Team::iterate_TeamMemberList: newest member first (setTeam prepends).
     pub(super) fn team_members(&self, instance: u32) -> Vec<u32> {
-        self.objects()
+        let mut members: Vec<&Object> = self
+            .objects()
             .filter(|o| o.team_instance == Some(instance))
-            .map(|o| o.actor.id)
-            .collect()
+            .collect();
+        members.sort_by_key(|o| std::cmp::Reverse(o.team_joined));
+        members.into_iter().map(|o| o.actor.id).collect()
     }
     pub(super) fn team_produced_home(&mut self, id: u32, instance: u32) {
         let system = self.teams.as_ref().unwrap();
@@ -573,7 +579,7 @@ impl World {
                         .filter(|&&m| self.equivalent(self.object(m).unwrap().template, template))
                         .count() as i32;
                     if count < u.max && self.ai_find_factory(ai, template, false).is_some() {
-                        chosen = Some((id as u32, template, *members.last().unwrap()));
+                        chosen = Some((id as u32, template, members[0]));
                         best = spec.priority;
                     }
                 }

@@ -563,7 +563,13 @@ fire holds an attacking rider; TAKING_DAMAGE forbids it for a frame after damage
 scalar; `combat::spy_drone_reveals_burton_to_a_crusader`) every DetectionRate and
 keeps enemies in it DETECTED until the next scan, if they carry every ExtraRequiredKindOf
 and no ExtraForbiddenKindOf (a Dozer detects only mines). A stealthed undetected victim is not a valid
-target, ends an attack on it, and is hidden from other players in the viewer. The viewer draws
+target, ends an attack on it, and is hidden from other players in the viewer. Exceptions
+(`getAbleToAttackSpecificObject`): a force attack on the source's own unit or on a
+DISGUISED disguiser ignores stealth
+(`abilities::force_attack_destroys_a_disguised_bomb_truck`), and an undetected
+disguiser stays a target unless its disguise passes for a player that is not the
+source's enemy (`abilities::a_disguise_does_not_fool_the_disguise_owners_enemies`); the
+approach keeps closing on a DISGUISED victim. The viewer draws
 `calcStealthedStatusForPlayer`'s look for the local player (an observer or a defeated player
 is everyone's ally). Allies see the unit translucent: `setEffectiveOpacity(0.5 + sin(phase) *
 0.5)` pulses each logic frame between FriendlyOpacityMin and full, its phase stepping by 0.2.
@@ -747,7 +753,10 @@ its REGULAR entry, as the detonating projectile never gains a level.
 disable, the Black Lotus's vehicle disable and cash theft, the Tank Hunter's TNT, Colonel Burton's
 timed and remote charges, the Rebel's booby traps, the Missile Defender's laser-guided missiles and the Helix's napalm bomb. The button's
 `canDoSpecialPowerAtObject` checks its target (structures, vehicles, cash generators, relationship,
-stealth, friendly riders). The unit walks to its target (`aiMoveToObject` ignoring it as an
+stealth, friendly riders; a disguised vehicle counts as seen). The Hacker's right click instead
+uses `canDisableBuildingViaHacking`, which also takes an uncapturable tech building that is not
+IMMUNE_TO_CAPTURE (the Supply Drop Zone) and refuses unfinished, unseen-stealthed or apparently
+friendly ones. The unit walks to its target (`aiMoveToObject` ignoring it as an
 obstacle, so the destination is not adjusted; a position by `aiMoveToPosition`) until the 2D
 bounding-sphere distance is within StartAbilityRange; a range under a quarter cell (Burton's 0)
 also needs the unit to collide with its target, otherwise ApproachRequiresLOS needs the target in

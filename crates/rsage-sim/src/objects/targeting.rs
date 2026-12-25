@@ -90,14 +90,26 @@ impl World {
             // OBJECT_STATUS_NO_ATTACK: a carrier without aircraft.
             && !o.no_attack
     }
-    /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container,
-    /// stealth detection or special-power cases).
+    /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container or
+    /// special-power cases).
     pub(super) fn able_to_attack(
         &self,
         source: &Object,
         victim: &Object,
         forced: bool,
         command: CommandSource,
+    ) -> CanAttack {
+        self.able_to_attack_as(source, victim, forced, command, false)
+    }
+    /// `able_to_attack` with ATTACK_TUNNEL_NETWORK_GUARD (`tunnel_guard`), which spares
+    /// a contained source the weapon-in-range requirement.
+    pub(super) fn able_to_attack_as(
+        &self,
+        source: &Object,
+        victim: &Object,
+        forced: bool,
+        command: CommandSource,
+        tunnel_guard: bool,
     ) -> CanAttack {
         let from_player = command == CommandSource::Player;
         let victim_template = &self.templates[victim.template];
@@ -113,11 +125,28 @@ impl World {
             || victim_template.is_kind_of("UNATTACKABLE")
             // MinefieldBehavior's OBJECT_STATUS_NO_ATTACK_FROM_AI.
             || (command == CommandSource::Ai && self.mine_data_of(victim).is_some())
-            // A stealthed, undetected victim is not a valid target, unless the source
-            // is OBJECT_STATUS_IGNORING_STEALTH.
-            || (victim.stealthed && self.tick >= victim.detected_until && !source.ignoring_stealth)
         {
             return CanAttack::NotPossible;
+        }
+        // A stealthed, undetected victim is not a valid target, unless the source is
+        // OBJECT_STATUS_IGNORING_STEALTH, force-attacks its own unit, or force-attacks
+        // an OBJECT_STATUS_DISGUISED disguiser. An undetected disguiser stays a target
+        // unless its disguise passes for a player that is not the source's enemy.
+        let disguiser = victim_template.is_kind_of("DISGUISER");
+        let stealth_prevents = !source.ignoring_stealth
+            && !(forced && source.actor.player == victim.actor.player)
+            && !(forced && disguiser && victim.disguised.is_some());
+        if stealth_prevents && victim.stealthed && self.tick >= victim.detected_until {
+            if !disguiser {
+                return CanAttack::NotPossible;
+            }
+            if victim.disguise.is_some()
+                && let Some(player) = victim.disguise_player
+                && player != 0
+                && !self.player_enemies(source.actor.player, player)
+            {
+                return CanAttack::NotPossible;
+            }
         }
         let enemies = self.hostile(source, victim);
         let allies = source.actor.player == victim.actor.player;
@@ -143,10 +172,49 @@ impl World {
         {
             return CanAttack::NotPossible;
         }
-        self.able_to_use_weapon_against(source, victim)
+        self.able_to_use_weapon_against(source, victim, tunnel_guard)
+    }
+    /// The current weapon's range test of getAbleToUseWeaponAgainstTarget: a rider of
+    /// an enclosing garrison stands, for the test, at the free garrison point closest
+    /// to the victim (`calcBestGarrisonPosition`, `isSourceObjectWithGoalPosition
+    /// WithinAttackRange`); with none free it is not in range.
+    fn weapon_in_range(&self, source: &Object, victim: &Object) -> bool {
+        let id = source.actor.id;
+        if let Some(ci) = source.contained_by.and_then(|c| self.index(c))
+            && self
+                .transport_data(ci)
+                .is_some_and(|d| d.garrison.as_ref().is_some_and(|g| g.enclosing))
+        {
+            let Some(at) = self
+                .closest_free_point(ci, victim.position)
+                .and_then(|i| self.garrison_point(ci, i))
+            else {
+                return false;
+            };
+            let (Some(r), Some(rb)) = (
+                self.current_range(source),
+                self.bounding_circle_radius(victim.template),
+            ) else {
+                return false;
+            };
+            let (d, _) =
+                geometry::boundary_distance(at, victim.position, r.bounding_circle_radius, rb);
+            return geometry::within_range(
+                d,
+                r.attack_range * self.range_bonus(id),
+                r.minimum_range,
+            );
+        }
+        self.query(id, victim.actor.id)
+            .is_some_and(|q| q.within_range)
     }
     /// `WeaponSet::getAbleToUseWeaponAgainstTarget` for an object victim.
-    fn able_to_use_weapon_against(&self, source: &Object, victim: &Object) -> CanAttack {
+    fn able_to_use_weapon_against(
+        &self,
+        source: &Object,
+        victim: &Object,
+        tunnel_guard: bool,
+    ) -> CanAttack {
         let source_template = &self.templates[source.template];
         let Some(definition) = source.weapons(&self.templates) else {
             return CanAttack::InvalidShot;
@@ -155,12 +223,14 @@ impl World {
         let total = self.total_anti_mask(source);
         let has_weapon = definition.lead().range.is_some();
         // The range loop tests the current weapon for as long as the mask matches.
-        let within_range = has_weapon
-            && total & target_mask != 0
-            && self
-                .query(source.actor.id, victim.actor.id)
-                .is_some_and(|q| q.within_range);
-        if source_template.is_kind_of("IMMOBILE") && has_weapon && !within_range {
+        let within_range =
+            has_weapon && total & target_mask != 0 && self.weapon_in_range(source, victim);
+        // Immobile sources, spawn-weapon hives (the Stinger Site) and contained ones
+        // must already be in range, except for a tunnel network guard.
+        let fixed = source_template.is_kind_of("IMMOBILE")
+            || source_template.is_kind_of("SPAWNS_ARE_THE_WEAPONS")
+            || source.contained_by.is_some();
+        if fixed && has_weapon && !within_range && !tunnel_guard {
             return CanAttack::InvalidShot;
         }
         let ok = if within_range {

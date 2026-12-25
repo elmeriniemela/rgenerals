@@ -1882,6 +1882,10 @@ pub struct Object {
     /// Index into the player registry's teams (None without host players).
     pub team: Option<usize>,
     pub team_instance: Option<u32>,
+    /// When the object last joined `team_instance`: Object::setTeam prepends it to
+    /// the team's member list, so the newest member iterates first.
+    #[serde(default)]
+    team_joined: u64,
     /// AIUpdateInterface::getAttackInfo: a named attack priority set (None: default).
     pub attack_info: Option<usize>,
     pub position: [f32; 3],
@@ -2465,6 +2469,14 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
+    /// Object::setTeam's member-list side: a changed team takes the next join stamp.
+    fn set_team_instance(&mut self, instance: Option<u32>, joins: &mut u64) {
+        if self.team_instance != instance {
+            *joins += 1;
+            self.team_joined = *joins;
+        }
+        self.team_instance = instance;
+    }
     /// The weapons of the object's current weapon set.
     pub fn weapons<'a>(&self, templates: &'a [ThingTemplate]) -> Option<&'a Definitions> {
         templates[self.template].weapons(self.weapon_set)
@@ -2896,6 +2908,9 @@ pub struct World {
     selections: BTreeMap<u32, Vec<u32>>,
     /// AI::m_nextGroupID (AIGroups are created per network message and selection).
     next_group_id: u32,
+    /// Team joins so far, stamping `Object::team_joined`.
+    #[serde(default)]
+    team_joins: u64,
     tick: u32,
     /// Steps whose time was frozen (`GameLogic::update`'s early return), which leave
     /// the logic frame where it was.
@@ -3739,7 +3754,7 @@ impl ai::World for View<'_> {
         }
         let (me, attacker) = (w.object(id)?, w.object(source)?);
         (w.hostile(me, attacker)
-            && w.able_to_attack(me, attacker, false, CommandSource::Ai)
+            && w.able_to_attack_as(me, attacker, false, CommandSource::Ai, true)
                 .possible())
         .then_some(source)
     }
@@ -3879,8 +3894,8 @@ impl ai::World for View<'_> {
             .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle)
     }
-    fn stealthed_undetected(&self, id: u32) -> bool {
-        self.0.stealthed_undetected(id)
+    fn hidden_victim(&self, id: u32) -> bool {
+        self.0.stealthed_undetected(id) && self.0.disguised_as(id).is_none()
     }
     fn last_attacker(&self, id: u32) -> Option<u32> {
         let o = self.0.object(id)?;
@@ -4146,6 +4161,7 @@ impl World {
             messages: s.messages.clone(),
             selections: BTreeMap::new(),
             next_group_id: 0,
+            team_joins: 0,
             tick: 0,
             frozen_steps: 0,
             next_message: 0,
@@ -4516,10 +4532,12 @@ impl World {
             }
         };
         let index = self.objects.len() as u32;
+        self.team_joins += 1;
         self.objects.push(Some(Object {
             occlusion_safe: self.tick + OCCLUSION_DELAY,
             team,
             team_instance: team.filter(|_| self.teams.is_some()).map(|t| t as u32),
+            team_joined: self.team_joins,
             attack_info: None,
             actor: Actor {
                 id,
@@ -9615,7 +9633,10 @@ impl World {
         let old = o.actor.player;
         o.actor.player = MAP_PLAYER_BASE;
         o.team = team;
-        o.team_instance = team.filter(|_| teams).map(|t| t as u32);
+        o.set_team_instance(
+            team.filter(|_| teams).map(|t| t as u32),
+            &mut self.team_joins,
+        );
         if old != MAP_PLAYER_BASE {
             let id = o.actor.id;
             // Object::onCapture: the new owner's score keeper.

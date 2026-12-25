@@ -147,7 +147,10 @@ impl World {
             && let Some(prototype) = team
         {
             self.join_team(index, prototype);
-            self.objects[index].as_mut().unwrap().team_instance = instance;
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .set_team_instance(instance, &mut self.team_joins);
         }
         self.transfer_object_name(infantry, vehicle);
         self.queue_destroy(infantry);

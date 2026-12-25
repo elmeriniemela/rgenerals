@@ -626,6 +626,60 @@ fn bomb_truck_disguise() {
     }));
 }
 
+/// WeaponSet::getAbleToAttackSpecificObject: stealth never shields a disguised
+/// (OBJECT_STATUS_DISGUISED) disguiser from a force attack, so a player who suspects the
+/// Humvee look-alike force-fires on it with a Crusader and destroys the Bomb Truck,
+/// which AIAttackApproachTargetState keeps approaching though it is undetected.
+#[test]
+fn force_attack_destroys_a_disguised_bomb_truck() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1150, 800, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [1330, 800, 40.0]],
+            [5, 2, "AmericaTankCrusader", [1150, 1100, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [100, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityDisguiseAsVehicle", "target": 2, "source": null}],
+            [200, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [201, 2, {"type": "do_force_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 199, "object": 1, "see": "The truck passes for a Humvee", "disguised_as": "AmericaVehicleHumvee", "health": 220.0},
+            {"tick": 600, "object": 5, "see": "The Crusader fires on it", "min_shots": 1},
+            {"tick": 600, "object": 1, "see": "and destroys the truck", "removed": true},
+        ],
+    }));
+}
+
+/// An undetected Bomb Truck's disguise shields it only from players that are not the
+/// disguise owner's enemies (getAbleToAttackSpecificObject's disguiser exception): a
+/// China Battlemaster, enemy of the USA, opens fire on a truck passing for a USA
+/// Humvee while the USA Humvee beside it holds fire.
+#[test]
+fn a_disguise_does_not_fool_the_disguise_owners_enemies() {
+    play(json!({
+        "money": [[1, 0], [2, 0], [3, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1150, 800, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [1330, 800, 40.0]],
+            [4, 2, "AmericaVehicleHumvee", [1150, 1000, 40.0]],
+            [5, 3, "ChinaTankBattleMaster", [1150, 1600, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [100, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityDisguiseAsVehicle", "target": 2, "source": null}],
+            [200, 1, {"type": "do_move_to", "position": [1150.0, 1480.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 199, "object": 1, "see": "The truck passes for a Humvee", "disguised_as": "AmericaVehicleHumvee", "health": 220.0},
+            {"tick": 700, "object": 5, "see": "The Battlemaster fires on it", "min_shots": 1},
+            {"tick": 700, "object": 4, "see": "while the USA Humvee it passed holds fire", "shots": 0},
+        ],
+    }));
+}
+
 /// StealthUpdate's disguise transition: the truck swaps to the Humvee model (with
 /// FX_BombTruckDisguise) halfway through its 2-second DisguiseTransitionTime. Within
 /// RevealDistanceFromTarget of the plant it attacks, markAsDetected restarts the

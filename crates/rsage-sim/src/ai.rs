@@ -560,8 +560,9 @@ pub trait World {
     fn reload_data(&self, _id: u32) -> Vec<jet::ReloadData> {
         vec![]
     }
-    /// OBJECT_STATUS_STEALTHED and not OBJECT_STATUS_DETECTED.
-    fn stealthed_undetected(&self, _id: u32) -> bool {
+    /// OBJECT_STATUS_STEALTHED, not OBJECT_STATUS_DETECTED and not
+    /// OBJECT_STATUS_DISGUISED (a disguised bomb truck can still be approached).
+    fn hidden_victim(&self, _id: u32) -> bool {
         false
     }
     /// `getNextMoodTarget`'s idle veto: OBJECT_STATUS_STEALTHED (detected or not)
@@ -1451,7 +1452,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::SUCCESS; // "my, that was easy"
         }
         // "If obj is stealthed, can no longer approach."
-        if !self.ai.position_attack && self.world.stealthed_undetected(victim) {
+        if !self.ai.position_attack && self.world.hidden_victim(victim) {
             return sm::FAILURE;
         }
         self.ai.current_victim = self.ai.goal_object;

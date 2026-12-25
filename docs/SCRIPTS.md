@@ -63,6 +63,9 @@ Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `p
 `.scb` teams. TeamTemplateInfo production data and script hooks are retained; script
 references receive the start qualifier. Runtime objects keep both a
 prototype and a stable instance identity, including garrison ownership restoration.
+Joining a team (Object `setTeam`) prepends the object to the member list, so team
+scripts walk the newest member first, and a team's "first member" (leader, estimated
+position, reinforcement origin) is its newest.
 
 A scenario with `"map_sides": true` and no lobby is a game without one (single player
 or the shell map). It skips `prepareForMP_or_Skirmish`, so every map side keeps its
@@ -425,7 +428,11 @@ NAMED/TEAM_REACHED_WAYPOINTS_END hold for a waypoint labelled with the path.
 MOVE_NAMED_UNIT_TO moves to a named waypoint and MOVE_TEAM_TO group-moves the team's
 mobile AI members there. TEAM_GARRISON_SPECIFIC_BUILDING sends the team's group
 into a named container that is a structure nobody entered this script pass, or that
-the team's player just entered (getPlayerWhoEntered). NAMED_USE_COMMANDBUTTON_ABILITY presses each button of that name in the
+the team's player just entered (getPlayerWhoEntered).
+TEAM_GARRISON_NEAREST_BUILDING fills buildings nearest (3D) the first member on its
+side of the map edge, free slots in member order: internet centers of any owner when
+that member is a MONEY_HACKER, otherwise structures `canPlayerGarrison` allows the
+team's controller (its own, or empty under a team it is neutral to). NAMED_USE_COMMANDBUTTON_ABILITY presses each button of that name in the
 unit's command set, and NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED at a named target.
 NAMED_SET_SPECIAL_POWER_COUNTDOWN sets the unit's module ready the seconds from now
 (a shared power's player timer is untouched, as in the original). NAMED_HUNT hunts.

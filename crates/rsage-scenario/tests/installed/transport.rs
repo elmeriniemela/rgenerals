@@ -156,6 +156,34 @@ fn garrison_force_fire_and_stop() {
     }));
 }
 
+/// getAbleToUseWeaponAgainstTarget: a contained source must already have the victim in
+/// range, so a Humvee ordered against a distant Crusader drives off alone while the
+/// Missile Defender aboard stays idle (groupAttackObject skips the rider; ordered, a
+/// rider that cannot approach would give up at once anyway), and the rider opens fire
+/// on its own once the Crusader comes within its range.
+#[test]
+fn riders_join_an_attack_only_within_range() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [700.0, 560.0, 40.0]],
+            [2, 1, "AmericaInfantryMissileDefender", [640.0, 560.0, 40.0]],
+            [3, 2, "AmericaTankCrusader", [1500.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [200, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [201, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 210, "object": 1, "see": "The Humvee sets off to attack", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 210, "object": 2, "see": "The rider was not ordered at that range", "inside": 1, "state": "AI_IDLE"},
+            {"tick": 600, "object": 2, "see": "In range, the rider fires on its own", "inside": 1, "min_shots": 1},
+        ],
+    }));
+}
+
 /// Three Missile Defenders enter an Ambulance and leave it on evacuation.
 #[test]
 fn ambulance_transport() {

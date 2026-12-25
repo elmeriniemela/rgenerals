@@ -150,7 +150,7 @@ fn usa_ai_destroys_an_idle_player() {
         "expect": [
             {"tick": 9000, "object": 152, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
             {"tick": 9000, "object": 158, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
-            {"tick": 9000, "object": 156, "see": "The first wave's Rangers fight in player 1's base", "team": "USA N 1ST Wave Rangers1", "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM", "near": [971, 771], "within": 150},
+            {"tick": 9000, "object": 156, "see": "The first wave's Rangers fight in player 1's base", "team": "USA N 1ST Wave Rangers1", "min_shots": 50, "near": [971, 771], "within": 150},
             {"tick": 19100, "object": 143, "see": "Player 1's Command Center is destroyed", "removed": true},
             {"tick": 19100, "object": 144, "see": "Player 1's dozer is destroyed", "removed": true},
             {"tick": 19100, "object": 147, "see": "The AI's Command Center stands undamaged", "health": 5000.0, "defeated": false, "winner": 2},
@@ -159,7 +159,7 @@ fn usa_ai_destroys_an_idle_player() {
             // The live Spectre deployment updates participate in the source's tied scheduler;
             // hurt idle AI infantry leave to heal at its Barracks (AutoFindHealingUpdate);
             // its Strategy Center shells under Bombardment (BattlePlanUpdate::enableTurret).
-            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 60500},
+            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 60400},
             {"tick": 54000, "object": 147, "see": "The USA AI completes the long run with no unsupported path and remains the winner", "winner": 2},
         ],
     }));
