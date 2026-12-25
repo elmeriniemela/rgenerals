@@ -616,6 +616,9 @@ pub struct Library {
     /// IRBrightParticleSysName, IRBeaconParticleSysName and IRGridParticleSysName,
     /// and the default model's pristine IRParticleSysBone.
     pub detectors: Vec<Option<([String; 4], [f32; 3])>>,
+    /// GameData's AutoFireParticle{Small,Medium,Large}, AutoSmokeParticle{Small,
+    /// Medium,Large} and AutoAflameParticle Prefix (lowercase), System and Max.
+    pub body: [(String, String, i32); 7],
     /// The map's weather (`TheSnowManager`).
     pub snow: crate::snow::Snow,
     max_particles: usize,
@@ -635,6 +638,32 @@ impl Library {
                 .map_or(MAX_PARTICLES, |n| n as usize),
             ..Default::default()
         };
+        for b in catalog.of_kind("GameData") {
+            let names = [
+                "AutoFireParticleSmall",
+                "AutoFireParticleMedium",
+                "AutoFireParticleLarge",
+                "AutoSmokeParticleSmall",
+                "AutoSmokeParticleMedium",
+                "AutoSmokeParticleLarge",
+                "AutoAflameParticle",
+            ];
+            for (slot, name) in lib.body.iter_mut().zip(names) {
+                if let Some(v) = last(&b.fields, &format!("{name}Prefix")).and_then(text) {
+                    slot.0 = v.to_ascii_lowercase();
+                }
+                if let Some(v) = last(&b.fields, &format!("{name}System")).and_then(text) {
+                    slot.1 = v.to_owned();
+                }
+                if let Some(&n) = last(&b.fields, &format!("{name}Max"))
+                    .map(reals)
+                    .as_deref()
+                    .and_then(<[f32]>::first)
+                {
+                    slot.2 = n as i32;
+                }
+            }
+        }
         for block in catalog.of_kind("ParticleSystem") {
             let t = Template::parse(block.name(), &block.fields);
             lib.templates.insert(block.name().to_owned(), Arc::new(t));
@@ -1832,6 +1861,8 @@ pub struct FxSound {
 }
 
 /// `ParticleSystemManager` plus the projectile hooks.
+/// ActiveBody's damage state, AFLAME and UNDER_CONSTRUCTION.
+type BodyKey = (u8, bool, bool);
 pub struct Particles {
     pub lib: Arc<Library>,
     /// GlobalData m_maxParticleCount (the detail level's MaxParticleCount); None keeps
@@ -1852,6 +1883,9 @@ pub struct Particles {
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
+    /// Per object: ActiveBody's body state (damage, aflame, under construction) and
+    /// its `m_particleSystems`.
+    body: HashMap<u32, (BodyKey, Vec<u32>)>,
     /// Per object and bone draw: the current condition state and its systems.
     bone_systems: HashMap<(u32, usize), (usize, Vec<u32>)>,
     /// Per object: its BoneFXUpdate timers and systems.
@@ -1891,6 +1925,7 @@ impl Particles {
             scorches: Default::default(),
             sounds: vec![],
             damage: HashMap::new(),
+            body: HashMap::new(),
             bone_systems: HashMap::new(),
             bone_fx: HashMap::new(),
             stream_starts: HashMap::new(),
@@ -1915,6 +1950,7 @@ impl Particles {
         self.scorches.clear();
         self.sounds.clear();
         self.damage.clear();
+        self.body.clear();
         self.bone_systems.clear();
         self.bone_fx.clear();
         self.stream_starts.clear();
@@ -2251,6 +2287,7 @@ impl Particles {
         }
         self.hit_effects(scene);
         self.damage_transitions(scene);
+        self.body_particles(scene);
         self.bone_fx_frame(scene);
         self.lines.clear();
         self.stream_frame(scene);
@@ -2482,6 +2519,73 @@ impl Particles {
             }
         }
         self.damage.retain(|id, _| core.object(*id).is_some());
+    }
+    /// `ActiveBody::updateBodyParticleSystems` on each body damage state or aflame
+    /// change outside construction, and on construction completion: the old body
+    /// systems die and the GameData auto fire and smoke systems attach at random
+    /// distinct `<Prefix>01..16` bones of the current model (`createParticleSystems`).
+    /// While aflame each grows a size (smoke becomes small fire), counts double and
+    /// the AutoAflame systems join. A new object starts pristine without systems.
+    fn body_particles(&mut self, scene: &Scene) {
+        let core = scene.core;
+        let lib = self.lib.clone();
+        let building = core.construction_report().map(|r| &r.sites);
+        for o in core.objects() {
+            let id = o.actor.id;
+            let Some(damage) = core.body_damage(id) else {
+                continue;
+            };
+            let aflame = core.aflame(id);
+            let constructing =
+                building.is_some_and(|s| s.get(&id).is_some_and(|s| s.under_construction));
+            let key = (damage as u8, aflame, constructing);
+            let entry = self.body.entry(id).or_insert(((0, false, false), vec![]));
+            if entry.0 == key {
+                continue;
+            }
+            entry.0 = key;
+            if constructing {
+                continue;
+            }
+            for system in std::mem::take(&mut entry.1) {
+                self.destroy(system);
+            }
+            let (swap, count): (&[usize; 7], i32) = if aflame {
+                (&[1, 2, 2, 0, 0, 0, 6], 2)
+            } else {
+                (&[0, 1, 2, 3, 4, 5, 6], 1)
+            };
+            let mut started = vec![];
+            for (slot, (prefix, _, max)) in lib.body.iter().enumerate() {
+                if slot == 6 && !aflame {
+                    break;
+                }
+                let system = &lib.body[swap[slot]].1;
+                if prefix.is_empty() || !lib.templates.contains_key(system) {
+                    continue;
+                }
+                let bones = self.models.poses.get(&id);
+                let mut positions: Vec<[f32; 3]> = (1..=16)
+                    .map_while(|i| {
+                        bones
+                            .and_then(|b| b.get(&format!("{prefix}{i:02}")))
+                            .map(Matrix::translation)
+                    })
+                    .collect();
+                let systems = (max * count).min(positions.len() as i32);
+                for i in 0..systems {
+                    let pick = self.rng.int(0, systems - i - 1) as usize;
+                    let local = positions.remove(pick);
+                    if let Some(s) = self.attach(system, id) {
+                        let i = self.index(s).unwrap();
+                        self.systems[i].set_position(local);
+                        started.push(s);
+                    }
+                }
+            }
+            self.body.get_mut(&id).unwrap().1 = started;
+        }
+        self.body.retain(|id, _| core.object(*id).is_some());
     }
     /// The object's model condition flags the viewer knows: body damage, construction
     /// and the modules' conditions.
@@ -4950,6 +5054,89 @@ mod tests {
                 .iter()
                 .all(|s| !s.template.name.starts_with("StructureTransition"))
         );
+    }
+
+    /// Local integration of ActiveBody::updateBodyParticleSystems: an Overlord
+    /// shelling a Barracks starts the GameData auto fire and smoke systems at
+    /// distinct FireS/SmokeS.. bones of its damaged model, at most each Max, and
+    /// replaces them all on the next damage state.
+    #[test]
+    fn stock_damaged_barracks_burns_at_its_fire_bones() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 500.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 3000,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaBarracks", 500.0),
+                object(2, 2, "ChinaTankOverlord", 650.0)],
+            "messages": [
+                {"tick": 1, "player": 2, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [2]}},
+                {"tick": 2, "player": 2, "message": {"type": "do_attack_object", "target": 1}}],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        assert_eq!(lib.body[0], ("fires".into(), "FireFactionSmall".into(), 2));
+        assert_eq!(
+            lib.body[6],
+            ("aflame".into(), "FireBuildingSmall".into(), 4)
+        );
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib.clone()));
+        bind_models(&mut player, vfs);
+        use rsage_sim::objects::body::BodyDamage;
+        let mut seen: Vec<(BodyDamage, Vec<u32>)> = vec![];
+        for _ in 0..3000 {
+            player.single_step();
+            let Some(state) = player.world.core().body_damage(1) else {
+                break;
+            };
+            let p = player.particles.as_ref().unwrap();
+            let Some((_, systems)) = p.body.get(&1) else {
+                continue;
+            };
+            if seen.last().is_none_or(|(s, _)| *s != state) {
+                seen.push((state, systems.clone()));
+                let live: Vec<_> = (p.systems.iter())
+                    .filter(|s| s.attached == Some(1) && systems.contains(&s.id))
+                    .collect();
+                assert_eq!(live.len(), systems.len());
+                for (slot, (_, name, max)) in lib.body[..6].iter().enumerate() {
+                    let n = live.iter().filter(|s| &s.template.name == name).count();
+                    assert!(n as i32 <= *max, "{slot}: {n}");
+                }
+                let mut at: Vec<_> = (live.iter())
+                    .map(|s| (&s.template.name, s.local.translation()))
+                    .collect();
+                at.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                at.dedup();
+                assert_eq!(at.len(), live.len(), "one system of a prefix per bone");
+            }
+        }
+        let states: Vec<_> = seen.iter().map(|(s, _)| *s).collect();
+        assert!(states.contains(&BodyDamage::ReallyDamaged), "{states:?}");
+        let damaged = seen
+            .iter()
+            .find(|(s, _)| *s == BodyDamage::Damaged)
+            .unwrap();
+        assert!(!damaged.1.is_empty(), "the damaged model has fire bones");
+        let worse = seen
+            .iter()
+            .find(|(s, _)| *s == BodyDamage::ReallyDamaged)
+            .unwrap();
+        assert!(damaged.1.iter().all(|id| !worse.1.contains(id)));
     }
 
     fn template(fields: &[(&str, Value)]) -> Template {
