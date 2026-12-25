@@ -736,6 +736,10 @@ pub struct Ai {
     /// FlightDeckBehavior: every command only designates its aircraft's order.
     #[serde(default)]
     deck: bool,
+    /// HackInternetAIUpdate's UNPACKING, HACK_INTERNET or PACKING state (the world
+    /// runs that machine while this one idles): not idle.
+    #[serde(default)]
+    hack_machine: bool,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
@@ -2509,6 +2513,7 @@ impl Ai {
             turrets: vec![],
             railed: false,
             deck: false,
+            hack_machine: false,
         }
     }
     pub fn set_chinook(&mut self, data: chinook::Data) {
@@ -2724,8 +2729,16 @@ impl Ai {
     }
     /// AIUpdateInterface::isIdle for the plain AIUpdate; a stateless machine is idle.
     pub fn is_idle(&self) -> bool {
+        !self.hack_machine && self.in_idle_state()
+    }
+    /// The machine itself idles (the hack machine's "parent" isIdle).
+    pub fn in_idle_state(&self) -> bool {
         self.state().is_none_or(|s| s == AI_IDLE)
             && self.s.chinook.as_ref().is_none_or(|c| c.pending.is_none())
+    }
+    /// The world's HackInternet machine runs (or stopped).
+    pub fn set_hack_machine(&mut self, running: bool) {
+        self.hack_machine = running;
     }
     /// `wakeUpAndAttemptToTarget`: an idle AI checks its mood now, at a random offset.
     pub fn wake_up_and_attempt_to_target(&mut self, now: u32) {

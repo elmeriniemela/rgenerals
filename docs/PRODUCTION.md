@@ -205,8 +205,11 @@ UnitPack; `abilities::china_internet_hack` hears both); then every CashUpdateDel
 payment floats a green `GUI:AddCash` 20 above him (jittered within 30% of his Internet Center's
 radii; hidden from others while he or the center is stealthed and undetected) and plays his
 UnitCashPing (`ingame::tests::stock_internet_hacker_floats_green_cash_over_the_center`). A move or attack order while
-hacking packs him up first (PackTime, none inside a container) and runs once he is idle; other
-orders, or any order while unpacking, stop him at once. `InternetHackContain` is a TransportContain
+hacking packs him up first (PackTime, none inside a container) and runs once he is idle; so
+does a blocked ally's request to step aside (AICMD_MOVE_AWAY_FROM_UNIT,
+`abilities::hacking_hacker_packs_up_to_let_a_tank_pass`). Other orders, or any order while
+unpacking, stop him at once. While his machine runs he is not idle (`isIdle`), so he is not
+nudged to a free spot or counted as an idle team member. `InternetHackContain` is a TransportContain
 whose riders start hacking on entry.
 
 ## SpawnBehavior

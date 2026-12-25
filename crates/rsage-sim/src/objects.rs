@@ -2441,6 +2441,8 @@ pub(super) enum JetCommand {
     AttackArea(usize),
     /// AICMD_FORCE_ATTACK_OBJECT from a script.
     ForceAttack(u32),
+    /// AICMD_MOVE_AWAY_FROM_UNIT (a blocked ally's aiMoveAwayFromUnit).
+    MoveAway(u32),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -6341,6 +6343,7 @@ impl World {
             JetCommand::AttackTeam(instance) => self.attack_team_command(id, instance),
             JetCommand::AttackArea(area) => self.attack_area_command(id, area),
             JetCommand::ForceAttack(target) => self.force_attack_command(id, target),
+            JetCommand::MoveAway(unit) => self.move_away_from_unit(id, unit, 0),
             JetCommand::AttackPosition(position) => {
                 self.attack_position_order(id, position, source, ai::NO_MAX_SHOTS_LIMIT)
             }
@@ -6723,7 +6726,11 @@ impl World {
     }
     /// aiMoveAwayFromUnit(CMD_FROM_AI) for an ally on `unit`'s path, from a moveAllies
     /// `depth` deep.
-    fn move_away_from_unit(&mut self, ally: u32, unit: u32, depth: u32) {
+    pub(super) fn move_away_from_unit(&mut self, ally: u32, unit: u32, depth: u32) {
+        // A hacking Hacker packs up first (HackInternetAIUpdate::aiDoCommand).
+        if self.hack_gate(ally, CommandSource::Ai, JetCommand::MoveAway(unit)) {
+            return;
+        }
         let Some(o) = self.object(ally) else { return };
         let jet_parked = o.jet.is_some_and(|j| !j.allow_air_loco)
             || o.ai.as_ref().is_some_and(|a| a.jet_takeoff_or_landing());

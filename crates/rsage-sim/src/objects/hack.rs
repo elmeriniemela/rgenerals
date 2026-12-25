@@ -42,6 +42,14 @@ impl World {
                 _ => None,
             })
     }
+    /// The hack machine's state, mirrored on the AI (not idle while it runs).
+    fn set_hacking(&mut self, index: usize, hacking: Option<Hacking>) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.hacking = hacking;
+        if let Some(ai) = o.ai.as_mut() {
+            ai.set_hack_machine(hacking.is_some());
+        }
+    }
     /// `isHackingPackingOrUnpacking` (the button is restricted meanwhile).
     pub fn hacking(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.hacking.is_some())
@@ -69,11 +77,14 @@ impl World {
             .random
             .logic
             .real(1.0 - data.variation, 1.0 + data.variation);
-        self.objects[index].as_mut().unwrap().hacking = Some(Hacking {
-            stage: Stage::Unpacking,
-            frames: (data.unpack as f32 * v) as u32,
-            pending: None,
-        });
+        self.set_hacking(
+            index,
+            Some(Hacking {
+                stage: Stage::Unpacking,
+                frames: (data.unpack as f32 * v) as u32,
+                pending: None,
+            }),
+        );
         // UnpackingState::onEnter.
         self.sound(id, SoundSource::PerUnit("UnitUnpack"), None, None);
     }
@@ -111,7 +122,7 @@ impl World {
             // PackingState::onEnter.
             self.sound(id, SoundSource::PerUnit("UnitPack"), None, None);
         }
-        self.objects[index].as_mut().unwrap().hacking = Some(h);
+        self.set_hacking(index, Some(h));
         true
     }
     /// The HackInternetStateMachine states, once a frame.
@@ -133,15 +144,15 @@ impl World {
         let mut h = o.hacking.unwrap();
         let id = o.actor.id;
         // Any other order clears the machine (only moves and attacks wait).
-        if Self::effectively_dead(o) || !o.ai.as_ref().is_some_and(Ai::is_idle) {
-            self.objects[index].as_mut().unwrap().hacking = None;
+        if Self::effectively_dead(o) || !o.ai.as_ref().is_some_and(Ai::in_idle_state) {
+            self.set_hacking(index, None);
             return;
         }
         let data = self.hack_data(index).unwrap();
         let contained = o.contained_by.is_some();
         if h.frames > 0 {
             h.frames -= 1;
-            self.objects[index].as_mut().unwrap().hacking = Some(h);
+            self.set_hacking(index, Some(h));
             return;
         }
         match h.stage {
@@ -196,7 +207,7 @@ impl World {
             }
             Stage::Packing => {
                 // PACKING succeeds to AI_IDLE; the idle Hacker runs the held order.
-                self.objects[index].as_mut().unwrap().hacking = None;
+                self.set_hacking(index, None);
                 if let Some((cmd, source)) = h.pending {
                     match cmd {
                         JetCommand::AttackPosition(p) => {
@@ -224,6 +235,7 @@ impl World {
                         | JetCommand::ForceAttack(_) => self.issue_jet_command(id, source, cmd),
                         // Stops and airfield landings are not held by the hacker.
                         JetCommand::Idle | JetCommand::Enter(_) | JetCommand::GetRepaired(_) => {}
+                        JetCommand::MoveAway(unit) => self.move_away_from_unit(id, unit, 0),
                         JetCommand::Attack(t) => {
                             self.command(id, source, |ai, view, rng, effects, _, ctx| {
                                 ai.attack_object(
@@ -236,8 +248,6 @@ impl World {
                 return;
             }
         }
-        if let Some(o) = self.objects[index].as_mut() {
-            o.hacking = Some(h);
-        }
+        self.set_hacking(index, Some(h));
     }
 }

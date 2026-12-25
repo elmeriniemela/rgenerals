@@ -552,6 +552,32 @@ fn china_hackers() {
     }));
 }
 
+/// A friendly tank driving through a hacking Hacker asks him to step aside: he packs up
+/// first (HackInternetAIUpdate::aiDoCommand holds AICMD_MOVE_AWAY_FROM_UNIT), then
+/// walks off the tank's path, and the tank gets through.
+#[test]
+fn hacking_hacker_packs_up_to_let_a_tank_pass() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaInfantryHacker", [1250, 1080, 40.0]],
+            [2, 1, "ChinaTankBattleMaster", [800, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "do_move_to", "position": [1450.0, 1000.0, 40.0]}],
+            [40, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [41, 1, {"type": "do_move_to", "position": [1250.0, 1000.0, 40.0]}],
+            [170, 1, {"type": "internet_hack"}],
+        ],
+        "expect": [
+            {"tick": 500, "object": 2, "see": "The tank is held up by the hacking Hacker", "near": [1219.0, 1011.0], "within": 10.0},
+            {"tick": 600, "object": 1, "see": "Asked to step aside, the Hacker is still packing his laptop", "near": [1251.0, 1011.0], "within": 1.0},
+            {"tick": 800, "object": 1, "see": "Packed up, he stepped off the tank's path", "near": [1250.0, 1040.0], "within": 10.0},
+            {"tick": 1200, "object": 2, "see": "The tank got through", "near": [1450.0, 1000.0], "within": 20.0},
+        ],
+    }));
+}
+
 /// A Hacker unpacks his laptop in the field and earns $5 every two seconds; told to move,
 /// he packs up first.
 #[test]
