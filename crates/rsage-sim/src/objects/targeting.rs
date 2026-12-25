@@ -383,7 +383,9 @@ impl World {
                 let Some(target) = self.object(other) else {
                     return false;
                 };
-                (!flying_only || self.templates[target.template].is_kind_of("AIRCRAFT"))
+                // PartitionFilterIsFlying: isUsingAirborneLocomotor, so a jet taxiing
+                // on its ground locomotor is no flying target.
+                (!flying_only || self.using_airborne_locomotor(other))
                     && area.is_none_or(|a| {
                         a.contains([target.position[0] as i32, target.position[1] as i32])
                     })

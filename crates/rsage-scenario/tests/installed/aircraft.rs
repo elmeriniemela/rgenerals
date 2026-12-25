@@ -1982,3 +1982,34 @@ fn artillery_barrage_shells_the_target() {
         ],
     }));
 }
+
+/// GUARDMODE_GUARD_FLYING_UNITS_ONLY scans with PartitionFilterIsFlying
+/// (`isUsingAirborneLocomotor`): a MiG parked on its Airfield rolls on its ground
+/// taxi locomotor, so a Missile Defender guarding against flyers leaves it alone; once
+/// the jet takes off on its flight locomotor he opens fire. (A turreted guard would
+/// still shoot it: TurretAI's idle scan uses the ordinary mood target.)
+#[test]
+fn flying_only_guard_ignores_parked_jets() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "ChinaAirfield", [450.0, 500.0, 43.75]],
+            [1, "ChinaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaInfantryMissileDefender", [560.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "ChinaJetMIG", "production_id": 1}],
+            [10, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [11, 2, {"type": "do_guard_position", "position": [560.0, 600.0, 40.0], "mode": 2}],
+            [900, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [901, 1, {"type": "do_move_to", "position": [700.0, 600.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 700, "object": 4, "see": "The MiG rests on its parking space", "unit": "ChinaJetMIG", "near": [395, 480], "within": 2},
+            {"tick": 890, "object": 3, "see": "The guarding Missile Defender leaves the parked jet alone", "shots": 0},
+            {"tick": 1150, "object": 3, "see": "Taking off, the MiG draws his fire", "min_shots": 1},
+        ],
+    }));
+}
