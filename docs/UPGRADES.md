@@ -160,7 +160,19 @@ at once (`setReadyFrame`). `grantScience` (scripts, `GrantScienceUpgrade`) adds 
 IsGrantable science. The skirmish AI spends points on a random AISideInfo SkillSet
 (`doUpgradesAndSkills`) and fires the first ready source of each of its teams at
 the richest enemy spot
-(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). A Sneak Attack
+(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`; a player
+without an AI fires nothing). Up to 10x10 spots over the enemy's structure positions
+(the map without any; only x is inset by the radius), scanned from a random corner,
+weigh each enemy object's build cost from 1 at the center to 0.5 at twice the
+radius (`getPlayerSuperweaponValue`); a fine-tune pass at the radius then walks the
+11-step diagonal the source's `(x-5)` offsets trace on both axes, averaging ties.
+Command centers and superweapons count a tenth and flying aircraft not at all
+(`abilities::script_artillery_barrage_prefers_tanks_beside_the_command_center`). For a
+Sneak Attack they count five times, and base defenses and units other than dozers and
+harvesters count five times against the spot. A skirmish AI's Cluster Mines instead
+fall on its own base circle toward its Center, Flank or Backdoor path, chosen at
+random (`AISkirmishPlayer::computeSuperweaponTarget`,
+`abilities::script_cluster_mines_guard_the_ai_base_entrance`). A Sneak Attack
 there moves to the first legal site for its ReferenceObject in rings around that spot
 (`calcClosestConstructionZoneLocation`); a spot that is already clear counts as a failure
 there, so it holds fire (`abilities::script_sneak_attack_finds_room_beside_the_enemy_base`). Skill points

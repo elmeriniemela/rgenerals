@@ -73,6 +73,40 @@ impl World {
             self.ai_build_base_defense_structure(player, &name, flank);
         }
     }
+    /// AISkirmishPlayer::computeSuperweaponTarget for Cluster Mines ("hackus brutus -
+    /// mine the entrances to our base"): the base circle point toward this player's
+    /// Center, Flank or Backdoor path (a random pick), else toward the middle of the
+    /// enemy's structures.
+    pub(in crate::objects) fn ai_cluster_mine_target(&mut self, i: usize) -> [f32; 3] {
+        let player = self.ai_ref(i).player;
+        let label = match self.random.logic.int(0, 2) {
+            1 => "Flank",
+            2 => "Backdoor",
+            _ => "Center",
+        };
+        let start = self
+            .players
+            .as_ref()
+            .and_then(|r| r.player(player))
+            .map_or(0, |p| p.start_index.unwrap_or(0) as i32 + 1);
+        let center = self.ai_ref(i).base_center;
+        let base = [center[0], center[1], 0.0];
+        let goal = match self.closest_waypoint_on_path(base, &format!("{label}{start}")) {
+            Some(w) => self.waypoint_location(w),
+            None => {
+                let enemy = self.skirmish_enemy(player).unwrap_or(0);
+                let b = self.structure_bounds(enemy);
+                [b[0] + (b[2] - b[0]) / 2.0, b[1] + (b[3] - b[1]) / 2.0, 0.0]
+            }
+        };
+        let offset = normalize([goal[0] - center[0], goal[1] - center[1]]);
+        let radius = self.ai_ref(i).base_radius;
+        let (x, y) = (
+            center[0] + offset[0] * radius,
+            center[1] + offset[1] * radius,
+        );
+        [x, y, self.ground_height(x, y)]
+    }
     /// AISkirmishPlayer::buildAIBaseDefenseStructure: front defenses fan out from the
     /// base circle point toward this player's Center path (#1 toward it, then
     /// alternately either side); flank defenses alternate between the Backdoor and

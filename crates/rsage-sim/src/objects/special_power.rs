@@ -393,8 +393,11 @@ impl World {
                 continue;
             }
             fired.push(team);
-            let Some(at) = self.compute_superweapon_target(enemy, radius) else {
-                return;
+            // Player::computeSuperweaponTarget answers only through a computer
+            // player's AI; a script's zero location fires nothing.
+            let Some(at) = self.compute_superweapon_target(player, &template.kind, enemy, radius)
+            else {
+                continue;
             };
             // A Sneak Attack must find room for its ReferenceObject
             // (Player::calcClosestConstructionZoneLocation); failing that it holds fire.
@@ -407,7 +410,9 @@ impl World {
                     None => continue,
                 }
             }
-            self.do_special_power(id, power, Target::At(at, 0.0), false);
+            if at[0] * at[0] + at[1] * at[1] + at[2] * at[2] > 0.0 {
+                self.do_special_power(id, power, Target::At(at, 0.0), false);
+            }
         }
     }
     /// OCLSpecialPower's ReferenceObject for `power` on `id`.
@@ -474,31 +479,48 @@ impl World {
         }
         None
     }
-    /// `AIPlayer::computeSuperweaponTarget`: a grid of up to 10x10 over the enemy's
-    /// structures (else the map), scanned from a random corner.
-    fn compute_superweapon_target(&mut self, enemy: u32, radius: f32) -> Option<[f32; 3]> {
-        let e = self.terrain.as_ref()?.info().maximum_pathfind_extent;
-        let mut lo = [f32::MAX; 2];
-        let mut hi = [f32::MIN; 2];
-        for o in self.objects() {
-            if o.actor.player == enemy && self.templates[o.template].is_kind_of("STRUCTURE") {
-                lo = [lo[0].min(o.position[0]), lo[1].min(o.position[1])];
-                hi = [hi[0].max(o.position[0]), hi[1].max(o.position[1])];
-            }
+    /// `Player::computeSuperweaponTarget` through the player's AI.
+    /// AISkirmishPlayer mines its own base entrances with Cluster Mines; otherwise
+    /// `AIPlayer::computeSuperweaponTarget` scans a grid of up to 10x10 spots over the
+    /// enemy's structure positions (the map extent without any; only x is inset by
+    /// the radius) from a random corner, then fine-tunes the best spot along the
+    /// 11-step diagonal its `(x-5)` offsets on both axes trace, averaging ties.
+    fn compute_superweapon_target(
+        &mut self,
+        player: u32,
+        kind: &str,
+        enemy: u32,
+        radius: f32,
+    ) -> Option<[f32; 3]> {
+        let i = self.ai_index(player)?;
+        if !self.ai_ref(i).mission
+            && matches!(kind, "SPECIAL_CLUSTER_MINES" | "NUKE_SPECIAL_CLUSTER_MINES")
+        {
+            return Some(self.ai_cluster_mine_target(i));
         }
-        if lo[0] > hi[0] {
-            lo = [e.lo[0], e.lo[1]];
-            hi = [e.hi[0], e.hi[1]];
+        let radius = radius.max(1.0);
+        let mut b = self.structure_bounds(enemy);
+        if b == [0.0; 4] {
+            let e = self.terrain.as_ref()?.info().extent;
+            b = [e.lo[0], e.lo[1], e.hi[0], e.hi[1]];
         }
-        lo[0] += radius;
-        hi[0] -= radius;
-        if hi[0] < lo[0] {
-            lo[0] = (lo[0] + hi[0]) / 2.0;
-            hi[0] = lo[0];
+        b[0] += radius;
+        b[2] -= radius;
+        if b[2] < b[0] {
+            b[0] = (b[0] + b[2]) / 2.0;
+            b[2] = b[0];
         }
-        let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
-        let count = |v: f32| (((v / radius).ceil() as i32) + 1).clamp(1, 10);
+        if b[3] < b[1] {
+            b[1] = (b[1] + b[3]) / 2.0;
+            b[3] = b[1];
+        }
+        let (w, h) = (b[2] - b[0], b[3] - b[1]);
+        let count = |v: f32| (((v / radius).ceil() as i32) + 1).min(10);
         let (nx, ny) = (count(w), count(h));
+        // Sneak attacks seek rich areas that are poorly defended.
+        let military = kind != "SPECIAL_SNEAK_ATTACK";
+        let targets = self.superweapon_targets(enemy, military);
+        let value = |c: [f32; 2], r: f32| superweapon_value(&targets, c, r);
         let corner = self.random.logic.int(1, 4);
         let (dx, sx) = if corner == 1 || corner == 3 {
             (1, 0)
@@ -506,36 +528,81 @@ impl World {
             (-1, nx)
         };
         let (dy, sy) = if corner <= 2 { (1, 0) } else { (-1, ny) };
-        let mut best: Option<(f32, [f32; 3])> = None;
+        let mut cash = -1;
+        let mut best = [b[0], b[1]];
         for x in 0..nx {
             for y in 0..ny {
-                let px = lo[0] + w * (sx + dx * x) as f32 / nx as f32;
-                let py = lo[1] + h * (sy + dy * y) as f32 / ny as f32;
-                let value = self.superweapon_value([px, py], enemy, 2.0 * radius);
-                if best.is_none_or(|(v, _)| value > v) {
-                    let ground =
-                        self.ground_height(px.clamp(e.lo[0], e.hi[0]), py.clamp(e.lo[1], e.hi[1]));
-                    best = Some((value, [px, py, ground]));
+                let p = [
+                    b[0] + (w * (sx + dx * x) as f32) / nx as f32,
+                    b[1] + (h * (sy + dy * y) as f32) / ny as f32,
+                ];
+                let v = value(p, 2.0 * radius);
+                if v > cash {
+                    cash = v;
+                    best = p;
                 }
             }
         }
-        best.filter(|(value, _)| *value > 0.0).map(|(_, at)| at)
-    }
-    /// `AIPlayer::getPlayerSuperweaponValue`: the build cost of the enemy's objects around.
-    fn superweapon_value(&self, center: [f32; 2], enemy: u32, radius: f32) -> f32 {
-        let radius = radius.max(40.0);
-        let Some(c) = &self.construction else {
-            return 0.0;
-        };
-        self.objects()
-            .filter(|o| {
-                o.actor.player == enemy && o.actor.health > 0.0 && {
-                    let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
-                    dx * dx + dy * dy <= radius * radius
+        let (mut very, mut count, mut cash) = ([0.0f32; 2], 0, -1);
+        for x in 0..11 {
+            for _ in 0..11 {
+                let d = (x - 5) as f32 * (radius / 10.0);
+                let p = [best[0] + d, best[1] + d];
+                let v = value(p, radius);
+                if v > cash {
+                    cash = v;
+                    very = p;
+                    count = 1;
+                } else if v == cash {
+                    very = [very[0] + p[0], very[1] + p[1]];
+                    count += 1;
                 }
-            })
-            .map(|o| c.specs[o.template].cost as f32)
-            .sum()
+            }
+        }
+        if cash <= -1 {
+            return None;
+        }
+        if count > 1 {
+            very = [very[0] / count as f32, very[1] / count as f32];
+        }
+        let e = self.terrain.as_ref()?.info().extent;
+        let ground = self.ground_height(
+            very[0].clamp(e.lo[0], e.hi[0]),
+            very[1].clamp(e.lo[1], e.hi[1]),
+        );
+        Some([very[0], very[1], ground])
+    }
+    /// The enemy's objects as `getPlayerSuperweaponValue` weighs them: position,
+    /// `calcCostToBuild` scaled for command centers and superweapons (a tenth, or
+    /// five times for a sneak attack) and whether it counts against the spot (a
+    /// sneak attack's base defenses and non-dozer, non-harvester units). Flying
+    /// aircraft are left out when military units count.
+    fn superweapon_targets(&self, enemy: u32, military: bool) -> Vec<([f32; 2], f32, bool)> {
+        let mut costs = std::collections::HashMap::<usize, f32>::new();
+        let mut targets = Vec::new();
+        for o in self.objects().filter(|o| o.actor.player == enemy) {
+            let t = &self.templates[o.template];
+            let kind = |k: &str| t.is_kind_of(k);
+            let hostile = !military
+                && (kind("FS_BASE_DEFENSE")
+                    || kind("TECH_BASE_DEFENSE")
+                    || ((kind("VEHICLE") || kind("INFANTRY"))
+                        && !kind("DOZER")
+                        && !kind("HARVESTER")));
+            if military && kind("AIRCRAFT") && self.significantly_above_terrain(o) {
+                continue; // Don't target flying aircraft. OK if in the airstrip.
+            }
+            let mut value = *costs
+                .entry(o.template)
+                .or_insert_with(|| self.build_cost(enemy, o.template) as f32);
+            for k in ["COMMANDCENTER", "FS_SUPERWEAPON"] {
+                if kind(k) {
+                    value = if military { value / 10.0 } else { value * 5.0 };
+                }
+            }
+            targets.push(([o.position[0], o.position[1]], value, hostile));
+        }
+        targets
     }
     /// `AIGroup::groupDoSpecialPower*`: the source, else every selected member with
     /// the power. `canDoSpecialPower` checks its science and readiness.
@@ -1291,6 +1358,27 @@ impl World {
             lose: false,
         });
     }
+}
+
+/// `AIPlayer::getPlayerSuperweaponValue`: each object within `radius` (at least four
+/// cells) adds its value, weighted from 1 at the center to 0.5 at the edge; a hostile
+/// one subtracts five times that. The Real total truncates to an Int.
+fn superweapon_value(targets: &[([f32; 2], f32, bool)], center: [f32; 2], radius: f32) -> i32 {
+    let radius = radius.max(4.0 * crate::pathfinding::CELL_SIZE);
+    let mut cash = 0.0f32;
+    for &(p, value, hostile) in targets {
+        let (dx, dy) = (center[0] - p[0], center[1] - p[1]);
+        let d2 = dx * dx + dy * dy;
+        if d2 < radius * radius {
+            let factor = 1.0 - d2.sqrt() / (2.0 * radius);
+            if hostile {
+                cash -= factor * value * 5.0;
+            } else {
+                cash += factor * value;
+            }
+        }
+    }
+    cash as i32
 }
 
 #[cfg(test)]

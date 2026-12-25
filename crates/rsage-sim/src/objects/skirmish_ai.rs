@@ -1152,7 +1152,7 @@ impl World {
     }
     /// AIPlayer::getPlayerStructureBounds (not conservative): the player's structure
     /// positions (its "unit bounds" fallback also only grows over structures).
-    fn structure_bounds(&self, player: u32) -> [f32; 4] {
+    pub(in crate::objects) fn structure_bounds(&self, player: u32) -> [f32; 4] {
         let mut bounds: Option<[f32; 4]> = None;
         for o in self.objects().filter(|o| {
             o.actor.player == player && self.templates[o.template].is_kind_of("STRUCTURE")

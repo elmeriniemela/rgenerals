@@ -1347,6 +1347,79 @@ fn script_sneak_attack_finds_room_beside_the_enemy_base() {
     }));
 }
 
+/// A China AI script firing `power` at the most cost (SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST)
+/// once the AI owns `science`, against a human USA base with `objects` added.
+fn fire_at_most_cost(
+    power: &str,
+    science: &str,
+    objects: serde_json::Value,
+    expect: serde_json::Value,
+) {
+    let script = json!({
+        "name": "Fire", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 2,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "fire_special_power_at_most_cost", "player": "<This Player>", "power": power}],
+        "false_actions": [],
+    });
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1, "ai": true},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": objects,
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote, script], "groups": []}],
+        "messages": [[40, 1, {"type": "purchase_science", "science": science}]],
+        "expect": expect,
+    }));
+}
+
+/// AIPlayer::computeSuperweaponTarget scans the enemy's structure bounds (here only
+/// its Command Center), then fine-tunes along the diagonal its `(x-5)` offsets trace.
+/// getPlayerSuperweaponValue counts a Command Center at a tenth of its cost, so the
+/// Artillery Barrage lands at the diagonal's end beside three Crusaders rather than on
+/// the Command Center.
+#[test]
+fn script_artillery_barrage_prefers_tanks_beside_the_command_center() {
+    fire_at_most_cost(
+        "SuperweaponArtilleryBarrage",
+        "SCIENCE_ArtilleryBarrage1",
+        json!([
+            [2, "AmericaTankCrusader", [1080, 2172, 0]],
+            [2, "AmericaTankCrusader", [1095, 2160, 0]],
+            [2, "AmericaTankCrusader", [1070, 2190, 0]],
+        ]),
+        json!([
+            {"tick": 200, "object": 148, "see": "The enemy Command Center bounds the search", "unit": "AmericaCommandCenter", "near": [1011, 2103], "within": 1},
+            {"tick": 200, "object": 151, "see": "but the barrage aims at the tanks beside it", "unit": "SuperweaponPing", "player": 1, "near": [1073, 2165], "within": 1},
+        ]),
+    );
+}
+
+/// AISkirmishPlayer::computeSuperweaponTarget ("hackus brutus - mine the entrances to
+/// our base"): Cluster Mines fall on the AI's own base circle toward one of its Center,
+/// Flank or Backdoor paths, not on the enemy base.
+#[test]
+fn script_cluster_mines_guard_the_ai_base_entrance() {
+    fire_at_most_cost(
+        "SuperweaponClusterMines",
+        "SCIENCE_ClusterMines",
+        json!([]),
+        json!([
+            {"tick": 900, "object": 147, "see": "The China AI's Command Center", "unit": "ChinaCommandCenter", "near": [1005, 584], "within": 1},
+            {"tick": 900, "object": 148, "see": "The mines are aimed at the edge of its own base", "unit": "SuperweaponPing", "player": 1, "near": [1441, 656], "within": 1},
+            {"tick": 900, "object": 155, "see": "and land there", "unit": "ChinaClusterMine", "player": 1, "near": [1441, 656], "within": 100},
+        ]),
+    );
+}
+
 /// The Nuke General's Helix with Nuke_Upgrade_HelixNukeBomb: the
 /// UnpauseSpecialPowerUpgrade wakes the StartsPaused Nuke_SpecialAbilityHelixNukeBomb,
 /// whose full 10 s reload then runs, and the Drop Nuke Bomb button (NEED_TARGET_POS)
