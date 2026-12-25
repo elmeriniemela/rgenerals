@@ -355,8 +355,7 @@ Repair's single-burst marker has `aircraft::command_center_support_powers`.
 
 ### Not ported
 
-The heal pad's shroud test (`isObjectShroudedForAction`) is the viewer's picking (only
-clear targets of other players). Its contain's rally point is
+The heal pad's contain's rally point is
 unreachable in stock data: every HealContain barracks also has a production exit, which
 `getObjectExitInterface` returns first, so the healed rider walks only its exit path.
 

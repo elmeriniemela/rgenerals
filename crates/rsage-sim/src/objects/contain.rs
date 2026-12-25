@@ -919,12 +919,17 @@ impl World {
         let state = c.contain.clone().unwrap_or_default();
         state.extra_slots + state.riders.len() as i32 + slots <= data.slots
     }
-    /// `ActionManager::canGetHealedAt` (the shroud test is the viewer's picking).
+    /// `ActionManager::canGetHealedAt` for a player's click.
     pub fn can_get_healed_at(&self, id: u32, depot: u32) -> bool {
+        self.can_get_healed_from(id, depot, CommandSource::Player)
+    }
+    /// `ActionManager::canGetHealedAt`.
+    fn can_get_healed_from(&self, id: u32, depot: u32, source: CommandSource) -> bool {
         let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
             return false;
         };
         self.allied(o, d)
+            && !self.shrouded_for_action(id, depot, source)
             && !Self::effectively_dead(d)
             && !self.under_construction(id)
             && !self.under_construction(depot)
@@ -935,7 +940,7 @@ impl World {
     }
     /// `privateGetHealed`: enter the heal pad when it can heal us.
     pub(super) fn get_healed(&mut self, id: u32, depot: u32, source: CommandSource) {
-        if !self.can_get_healed_at(id, depot) {
+        if !self.can_get_healed_from(id, depot, source) {
             return;
         }
         let o = self.object(id).unwrap();

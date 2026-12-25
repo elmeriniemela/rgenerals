@@ -1037,7 +1037,11 @@ impl World {
         // fails (the target is whole, dead, hostile or under construction).
         if task.repair
             && task.stage != Stage::Idle
-            && !self.can_repair_object(self.objects[index].as_ref().unwrap(), goal)
+            && !self.can_repair_object(
+                self.objects[index].as_ref().unwrap(),
+                goal,
+                CommandSource::Ai,
+            )
         {
             self.cancel_build_task(id);
             return;
@@ -1345,7 +1349,10 @@ impl World {
         true
     }
     /// `ActionManager::canRepairObject` for a dozer.
-    fn can_repair_object(&self, dozer: &Object, target: &Object) -> bool {
+    fn can_repair_object(&self, dozer: &Object, target: &Object, source: CommandSource) -> bool {
+        if self.shrouded_for_action(dozer.actor.id, target.actor.id, source) {
+            return false;
+        }
         let t = &self.templates[target.template];
         let under_construction = |o: &Object| {
             self.construction
@@ -1385,7 +1392,7 @@ impl World {
             };
             if o.actor.player != me.actor.player
                 || !self.templates[o.template].is_kind_of("STRUCTURE")
-                || !self.can_repair_object(me, o)
+                || !self.can_repair_object(me, o, CommandSource::Ai)
             {
                 continue;
             }
@@ -1428,7 +1435,7 @@ impl World {
         {
             return;
         }
-        if !self.can_repair_object(me, goal) {
+        if !self.can_repair_object(me, goal, source) {
             return;
         }
         if self.sole_benefactor(target).is_some_and(|h| h != id) {
@@ -1487,14 +1494,21 @@ impl World {
         o.ai.as_ref()
             .is_some_and(|ai| ai.allowed(&View(self), id, forbid, source))
     }
-    /// `ActionManager::canResumeConstructionOf` without its shroud test: an allied
-    /// living dozer and a site under construction that no builder is currently building.
+    /// `ActionManager::canResumeConstructionOf` for a player's click.
     pub fn can_resume_construction_of(&self, id: u32, target: u32) -> bool {
+        self.can_resume_construction_from(id, target, CommandSource::Player)
+    }
+    /// `ActionManager::canResumeConstructionOf`: an allied living dozer and a site under
+    /// construction, in sight, that no builder is currently building.
+    fn can_resume_construction_from(&self, id: u32, target: u32, source: CommandSource) -> bool {
         let (Some(me), Some(goal), Some(c)) =
             (self.object(id), self.object(target), &self.construction)
         else {
             return false;
         };
+        if self.shrouded_for_action(id, target, source) {
+            return false;
+        }
         let Some(site) = c.report.sites.get(&target) else {
             return false;
         };
@@ -1517,7 +1531,8 @@ impl World {
         let (Some(me), Some(goal)) = (self.object(id), self.object(target)) else {
             return false;
         };
-        self.can_repair_object(me, goal) && self.sole_benefactor(target).is_none_or(|h| h == id)
+        self.can_repair_object(me, goal, CommandSource::Player)
+            && self.sole_benefactor(target).is_none_or(|h| h == id)
     }
     pub(super) fn resume_construction(&mut self, id: u32, target: u32, source: CommandSource) {
         let Some(o) = self.object(id) else {
@@ -1540,7 +1555,7 @@ impl World {
         if !self.build_task_current(id) {
             self.build_idle(id);
         }
-        if !self.can_resume_construction_of(id, target) {
+        if !self.can_resume_construction_from(id, target, source) {
             return;
         }
         self.new_build_task(id, target);

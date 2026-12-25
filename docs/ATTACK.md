@@ -846,9 +846,9 @@ sabotage and object-targeted special power (capture, hacks) against a target tha
 fogged or shrouded to that player (no cell it touches is clear): `canEnterObject` in
 `privateEnter` and every AIEnterState frame, `canDoSpecialPowerAtObject` in
 `groupDoSpecialPowerAtObject`, and the viewer's context commands
-(`fog::infantry_cannot_enter_a_building_in_the_shroud`). Not ported: the same test in
-`canGetRepairedAt`, `canGetHealedAt`, `canRepairObject` and `canResumeConstructionOf`,
-whose stock targets are the player's own or allied structures and so are seen.
+(`fog::infantry_cannot_enter_a_building_in_the_shroud`). `canGetRepairedAt`,
+`canGetHealedAt`, `canRepairObject` and `canResumeConstructionOf` test it too, for
+the order's source (a dozer's own repair scan and repair upkeep are CMD_FROM_AI).
 
 ### Sabotage
 

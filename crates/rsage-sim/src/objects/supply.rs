@@ -394,11 +394,15 @@ impl World {
         }
     }
     /// `ActionManager::canGetRepairedAt`: a damaged ground vehicle at a REPAIR_PAD, or a
-    /// damaged airborne aircraft at an FS_AIRFIELD. The shroud test is not ported.
+    /// damaged airborne aircraft at an FS_AIRFIELD, in sight of a human player
+    /// (MSG_GET_REPAIRED is CMD_FROM_PLAYER).
     pub fn can_get_repaired_at(&self, id: u32, depot: u32) -> bool {
         let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
             return false;
         };
+        if self.shrouded_for_action(id, depot, CommandSource::Player) {
+            return false;
+        }
         let (ot, dt) = (&self.templates[o.template], &self.templates[d.template]);
         self.allied(o, d)
             && !Self::effectively_dead(o)

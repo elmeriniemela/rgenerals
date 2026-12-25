@@ -179,8 +179,8 @@ after taking off if landed) keeps the airfield as `m_airfieldForHealing`, moves 
 spot within 100 times its bounding radius (MOVE_TO_AND_LAND, an AIMoveToState that lands
 on success) and stays landed as a `setHealee` of its ParkingPlaceBehavior until fully
 healed, then takes off; any new command forgets the airfield. Evidence:
-`aircraft::chinook_repairs_at_an_airfield`. The shroud test of player clicks (`isObjectShroudedForAction`, fogged or worse) is the
-viewer's picking, which takes other players' objects only while a cell they touch is clear.
+`aircraft::chinook_repairs_at_an_airfield`. `canGetRepairedAt` refuses a human player's depot that is fogged or worse to him
+(`isObjectShroudedForAction`, see [ATTACK](ATTACK.md)).
 The click shows the GetRepaired cursor and answers with the move voice
 (`pickAndPlayUnitVoiceResponse`'s MSG_GET_REPAIRED case). Not ported: the cached
 drone ID (the drone is looked up per action).
