@@ -69,6 +69,10 @@ victim, the closest-hierarchical pass, the attack-distance A* cost branch, the
 2,500-cell limit and the vehicle backoff from blocked cells, with
 `Weapon::isGoalPosWithinAttackRange`/`getAttackDistance` (2D, RATIONALIZE range) and
 `isAttackViewBlockedByObstacle`'s terrain firing line of sight (cylinder heights).
+The attack states (`outOfWeaponRangeObject`, approach, pursuit, `computeAttackPath`'s
+in-range stop) and `isViewBlockedByObstacle` skip that view check for a victim that
+is significantly above the terrain
+(`combat::tunnel_defender_shoots_a_helicopter_over_its_barracks`).
 
 Structure footprints are ported: `classifyObjectFootprint` and
 `internal_classifyObjectFootprint` (box corners via CRT `cosf`/`sinf`, cylinder and

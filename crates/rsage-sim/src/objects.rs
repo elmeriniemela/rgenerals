@@ -7449,6 +7449,7 @@ impl World {
             bounding_radius: victim_radius,
             center_offset,
             slaver: v.slaver.unwrap_or(0),
+            above_terrain: self.significantly_above_terrain(v),
         });
         query.victim_pos = [at[0], at[1], ground];
         Some(motion::AttackTarget {

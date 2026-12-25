@@ -533,8 +533,10 @@ impl World {
                     let clear = self.terrain.as_ref().is_some_and(|terrain| {
                         terrain.clear_line_of_sight(from, to).unwrap_or(true)
                     }) && self.attack_target(id, other).is_some_and(|mut t| {
+                        // isViewBlockedByObstacle never checks flying targets.
                         t.query.line_of_sight = true;
-                        !ctx.finder.attack_view_blocked(&t.query, position)
+                        !t.query.checks_view()
+                            || !ctx.finder.attack_view_blocked(&t.query, position)
                     });
                     if !clear {
                         return false;

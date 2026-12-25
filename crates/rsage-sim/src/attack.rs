@@ -269,6 +269,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
                 !m.target.leech
                     && ((!m.motion.mover.airborne
                         && !m.target.query.is_contact()
+                        && m.target.query.checks_view()
                         && m.ctx
                             .finder
                             .attack_view_blocked(&m.target.query, m.ctx.position))

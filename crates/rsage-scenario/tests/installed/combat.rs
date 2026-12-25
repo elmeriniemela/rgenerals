@@ -2539,6 +2539,26 @@ fn stinger_site_soldiers_shoot_past_their_own_site() {
     }));
 }
 
+/// The attack states check the view for obstacles only against a victim that is not
+/// significantly above the terrain (`outOfWeaponRangeObject`, the approach and
+/// pursuit, `isViewBlockedByObstacle`). A Tunnel Defender behind its own barracks
+/// shoots straight past it at a Comanche hovering on the far side.
+#[test]
+fn tunnel_defender_shoots_a_helicopter_over_its_barracks() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryTunnelDefender", [1000.0, 985.0, 0.0]],
+            [2, 1, "GLAInfantryTunnelDefender", [1000.0, 1015.0, 0.0]],
+            [3, 1, "GLABarracks", [1070.0, 1000.0, 0.0]],
+            [4, 2, "AmericaVehicleComanche", [1150.0, 1000.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 120, "object": 4, "see": "Their missiles fly over the barracks", "health": 76},
+            {"tick": 200, "object": 4, "see": "and bring the Comanche down", "dead": true},
+        ],
+    }));
+}
+
 /// `ActiveBody::onSubdualChange`: a subdued container orders its passengers idle, and
 /// (patch 1.01) an internet center that recovers sends its hackers back to hacking. A
 /// Microwave Tank subdues an Internet Center a Hacker works in: the Hacker stops, and

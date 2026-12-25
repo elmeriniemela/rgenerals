@@ -838,6 +838,9 @@ pub struct Victim {
     pub center_offset: f32,
     /// The victim's slaver (0: none), whose obstacle never blocks the view of it.
     pub slaver: u32,
+    /// Object::isSignificantlyAboveTerrain: the attack states never check the view
+    /// of such a victim for obstacles.
+    pub above_terrain: bool,
 }
 /// The current weapon and geometry inputs of findAttackPath/isAttackViewBlockedByObstacle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -861,6 +864,11 @@ pub struct AttackQuery {
     pub slaver: u32,
 }
 impl AttackQuery {
+    /// The attack states' `!victim->isSignificantlyAboveTerrain()` gate before
+    /// isAttackViewBlockedByObstacle (a position attack always checks).
+    pub fn checks_view(&self) -> bool {
+        self.victim.is_none_or(|v| !v.above_terrain)
+    }
     /// WeaponTemplate::isContactWeapon (the attack range is already undersized).
     pub fn is_contact(&self) -> bool {
         self.attack_range < CELL_SIZE

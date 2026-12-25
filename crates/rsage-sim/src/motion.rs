@@ -1172,7 +1172,9 @@ impl Motion {
         }
         // Only ground movement checks the view (`isDoingGroundMovement`).
         if target.within_range
-            && (self.mover.airborne || !ctx.finder.attack_view_blocked(&target.query, ctx.position))
+            && (self.mover.airborne
+                || !target.query.checks_view()
+                || !ctx.finder.attack_view_blocked(&target.query, ctx.position))
         {
             self.destroy_path();
             return true;
@@ -1600,7 +1602,9 @@ impl Approach {
     /// The approach view-blocked test (ground movement, victim not above terrain).
     fn in_clear_range(m: &Motion, ctx: &mut Ctx, target: &AttackTarget) -> bool {
         target.within_range
-            && (m.mover.airborne || !ctx.finder.attack_view_blocked(&target.query, ctx.position))
+            && (m.mover.airborne
+                || !target.query.checks_view()
+                || !ctx.finder.attack_view_blocked(&target.query, ctx.position))
     }
     pub fn on_enter(
         &mut self,

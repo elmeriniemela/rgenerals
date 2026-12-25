@@ -1626,10 +1626,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         // A leech-range weapon has unlimited range and is locked onto its target.
         !t.leech
             && (!t.within_range
-                || self
-                    .ctx
-                    .as_deref()
-                    .is_some_and(|c| c.finder.attack_view_blocked(&t.query, c.position)))
+                || !t.query.is_contact()
+                    && t.query.checks_view()
+                    && self
+                        .ctx
+                        .as_deref()
+                        .is_some_and(|c| c.finder.attack_view_blocked(&t.query, c.position)))
     }
     /// The machine goal object's position when it exists (`ExitConditions` input).
     fn own_position(&self) -> [f32; 3] {
