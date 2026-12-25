@@ -9,9 +9,10 @@ impl World {
         if self.tick != 0
             || self.teams.is_some()
             || specs.len() != registry.teams.len()
-            || specs.iter().enumerate().any(|(i, s)| {
-                s.prototype != i || s.units.iter().any(|u| u.min < 0 || u.max < u.min)
-            })
+            || specs
+                .iter()
+                .enumerate()
+                .any(|(i, s)| s.prototype != i || s.units.iter().any(|u| u.min < 0))
             || ![
                 rules.seconds,
                 rules.poor_rate,

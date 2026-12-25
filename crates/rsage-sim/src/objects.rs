@@ -4276,6 +4276,24 @@ impl World {
     }
     /// ThingFactory::newObject -> Object::Object -> GameLogic::registerObject.
     fn new_object(&mut self, setup: &Setup) -> Result<u32, String> {
+        // An object answers to its team's controlling player: a default team handed
+        // over by doTransferTeamToPlayer makes its player's new objects (death debris
+        // and OCL creations on getDefaultTeam) the new owner's.
+        let transferred;
+        let setup = match self.players.as_ref() {
+            Some(r) if setup.team.is_none() => match r.player(setup.player) {
+                Some(p) if r.teams[p.default_team].owner != setup.player => {
+                    transferred = Setup {
+                        player: r.teams[p.default_team].owner,
+                        team: Some(r.teams[p.default_team].name.clone()),
+                        ..setup.clone()
+                    };
+                    &transferred
+                }
+                _ => setup,
+            },
+            _ => setup,
+        };
         // Object::setTeam: "to prevent spawning useful units for a player after he
         // dies", a dead player's new objects join the neutral player's default team.
         let neutral;

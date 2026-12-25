@@ -345,7 +345,8 @@ Production is enabled for the host's qualified team catalog (`rsage_sim::teams` 
 and delay behavior; active/one-shot state of the ordinary script does not gate them.
 Selection checks instance limits, existing builds, factories, average composition
 cost, idle factories and highest priority, then randomly chooses among ties.
-Work orders preserve required/optional prepend order and priority busy-factory rules;
+Work orders preserve required/optional prepend order and priority busy-factory rules
+(a minimum above the maximum, as in Generals' GLA08, only skips the negative optional order);
 callbacks count completions independently of live casualties. Recruitment uses the
 lower-priority/recruitable/held checks and first-default-member distance override.
 Timeouts count in-flight required units, wait for outstanding production, or disband
@@ -445,7 +446,8 @@ CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT does the same without a name, and CREATE_OBJE
 UNIT_SPAWN_NAMED_LOCATION_ORIENTATION. TEAM_TRANSFER_TO_PLAYER hands the team's
 prototype to the player: every instance's members answer to it, and this team's
 members relook and update their upgrade modules; their power stays counted for the
-old player, as in the original. PLAYER_SET_MONEY withdraws all money and deposits the
+old player, as in the original. A handed-over default team takes its old player's
+later creations (death debris and other default-team objects) to the new owner. PLAYER_SET_MONEY withdraws all money and deposits the
 amount (a negative amount wraps as unsigned). TEAM_ATTACK_NAMED is groupAttackObject
 without a shot limit. TEAM_ATTACKED_BY_PLAYER is true when a member's last recorded
 damage source still exists and belongs to the player. NAMED_ATTACKED_BY_PLAYER also
@@ -517,8 +519,11 @@ area (attack priorities apply, no line of sight) and succeeding when none is lef
 out-of-ammo unit fails. TEAM_AVAILABLE_FOR_RECRUITMENT overrides the team's
 teamIsAIRecruitable for `tryToRecruit`. TEAM_INCREASE/DECREASE_PRIORITY move the
 prototype's production priority by its success increase or failure decrease.
-TEAM_PARTIAL_USE_COMMANDBUTTON presses an upgrade button on the truncated percentage of the
-members it is valid for (a producer with no upgrade queued, affected by and without it).
+TEAM_PARTIAL_USE_COMMANDBUTTON presses a button on the truncated percentage of the
+members it is valid for: for an upgrade, a producer with no upgrade queued, affected by
+and without it; otherwise an untargeted button whose power works without a target
+(remote charges, CIA intelligence, communications download, dirty nuke, battle plans,
+Baikonur), readiness unchecked.
 TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT sends the team into the closest unmanned object
 it does not own, and PLAYER_ALL_DESTROYED holds when the player has no living object but
 projectiles, inert things and mines. Evidence: `skirmish::script_team_attacks_an_area`.

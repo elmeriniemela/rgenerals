@@ -223,7 +223,8 @@ road/bridge-flagged pieces and entries without a ThingTemplate are skipped,
 the neutral team ([TERRAIN](TERRAIN.md#bridges), [walls](TERRAIN.md#walls)); SHRUBBERY
 is skipped with trees off; optimized trees, PROP and, when forced to props,
 CLEARED_BY_BUILD fluff stay client-side, and every other entry is created in file order on
-`validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
+`validateTeam(originalOwner)` (an obsolete map's missing owner reads as the empty
+name, so the neutral team) at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
 `objectInitialHealth` (setInitialHealth: that percentage of the body's InitialHealth),

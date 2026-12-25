@@ -980,6 +980,56 @@ fn shell_map_keeps_its_sides_teams_and_scripts() {
     }));
 }
 
+/// Source-derived GameLogic::startNewGame on an obsolete map (Generals' GLA08): an
+/// object without `originalOwner` reads the empty name (Dict::getAsciiString) and joins
+/// the neutral default team (PlayerList::validateTeam); a team asking for more
+/// Battlemasters than its maximum still loads, as AIPlayer only skips its negative
+/// optional count.
+#[test]
+fn obsolete_mission_objects_without_owner_are_neutral() {
+    play(json!({
+        "terrain": {"map": "maps/gla08/gla08.map", "active_boundary": 0},
+        "map_objects": true,
+        "map_sides": true,
+        "difficulty": "hard",
+        "scripts": [],
+        "expect": [
+            {"tick": 1, "object": 121, "see": "An ownerless civilian is neutral", "unit": "GenericMale01", "player": 1000, "team": "team"},
+        ],
+    }));
+}
+
+/// doTransferTeamToPlayer hands over PlyrGLA's default team: a GLA Technical on
+/// another team still answers to PlyrGLA, but the debris its death creates on
+/// PlyrGLA's default team (ObjectCreationList's getDefaultTeam) is now China's, the
+/// team's controlling player (Object::getControllingPlayer).
+#[test]
+fn debris_follows_a_transferred_default_team() {
+    let script = json!({
+        "name": "Hand over", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "transfer_team", "team": "teamPlyrGLA", "player": "PlyrChina"},
+            {"type": "team_kill", "team": "GLA_Infantry_Four"},
+        ],
+        "false_actions": [],
+    });
+    play(json!({
+        "terrain": {"map": "maps/shellmapmd/shellmapmd.map", "active_boundary": 0},
+        "map_objects": true,
+        "map_sides": true,
+        "objects": [{"id": 900, "player": 1003, "unit": "GLAVehicleTechnicalChassisOne",
+            "position": [1114.0, 621.0, 0.0], "team": "GLA_Infantry_Four"}],
+        "scripts": [{"player": 1003, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 3, "object": 900, "see": "The Technical dies", "player": 1003, "health": 0},
+            {"tick": 3, "object": 901, "see": "Its debris is China's, on GLA's old team", "unit": "GenericDebris", "player": 1004, "team": "teamPlyrGLA"},
+        ],
+    }));
+}
+
 /// A stock skirmish AI's Normal landmarks on Tournament Desert (faction mirror, $10000).
 struct Landmarks {
     /// The `1st Power Plant` / `Supply Center` script (CONDITION_TRUE, no delay).

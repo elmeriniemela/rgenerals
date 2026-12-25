@@ -449,6 +449,37 @@ fn script_presses_a_battle_plan_button() {
     }));
 }
 
+/// TEAM_PARTIAL_USE_COMMANDBUTTON with a battle plan button
+/// (doTeamPartialUseCommandButton): CommandButton::isValidToUseOn passes the Strategy
+/// Center, whose CHANGE_BATTLE_PLANS power needs no target (ActionManager::
+/// canDoSpecialPower), and not the power plant; 100% of the one valid member presses it.
+#[test]
+fn script_partially_presses_a_battle_plan_button() {
+    let script = json!({
+        "name": "Use Battle Plans", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_partial_use_command_button", "percentage": 100.0,
+            "team": "teamplayer0", "ability": "Command_InitiateBattlePlanHoldTheLine"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaStrategyCenter", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaPowerPlant", [1250.0, 900.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 300, "object": 900, "see": "Hold the Line doubled the center's health", "health": 3000},
+        ],
+    }));
+}
+
 /// Hold the Line's damage scalar never softens unresistable damage, and `Object::kill`
 /// (DamageInfo's m_kill) takes all remaining health (ActiveBody::attemptDamage): a
 /// burning soldier created under the plan still dies at the end of its

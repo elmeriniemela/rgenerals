@@ -314,10 +314,11 @@ pub fn spawn(
             report.client_fluff += 1; // forceFluffToProp
             continue;
         }
+        // A missing owner (obsolete map files) is the empty name, which validates to
+        // the neutral default team (Dict::getAsciiString, PlayerList::validateTeam).
         let owner = match o.properties.get("originalOwner") {
             Some(Value::Ascii(s)) if !neutral => s.as_str(),
-            _ if neutral => "",
-            _ => return Err(Error(format!("map object {name} has no original owner"))),
+            _ => "",
         };
         // A skirmish validates against its own teams (the map's were replaced); an
         // unknown team falls back to the neutral default team (PlayerList::validateTeam).

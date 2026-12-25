@@ -1126,28 +1126,56 @@ impl World {
         let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
             return;
         };
-        let Some(upgrade) = button.upgrade.clone() else {
-            self.boundary(0, "script: partial use of a non-upgrade button not ported");
-            return;
-        };
-        // An upgrade button needs a producer with no upgrade queued, affected by and
-        // without the upgrade.
         let valid: Vec<u32> = self
             .team_members(instance)
             .into_iter()
-            .filter(|&id| {
-                let Some(q) = self.production.as_ref().and_then(|p| p.queues.get(&id)) else {
-                    return false;
-                };
-                !q.entries.iter().any(|e| e.upgrade.is_some())
-                    && self.affected_by_upgrade(id, &upgrade)
-                    && !self.object(id).unwrap().object_upgrades.contains(&upgrade)
-            })
+            .filter(|&id| self.button_valid_without_target(id, &button))
             .collect();
         let count = (percentage / 100.0 * valid.len() as f32) as usize;
         for id in valid.into_iter().take(count) {
             self.do_command_button(id, &button);
         }
+    }
+    /// `CommandButton::isValidToUseOn(source, NULL, NULL, CMD_FROM_SCRIPT)`. An upgrade
+    /// button needs a producer with no upgrade queued, affected by and without the
+    /// upgrade. Any other button needs no object or position target and a special
+    /// power module whose power `canDoSpecialPower` allows without a target (readiness
+    /// is not checked): remote charges, CIA intelligence, communications download,
+    /// dirty nuke detonation, battle plans and the Baikonur rocket.
+    fn button_valid_without_target(&self, id: u32, button: &crate::command::Button) -> bool {
+        if let Some(upgrade) = &button.upgrade {
+            let Some(q) = self.production.as_ref().and_then(|p| p.queues.get(&id)) else {
+                return false;
+            };
+            return !q.entries.iter().any(|e| e.upgrade.is_some())
+                && self.affected_by_upgrade(id, upgrade)
+                && !self.object(id).unwrap().object_upgrades.contains(upgrade);
+        }
+        let Some(power) = &button.special_power else {
+            return false;
+        };
+        if button_hunt::NEED_OBJECT_TARGET
+            .iter()
+            .any(|o| button.has_option(o))
+            || button.has_option("NEED_TARGET_POS")
+            || !self
+                .object(id)
+                .unwrap()
+                .special_powers
+                .iter()
+                .any(|t| &t.power == power)
+        {
+            return false;
+        }
+        matches!(
+            self.power_kind(power),
+            "SPECIAL_REMOTE_CHARGES"
+                | "SPECIAL_CIA_INTELLIGENCE"
+                | "SPECIAL_COMMUNICATIONS_DOWNLOAD"
+                | "SPECIAL_DETONATE_DIRTY_NUKE"
+                | "SPECIAL_CHANGE_BATTLE_PLANS"
+                | "SPECIAL_LAUNCH_BAIKONUR_ROCKET"
+        )
     }
     /// doTeamCaptureNearestUnownedFactionUnit: the group enters the closest (2D, from
     /// the group center) unmanned object on the map that the team's player does not
