@@ -1650,10 +1650,17 @@ fn typed_damage_uses_target_only_tables_and_preserves_death_cleanup_and_replay()
             replay.step(|_| {});
             assert_eq!(w.checksum(), replay.checksum());
         }
-        let damage = match kind {
-            DamageType::ArmorPiercing => 0.0,
-            DamageType::ComancheVulcan => 10.0,
-            _ => 5.0,
+        // WeaponSet::chooseBestWeaponForTarget never picks a weapon the target's armor
+        // reduces to no damage, unless it is unresistable: the shooter holds fire.
+        if kind == DamageType::ArmorPiercing {
+            assert!(events.is_empty(), "a zero-damage weapon never fires");
+            assert!(w.object(7).is_some());
+            continue;
+        }
+        let damage = if kind == DamageType::ComancheVulcan {
+            10.0
+        } else {
+            5.0
         };
         assert!(!events.is_empty());
         assert!(events.iter().all(|e| e.damage == damage));
