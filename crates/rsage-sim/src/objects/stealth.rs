@@ -592,6 +592,8 @@ impl World {
                     && !data.forbidden.iter().any(|k| t.is_kind_of(k))
                     && !self.allied(o, other)
                     && !Self::effectively_dead(other)
+                    // PartitionFilterSameMapStatus.
+                    && self.off_map(other.position) == self.off_map(position)
                     && dx * dx + dy * dy <= squared)
                     .then_some(i)
             })

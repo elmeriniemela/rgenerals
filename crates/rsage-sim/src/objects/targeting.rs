@@ -431,8 +431,9 @@ impl World {
                     return false;
                 };
                 // PartitionFilterIsFlying: isUsingAirborneLocomotor, so a jet taxiing
-                // on its ground locomotor is no flying target.
+                // on its ground locomotor is no flying target; PartitionFilterSameMapStatus.
                 (!flying_only || self.using_airborne_locomotor(other))
+                    && self.off_map(target.position) == self.off_map(me.position)
                     && area.is_none_or(|a| {
                         a.contains([target.position[0] as i32, target.position[1] as i32])
                     })
@@ -533,8 +534,11 @@ impl World {
             let Some(target) = self.object(other) else {
                 return false;
             };
-            // PartitionFilterLiveMapEnemies
-            if Self::effectively_dead(target) || !self.hostile(me, target) {
+            // PartitionFilterLiveMapEnemies: on the same side of the map edge.
+            if Self::effectively_dead(target)
+                || self.off_map(target.position) != self.off_map(me.position)
+                || !self.hostile(me, target)
+            {
                 return false;
             }
             // PartitionFilterPolygonTrigger
