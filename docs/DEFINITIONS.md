@@ -71,8 +71,8 @@ byte-identical to those from the previous hand-written reader.
 - **No stock-executable comparison.**
 
 ```bash
-target/release/rgenerals assets definitions
-target/release/rgenerals --json assets definitions --object AmericaTankCrusader
+target/release/rgenerals-cli assets definitions
+target/release/rgenerals-cli --json assets definitions --object AmericaTankCrusader
 ```
 
 ## Compatibility foundation evidence

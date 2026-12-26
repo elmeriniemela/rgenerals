@@ -3,7 +3,7 @@
 The first construction path is `MSG_DOZER_CONSTRUCT`: a single selected USA dozer
 orders a stock power plant, pays for it, finds its dock through the live ground
 pathfinder, builds it and moves away. Resume and cancel commands support interrupted
-work, full refunds and replacement on the cleared footprint. CLI and viewer share the authoritative world.
+work, full refunds and replacement on the cleared footprint. CLI and game client share the authoritative world.
 This is a bounded milestone 5 increment, not a complete base-building sandbox.
 
 ## Command and lifecycle
@@ -40,7 +40,7 @@ TerrainLogic's BOX flattening keeps the original rotated corners,
 triangle tests, `j=0` scan, average rounding, center cap and lower-only 3x3 writes; the
 cylinder branch averages grid points strictly inside the radius, without the center cap.
 Logical samples are cloned on mutation; the world and route provider share the
-result. Original BaseType floor/ceil conversions are used. The viewer refreshes
+result. Original BaseType floor/ceil conversions are used. The game client refreshes
 its terrain/footprint preparation from this shared world, including on restart.
 
 Dozer primary/build states retain pick/move/action transitions, the 70-unit minimum
@@ -71,7 +71,7 @@ The following source-derived ordering governs resume and cancel. Entry points ar
 fails a build for another player's site back to the primary idle state with the task
 still pending, so the ally drives to the dock and waits there; the owner's dozer can
 take over whenever the ally's task is not current
-(`base::an_allied_dozer_cannot_build_an_allys_site`). The viewer's context command
+(`base::an_allied_dozer_cannot_build_an_allys_site`). The game client's context command
 follows CommandXlat's order (resume, dock, then repair of any non-enemy structure no
 other dozer is repairing).
 
@@ -89,7 +89,7 @@ Death effects follow the object's die modules ([OBJECTS](OBJECTS.md)).
 `base::dozer_structures` checks site creation at tick 31 ($9200, one health,
 no power), pause/resume, completed health 800/five power, full refund and footprint
 reuse, ending with two completed plants, $8400 and ten power before the sale. The HUD
-shows progress, cash and power. The viewer feeds AWAITING_CONSTRUCTION,
+shows progress, cash and power. The game client feeds AWAITING_CONSTRUCTION,
 PARTIALLY_CONSTRUCTED and ACTIVELY_BEING_CONSTRUCTED from the site lifecycle;
 the dozer uses ACTIVELY_CONSTRUCTING while contributing. Interrupted sites retain
 their active flags as in DozerAIUpdate. Incomplete structures keep pristine damage
@@ -124,7 +124,7 @@ collision quirks, flattening/clone isolation and material/shader bindings/bounds
 Stock-data integration checks money/terrain/overlap rejection, interruption,
 construction health/power/accounting, pause/resume/cancel/replacement, group builder
 handoff, busy-target rejection and fresh-world lockstep. Synthetic mixed die-module
-tests check callback order and DESTROYED filters. The installed viewer
+tests check callback order and DESTROYED filters. The installed game client
 check compares CLI/world checksums every tick, model groups, authoritative placement
 and restart without opening a window. No stock-executable oracle is claimed.
 
@@ -217,7 +217,7 @@ Evidence: `base::dozer_repair_interrupts_and_resumes_its_build`.
 Bridges and bridge towers are never repaired: `canRepairObject` refuses them ("repairing
 bridges cut"), and that repair is the only caller of `BridgeBehavior::createScaffolding`, so
 BridgeScaffoldBehavior and its scaffold objects stay unreachable stubs. A player's clicks on fogged
-targets are refused by the viewer's picking, as `isObjectShroudedForAction` would. Not
+targets are refused by the game client's picking, as `isObjectShroudedForAction` would. Not
 ported: the other dozer types' tasks.
 
 ## Clearing the footprint

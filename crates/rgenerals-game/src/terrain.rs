@@ -506,7 +506,7 @@ fn atlas_samplers(
     [base, primary, extra]
 }
 /// Terrain then object lights for the shaders: ambient, three diffuse colors and three
-/// light rays (`-lightPos`) in viewer axes (game x, z, y).
+/// light rays (`-lightPos`) in game client axes (game x, z, y).
 pub type Lights = [[f32; 4]; 14];
 /// The map's GlobalLighting at its TimeOfDay (`setTimeOfDay`), for `doTheLight`: only
 /// the first light's ambient counts. Maps without the chunk keep the diagnostic light.
@@ -1071,7 +1071,7 @@ pub struct View {
     pub reveal: bool,
     pub static_models: Vec<StaticModel>,
     pub art: crate::ui_art::Art,
-    /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
+    /// GameData's camera (`ControlBar::camera`); None keeps the game client's framing.
     pub stock_camera: Option<[f32; 3]>,
     /// The detail options' GlobalData settings the drawing follows.
     pub display: crate::display::Settings,
@@ -1725,7 +1725,7 @@ impl View {
             slot.is_some_and(|s| self.static_models[s].anim.is_some()),
         )
     }
-    /// The model condition flags this viewer derives for a drawn object: the body damage
+    /// The model condition flags this game client derives for a drawn object: the body damage
     /// state (`Drawable::setBodyDamageState`), NIGHT and SNOW for the map, the
     /// modules' conditions (`World::model_flags`) and the weapon set flags' model
     /// conditions.
@@ -3482,7 +3482,7 @@ pub struct ModelFrame<'a> {
     bibs: &'a [[[f32; 3]; 4]],
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
     decals: DecalMesh,
-    /// This frame's shadow volume triangles (viewer axes).
+    /// This frame's shadow volume triangles (game client axes).
     volumes: Vec<[f32; 3]>,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.

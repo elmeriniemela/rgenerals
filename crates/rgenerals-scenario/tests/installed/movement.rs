@@ -730,7 +730,7 @@ fn mobile_garrison_carries_its_riders_along_the_rails() {
 
 /// CommandXlat's move hint (`isQuickPathAvailable`, clientSafeQuickDoesPathExistForUI):
 /// on Tournament Desert a Crusader can reach open ground but not a cliff cell, where
-/// the viewer shows the invalid cursor; Colonel Burton, with his cliff locomotor, can
+/// the game client shows the invalid cursor; Colonel Burton, with his cliff locomotor, can
 /// climb there.
 #[test]
 fn move_hint_refuses_cliffs_to_ground_units() {

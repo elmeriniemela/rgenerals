@@ -78,7 +78,7 @@ pub struct SceneLights<'a> {
     pub dynamic: &'a [Light],
 }
 
-/// BaseHeightMapRenderObjClass::doTheLight's local contribution, in viewer axes.
+/// BaseHeightMapRenderObjClass::doTheLight's local contribution, in game client axes.
 /// It precedes the global diffuse additions and their final clamp.
 pub fn terrain_light(lights: &[Point], position: [f32; 3], normal: [f32; 3]) -> [f32; 3] {
     let length = normal.iter().map(|n| n * n).sum::<f32>().sqrt();
@@ -298,7 +298,7 @@ impl Lights {
     pub fn clear(&mut self) {
         self.list.clear();
     }
-    /// The terrain shader's lights in viewer axes (game x, z, y).
+    /// The terrain shader's lights in game client axes (game x, z, y).
     pub fn uniform(&self) -> Uniform {
         let mut out = [[0.0; 4]; MAX_ENABLED * 2 + 1];
         let mut n = 0;
@@ -821,7 +821,7 @@ mod tests {
         assert!((side[0] - (0.2 + f)).abs() < 1e-5);
         // Beyond the end: untouched.
         assert_eq!(shade(lights.terrain(), [40.0, 0.0, 10.0], up, base), base);
-        // The uniform carries the light in viewer axes and the count.
+        // The uniform carries the light in game client axes and the count.
         let u = lights.uniform();
         assert_eq!(u[0], [0.0, 10.0, 0.0, 31.0]);
         assert_eq!(u[1][3], 1.0);

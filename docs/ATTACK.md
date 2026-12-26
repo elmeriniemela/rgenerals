@@ -10,7 +10,7 @@ a selected weapon whose firing path is unported still records a boundary.
 
 `MSG_DO_FORCE_ATTACK_GROUND` reaches `AIGroup::groupAttackPosition`,
 `privateAttackPosition` and AI_ATTACK_POSITION. Ctrl+left click on empty ground
-in the viewer sends this message. The gun keeps attacking the fixed location until
+in the game client sends this message. The gun keeps attacking the fixed location until
 stopped, replaced by another order or out of ammunition; it never adopts an object
 standing there as a direct-hit victim. A rifle without a damage radius hits nothing,
 while shells and missiles explode through the shared projectile and splash code.
@@ -293,7 +293,7 @@ Becoming subdued (`ActiveBody::onSubdualChange`) orders a container's passengers
 hacker packs up first), and an internet center that recovers orders its hackers to hack
 again (patch 1.01; `combat::subdued_internet_center_idles_its_hacker_until_it_recovers`).
 Its MicrowaveDisableStream laser draws with every shot
-([VIEWER](VIEWER.md#particles)), and FireSoundLoopTime loops its fire sound.
+([GAME](GAME.md#particles)), and FireSoundLoopTime loops its fire sound.
 Projectile garrison hit kills (the flash-bang) are described in [PROJECTILE](PROJECTILE.md).
 
 ### Weapon locks
@@ -318,7 +318,7 @@ MSG_SET_MINE_CLEARING_DETAIL ([Mine clearing](#mine-clearing)). A button with no
 option (the Bomb Truck's Detonate Now) sends MSG_DO_WEAPON with the press: the slot locks
 and every member attacks its own location (`groupAttackPosition(NULL)`;
 `abilities::bomb_truck_detonates_now`). The switch plays the unit's mode voice
-([VIEWER](VIEWER.md#audio)).
+([GAME](GAME.md#audio)).
 
 ### Damage-type integration
 
@@ -577,13 +577,13 @@ USING_ABILITY forbids it while a SpecialAbilityUpdate sets OBJECT_STATUS_IS_USIN
 scalar; `combat::spy_drone_reveals_burton_to_a_crusader`) every DetectionRate and
 keeps enemies in it DETECTED until the next scan, if they carry every ExtraRequiredKindOf
 and no ExtraForbiddenKindOf (a Dozer detects only mines); a sold detector stops for good. A stealthed undetected victim is not a valid
-target, ends an attack on it, and is hidden from other players in the viewer. Exceptions
+target, ends an attack on it, and is hidden from other players in the game client. Exceptions
 (`getAbleToAttackSpecificObject`): a force attack on the source's own unit or on a
 DISGUISED disguiser ignores stealth
 (`abilities::force_attack_destroys_a_disguised_bomb_truck`), and an undetected
 disguiser stays a target unless its disguise passes for a player that is not the
 source's enemy (`abilities::a_disguise_does_not_fool_the_disguise_owners_enemies`); the
-approach keeps closing on a DISGUISED victim. The viewer draws
+approach keeps closing on a DISGUISED victim. The game client draws
 `calcStealthedStatusForPlayer`'s look for the local player (an observer or a defeated player
 is everyone's ally). Allies see the unit translucent: `setEffectiveOpacity(0.5 + sin(phase) *
 0.5)` pulses each logic frame between FriendlyOpacityMin and full, its phase stepping by 0.2.
@@ -638,7 +638,7 @@ unless it is already on a temporary grant. No stock gatherer of the Stealth gene
 StealthUpdate, so stock data grants nothing; the original would dereference a missing
 module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRate each
 frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
-destroys itself. During a disguise transition the viewer's opacity runs
+destroys itself. During a disguise transition the game client's opacity runs
 |1 - 2 factor|: it fades out to nothing at the model swap and back in, whatever the stealth
 look (`presentation::tests::stock_bomb_truck_fades_through_its_disguise`). Each grant
 flashes the unit as selected (`flashAsSelected` without a color), every frame it stays in
@@ -830,7 +830,7 @@ BinaryDataStream) as a logic object and init its laser (`SpecialAbilityUpdate::i
 from SpecialObjectAttachToBone (the client follows the owner's bone) to the target's center.
 The laser-guided and vehicle-hack lasers re-init to a moving target every preparation frame.
 The objects go when preparation ends (`endPreparation`), or with the ability's exit; the
-viewer draws them with their W3DLaserDraw and LaserUpdate systems while they exist
+game client draws them with their W3DLaserDraw and LaserUpdate systems while they exist
 (`particles::special::tests::stock_hacker_draws_his_data_stream_while_hacking`).
 
 What the player sees and hears: the unit shows UNPACKING while unpacking, RAISING_FLAG through an
@@ -873,7 +873,7 @@ before it blows; a remote charge pings from a second after planting
 sabotage and object-targeted special power (capture, hacks) against a target that is
 fogged or shrouded to that player (no cell it touches is clear): `canEnterObject` in
 `privateEnter` and every AIEnterState frame, `canDoSpecialPowerAtObject` in
-`groupDoSpecialPowerAtObject`, and the viewer's context commands
+`groupDoSpecialPowerAtObject`, and the game client's context commands
 (`fog::infantry_cannot_enter_a_building_in_the_shroud`). `canGetRepairedAt`,
 `canGetHealedAt`, `canRepairObject` and `canResumeConstructionOf` test it too, for
 the order's source (a dozer's own repair scan and repair upkeep are CMD_FROM_AI).
@@ -1065,7 +1065,7 @@ secondary damage, else it only takes part in weapon choice. Weapons start from t
 Storm's missile does the harm), a zero AttackRange (`DummyWeapon`) and ANTI_GROUND, with
 ranges up to the stock 1,000,000 sentinels. A set outside the ported subset loads without
 weapons, records a `weapon set:` boundary when an object selects it, and appears in
-`rgenerals sim factory --json`'s `definition_failures` (the same for `armor set:`); the stock
+`rgenerals-cli sim factory --json`'s `definition_failures` (the same for `armor set:`); the stock
 report lists none. Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
 at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have

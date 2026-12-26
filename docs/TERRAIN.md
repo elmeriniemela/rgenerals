@@ -6,7 +6,7 @@ read-only VFS. CLI inspection and graphical viewing use the same production
 
 ```bash
 cargo build --release --locked
-./target/release/rgenerals --json assets map \
+./target/release/rgenerals-cli --json assets map \
   'maps/tournament desert/tournament desert.map'
 ```
 
@@ -17,8 +17,8 @@ virtual paths; the same map arguments accept supported maps from that inventory.
 
 Terrain geometry uploads once. Each frame updates the presentation camera,
 cloud-offset uniform and diagnostic overlay. Resize recreates the depth attachment. Camera,
-lighting, mesh normals and wall time belong to the viewer, outside the simulation.
-Any scenario with a map shows its terrain; controls are in [VIEWER](VIEWER.md).
+lighting, mesh normals and wall time belong to the game client, outside the simulation.
+Any scenario with a map shows its terrain; controls are in [GAME](GAME.md).
 
 ## Format and evidence
 
@@ -65,7 +65,7 @@ per-tile scanline reversal, then wraps four-pixel class borders. It retains the
 original A1R5G5B5 quantization. Presentation expands
 five-bit channels by bit replication into RGBA8 for upload; the original 16-bit
 hardware sampling remains unverified. `TerrainTextureClass::update` allocates three
-levels and calls `D3DXFilterTexture` with `D3DX_FILTER_BOX`. The viewer generates
+levels and calls `D3DXFilterTexture` with `D3DX_FILTER_BOX`. The game client generates
 the two lower levels with a 2×2 box average, storing five-bit colors and one-bit
 alpha at each level before filtering the following level. The four-pixel wrapped
 class borders keep one pixel at the last level, so classes do not bleed.
@@ -86,7 +86,7 @@ reduction remain outside this path.
 `getUVForNdx` selects quarter tiles with the original low two index bits and
 flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
 `terrain_texture` reports file provenance/hashes, atlas dimensions and coverage without
-pixel arrays. Both hosts load the same atlas. The viewer's CPU draw plan uses four
+pixel arrays. Both hosts load the same atlas. The game client's CPU draw plan uses four
 vertices per cell to retain UV discontinuities. The static index buffer uses
 triangles (0,2,3) and (0,1,2); flipped cells use the rotation in the next section.
 Normals are the original central differences with a two-cell baseline even at
@@ -293,7 +293,7 @@ including the final 2×2 and 1×1 levels. UI textures decode only their top leve
 model mip chains are described in [MODELS](MODELS.md#usa-lighting-materials-and-textures).
 
 `TerrainShader2Stage::updateNoise2` maps world XY to UV with scale
-`1 / (63 * MAP_XY_FACTOR / 2)`, or `1 / 315`. The viewer's XZ ground plane uses
+`1 / (63 * MAP_XY_FACTOR / 2)`, or `1 / 315`. The game client's XZ ground plane uses
 that scale without camera, height or map-border offsets. Following
 `TerrainShaderPixelShader` and the terrain/road noise shaders, the repeating noise
 multiplies the lit base/primary blend and each extra blend's color before shroud;
@@ -301,7 +301,7 @@ it preserves the extra blend's alpha. The sampler uses point minification, linea
 magnification and linear mip filtering. Disabling ground lighting binds white;
 the diagnostic classification overlay remains readable.
 
-When `TerrainLogic::flattenTerrain` changes heights, the viewer resamples only the
+When `TerrainLogic::flattenTerrain` changes heights, the game client resamples only the
 cell rows within three rows of changed height samples, plus the extra blend
 vertices, and writes only those ranges. The pathfinder classification is
 recomputed only while the G overlay shows it. Local integration:
@@ -330,14 +330,14 @@ Disabled or night clouds bind white.
 
 `TerrainShader2Stage::updateNoise1` uses world-ground coordinates divided by 315,
 with offsets moving at −0.02 and −0.03 UV units per W3D second and wrapping below
-−1. The viewer retains that mapping on its XZ plane. Its repeating sampler uses
+−1. The game client retains that mapping on its XZ plane. Its repeating sampler uses
 linear minification/magnification and the cloud texture's FAST point mip filter.
 Following the terrain/road noise shaders, cloud RGB multiplies the lit
 base/primary blend and each extra blend before macro noise and shroud; extra-blend
 alpha is retained.
 
 `W3DDisplay` advances its synchronized time by the default 33 ms per unfrozen
-client frame. Viewer playback advances cloud presentation once per accepted tick,
+client frame. Game client playback advances cloud presentation once per accepted tick,
 freezes it while paused, follows playback speed and resets it on restart. This
 state stays outside the simulation and its checksums.
 
@@ -500,7 +500,7 @@ time-of-day `DiffuseColor`, WaterTransparency's `StandingWaterTexture`,
 uses terrain lights and the original packed-material red/blue ordering. The
 surface UV wobble, feathered waves and surface/bubble/noise combination follow
 `setupFlatWaterShader`; the water is multiplied by the map's shroud texture.
-Animation advances with the viewer's logic tick and freezes while paused.
+Animation advances with the game client's logic tick and freezes while paused.
 
 With `ShowSoftWaterEdge`, `TransparentWaterDepth` and
 `TransparentWaterMinOpacity` enabled, BaseHeightMap's partial-depth terrain
@@ -520,7 +520,7 @@ Types share W3D geometry, materials and textures, with the original 64-type and
 4,000-prop limits. Props use global object lighting, location-based shroud culling
 and the projected fog material pass. They do not cast shadows in the original
 prop-buffer path. BuildAssistant's `clearRemovableForConstruction` emits a pure
-client notice before moving obstructing objects. The viewer removes overlapping
+client notice before moving obstructing objects. The game client removes overlapping
 trees (radius 7) and props (the W3D header spheres accumulated in HLOD subobject
 order) using the original unscaled cylinders: radius twice the sphere radius and
 height five times it. Restart restores both buffers.
@@ -765,7 +765,7 @@ are counted, scripts are not loaded), WaypointsList v1 links and the WorldInfo D
 Dict keys resolve through the map's symbol table; all five value types are kept.
 
 ```bash
-target/release/rgenerals --json assets map \
+target/release/rgenerals-cli --json assets map \
   'maps/tournament desert/tournament desert.map'   # summary.world inventory
 ```
 
@@ -837,7 +837,7 @@ terrain scenario: ground samples at object XY and terrain-only LOS between activ
 attack targets. Reports do not affect simulation checksums.
 
 ```bash
-target/release/rgenerals --json assets terrain \
+target/release/rgenerals-cli --json assets terrain \
   'maps/tournament desert/tournament desert.map' --point 950 1350 \
   --ray 950 1350 200 1061.5 1350 200
 ```

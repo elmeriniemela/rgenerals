@@ -73,18 +73,18 @@ use winit::{
 
 #[derive(Parser)]
 #[command(
-    about = "Live viewer: the game shell, or a scenario's map and units over the shared simulation"
+    about = "Live game client: the game shell, or a scenario's map and units over the shared simulation"
 )]
 struct Args {
     /// Scenario with a map, played at once (the original's `-file`); without one the
-    /// viewer opens the game shell's main menu. Scenarios without a map are
-    /// headless-only (`rgenerals sim run`).
+    /// game client opens the game shell's main menu. Scenarios without a map are
+    /// headless-only (`rgenerals-cli sim run`).
     scenario: Option<PathBuf>,
     #[arg(long, help = "Start paused for single stepping")]
     paused: bool,
     #[arg(
         long,
-        help = "Session scenario the viewer keeps rewriting with this session",
+        help = "Session scenario the game client keeps rewriting with this session",
         default_value = "artifacts/sessions/session.json"
     )]
     export: PathBuf,
@@ -297,7 +297,7 @@ impl App<'_> {
                 CursorGrabMode::None
             };
             if let Err(error) = window.set_cursor_grab(mode) {
-                eprintln!("Viewer cursor grab {mode:?}: {error}");
+                eprintln!("Game client cursor grab {mode:?}: {error}");
             }
         }
     }
@@ -332,7 +332,7 @@ impl App<'_> {
         let [w, h] = self.terrain.camera.screen;
         [at[0] * w / render::WIDTH, at[1] * h / render::HEIGHT]
     }
-    /// LookAtTranslator's `getInputEnabled`, with the viewer's menus and focus.
+    /// LookAtTranslator's `getInputEnabled`, with the game client's menus and focus.
     fn scroll_input(&self) -> bool {
         !self.input_disabled()
             && self.options.is_none()
@@ -406,7 +406,7 @@ impl App<'_> {
                 self.volume_overrides = 0;
                 // The restarted game is a new session; the old one is kept.
                 log::keep_previous(&self.export);
-                self.log = log::Log::create(&self.export.with_file_name("viewer.log"));
+                self.log = log::Log::create(&self.export.with_file_name("game.log"));
                 self.perf = perf::Perf::create(&self.export.with_file_name("perf.log"));
                 player.restart();
                 player.paused = false;
@@ -724,7 +724,7 @@ impl App<'_> {
     }
     /// Queue a GameMessage on the shared world's current frame.
     fn send(&mut self, message: rgenerals_sim::objects::Message) {
-        // RecorderClass::cullBadCommands: a replay drops the viewer's own commands.
+        // RecorderClass::cullBadCommands: a replay drops the game client's own commands.
         if matches!(self.recorder, Recorder::Playback(_)) {
             return;
         }
@@ -1824,7 +1824,7 @@ impl ApplicationHandler for App<'_> {
                 };
                 let (ctrl, shift) = (self.ctrl, self.shift);
                 use rgenerals_sim::objects::Message;
-                // CommandMap.ini; the viewer's own keys use Ctrl+Shift.
+                // CommandMap.ini; the game client's own keys use Ctrl+Shift.
                 let action = match code {
                     KeyCode::KeyE if !ctrl => {
                         let found = input::select_matching(&self.terrain, &self.player);
@@ -2238,7 +2238,7 @@ impl ApplicationHandler for App<'_> {
                     self.cursors.set(window, cursor_name);
                 }
                 // Mouse::setVisibility: doDisableInput hides the cursor until
-                // doEnableInput (the viewer's own menus and the shell keep it).
+                // doEnableInput (the game client's own menus and the shell keep it).
                 let hidden =
                     !self.backdrop && self.input_disabled() && self.options.is_none() && !self.quit;
                 if let Some(window) = &self.window
@@ -2708,12 +2708,12 @@ fn prepare_reporting(
     // rough share of the load time.
     progress(LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS);
     let map = prepared.map.clone().ok_or_else(|| {
-        format!("{name} has no map and is headless-only; run it with `rgenerals sim run`")
+        format!("{name} has no map and is headless-only; run it with `rgenerals-cli sim run`")
     })?;
     // The shared model is the Ranger skin when any loaded template animates with it
     // (also one created only during play), else the first presented template whose W3D
     // model loads; other templates draw as static bind poses. A presented template
-    // without a draw, or any template whose model fails to load, stops the viewer.
+    // without a draw, or any template whose model fails to load, stops the game client.
     let mut order: Vec<usize> = vec![];
     {
         let core = prepared.initial.core();
@@ -3362,8 +3362,8 @@ fn bridge_meshes(
     }
     (mesh, draws)
 }
-/// The scenario prepared with everything the live viewer presents (particles, roads,
-/// trees, decals, shadows, tracks); shared by the viewer and headless frame budgets.
+/// The scenario prepared with everything the live game client presents (particles, roads,
+/// trees, decals, shadows, tracks); shared by the game client and headless frame budgets.
 #[cfg(test)]
 fn present(
     vfs: &rgenerals_assets::vfs::VirtualFileSystem,
@@ -3657,9 +3657,9 @@ fn present_value(
     Ok((player, terrain, catalog))
 }
 
-/// Viewer preferences live with local artifacts, never in the installed game.
+/// Game client preferences live with local artifacts, never in the installed game.
 /// `W3DDisplay::takeScreenShot`: the first free `sshotNNN.bmp`, counting from 1, as a
-/// 24-bit bottom-up bitmap (under `artifacts/`, the viewer's user data).
+/// 24-bit bottom-up bitmap (under `artifacts/`, the game client's user data).
 /// EditBeaconText's MAXLEN.
 fn beacon_text_length(player: &playback::Playback) -> usize {
     let name = "ControlBar.wnd:EditBeaconText";
@@ -3855,7 +3855,7 @@ fn replay_header(source: &serde_json::Value) -> persist::ReplayHeader {
     }
 }
 
-/// The viewer's window, renderer, audio and cursors, which pass between the shell
+/// The game client's window, renderer, audio and cursors, which pass between the shell
 /// (`Shell`'s menus) and a game (`App`); the shell stays loaded during a game.
 struct Host<'a> {
     vfs: &'a rgenerals_assets::vfs::VirtualFileSystem,
@@ -4309,7 +4309,7 @@ impl<'a> Host<'a> {
                 Default::default()
             } else {
                 log::keep_previous(&self.export);
-                log::Log::create(&self.export.with_file_name("viewer.log"))
+                log::Log::create(&self.export.with_file_name("game.log"))
             },
             perf: if backdrop {
                 perf::Perf::none()
@@ -4655,7 +4655,7 @@ impl ApplicationHandler for Host<'_> {
         })();
         match result {
             Ok((window, mut renderer)) => {
-                eprintln!("Viewer adapter: {}", renderer.adapter);
+                eprintln!("Game client adapter: {}", renderer.adapter);
                 let cursors = match (&mut self.app, &mut self.cursors) {
                     (Some(app), _) => &mut app.cursors,
                     (None, Some(cursors)) => cursors,
@@ -6604,7 +6604,7 @@ mod installed_team_preparation {
         assert!(tilt(&player) < 0.005, "{}", tilt(&player));
     }
     /// Local integration: source-derived condition matching/poses on Tournament
-    /// Desert, without a window, device, viewer mode or persistent scenario fixture.
+    /// Desert, without a window, device, game client mode or persistent scenario fixture.
     #[test]
     fn usa_condition_animations_switch_models_and_keep_actor_pose_regions() {
         let Some(install) = rgenerals_assets::install::local() else {
@@ -7717,7 +7717,7 @@ mod installed_team_preparation {
     }
 
     /// Local integration frame budget: a fogged stock USA AI-versus-AI skirmish runs one
-    /// frame per tick through the live viewer's CPU frame path (playback, poses,
+    /// frame per tick through the live game client's CPU frame path (playback, poses,
     /// instances, particle geometry, frame) and its GPU write decisions (`Uploads`).
     /// Each 30 s window prints per-phase milliseconds and write volume; the
     /// deterministic write volume and count must stay within budget. Run it after
@@ -7907,7 +7907,7 @@ mod installed_team_preparation {
         }
     }
 
-    /// Local integration: replays the latest viewer session, the one the viewer
+    /// Local integration: replays the latest game client session, the one the game client
     /// keeps in `artifacts/sessions/session.json`, to the tick it reached, through the
     /// same frame path and offscreen draw as `skirmish_frames_render_offscreen` (CPU
     /// phases only without a GPU adapter). Reproduces a reported `perf.log` headlessly
@@ -7932,7 +7932,7 @@ mod installed_team_preparation {
         draw_frames(player, view, renderer);
     }
 
-    /// Local integration: replays the newest viewer session with marks (the latest or a
+    /// Local integration: replays the newest game client session with marks (the latest or a
     /// kept one) headlessly and writes `trace.log` beside it: for each Ctrl+Shift+M mark,
     /// the `log::TRACE_TICKS` before it, each marked object's description whenever it
     /// changes and every shot it fires. Reports when the replay's objects at a mark
@@ -7949,8 +7949,8 @@ mod installed_team_preparation {
         let marked = std::iter::once(sessions.clone())
             .chain(kept.map(|e| e.path()).filter(|p| p.is_dir()))
             .filter_map(|dir| {
-                let log = std::fs::read_to_string(dir.join("viewer.log")).ok()?;
-                let modified = std::fs::metadata(dir.join("viewer.log"))
+                let log = std::fs::read_to_string(dir.join("game.log")).ok()?;
+                let modified = std::fs::metadata(dir.join("game.log"))
                     .ok()?
                     .modified()
                     .ok()?;
@@ -7971,7 +7971,7 @@ mod installed_team_preparation {
             serde_json::from_value(scenario["messages"].clone()).unwrap();
         // A game loaded from a save continues that save (built from the save's own
         // setup, whose tick limit is part of its identity), taking the session's later
-        // commands live as the viewer did.
+        // commands live as the game client did.
         let loaded = log
             .lines()
             .find_map(|l| l.split_once(" Loaded save ").map(|(_, p)| p));
@@ -8095,7 +8095,7 @@ mod installed_team_preparation {
     }
 
     /// The frame-cost benchmarks' fogged stock USA AI-versus-AI skirmish on Tournament
-    /// Desert, prepared as the viewer presents it; None without local game data.
+    /// Desert, prepared as the game client presents it; None without local game data.
     fn frame_cost_skirmish(
         ticks: u32,
     ) -> Option<(crate::playback::Playback, crate::terrain::View)> {
@@ -8111,7 +8111,7 @@ mod installed_team_preparation {
             "objects": [], "map_objects": true, "messages": []
         });
         let path = root.join(format!(
-            "target/viewer-frame-cost-{}-{:?}.json",
+            "target/game-frame-cost-{}-{:?}.json",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -8199,7 +8199,7 @@ mod installed_team_preparation {
             "objects": [], "map_objects": true, "messages": []
         });
         let path = root.join(format!(
-            "target/viewer-pose-revisions-{}.json",
+            "target/game-pose-revisions-{}.json",
             std::process::id()
         ));
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
@@ -8324,7 +8324,7 @@ mod installed_team_preparation {
             "construction": {"players": [{"player": 1, "money": 3000}], "shroud_disabled": true}
         });
         let path = root.join(format!(
-            "target/viewer-subobjects-{}.json",
+            "target/game-subobjects-{}.json",
             std::process::id()
         ));
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
@@ -8455,10 +8455,7 @@ mod installed_team_preparation {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rgenerals_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
-        let path = root.join(format!(
-            "target/viewer-vehicles-{}.json",
-            std::process::id()
-        ));
+        let path = root.join(format!("target/game-vehicles-{}.json", std::process::id()));
         let object = |id, unit, x| {
             serde_json::json!({"id": id, "player": 1, "unit": unit, "position": [x, 500.0, 40.0],
                 "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
@@ -8550,7 +8547,7 @@ mod installed_team_preparation {
         let mut session = rgenerals_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
         let path = root.join(format!(
-            "target/viewer-suspension-{}.json",
+            "target/game-suspension-{}.json",
             std::process::id()
         ));
         let object = |id, unit, x| {
@@ -8637,7 +8634,7 @@ mod installed_team_preparation {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rgenerals_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
-        let path = root.join(format!("target/viewer-rods-{}.json", std::process::id()));
+        let path = root.join(format!("target/game-rods-{}.json", std::process::id()));
         let plant = |id, x| {
             serde_json::json!({"id":id,"player":1,"unit":"AmericaPowerPlant",
             "position":[x,600.0,40.0],"module_tags":null,
@@ -8716,7 +8713,7 @@ mod installed_team_preparation {
         let mut session = rgenerals_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
         let path = root.join(format!(
-            "target/viewer-team-preparation-{}.json",
+            "target/game-team-preparation-{}.json",
             std::process::id()
         ));
         let fixture = serde_json::json!({

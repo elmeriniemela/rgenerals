@@ -1,4 +1,4 @@
-//! The 7c presentation-gap inventory: what stock content reaches that the viewer has
+//! The 7c presentation-gap inventory: what stock content reaches that the game client has
 //! no port for. Each entry is a Draw or ClientUpdate module (counted by the object
 //! templates using it), an FXList nugget (by FX lists), a particle system feature (by
 //! particle systems), a top-level W3D chunk kind (by model files) or a WND gadget type

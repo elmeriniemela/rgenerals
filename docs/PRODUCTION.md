@@ -7,7 +7,7 @@ one frame per update, and on completion the unit is created through the shared o
 factory, placed by the producer's exit module and sent along the exit path. Three
 producers are covered: the supply center (Chinooks, which are also forced into the
 truck's wanting state and gather by themselves), the barracks (Rangers) and the war
-factory (a Humvee, with the door animation gating creation). CLI and viewer share the
+factory (a Humvee, with the door animation gating creation). CLI and game client share the
 authoritative world. This is a bounded milestone 5 increment.
 
 ## Lifecycle
@@ -75,7 +75,7 @@ objects. Sources: [SOURCE_INDEX](SOURCE_INDEX.md); coverage: [STATUS](STATUS.md)
 A selected Chinook ordered onto a supply dock (`MSG_DOCK`) gathers eight boxes,
 carries them to a supply center and repeats on its own, depositing money into the
 shared player economy. Piles with `DeleteWhenEmpty` disappear after their last box
-and the truck then regroups at the center. CLI and viewer share the authoritative
+and the truck then regroups at the center. CLI and game client share the authoritative
 world. This is the bounded milestone 5 economy increment; flight is in
 [LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook).
 
@@ -153,7 +153,7 @@ while neutral. `Player::becomingTeamMember` on capture restarts the period and p
 that bonus once. A complete, non-neutral object then pays `DepositAmount` every
 period when `ActualMoney` is set. `UpgradedBoost` follows the original first-template
 cache; upgraded cash includes the boost, while money-earned score counts the base
-amount. The viewer does not show the original's floating cash text
+amount. The game client does not show the original's floating cash text
 (`AutoDepositUpdate`'s `addFloatingText`).
 
 Local integration evidence: `abilities::ranger_captures_an_oil_derrick` covers the

@@ -837,7 +837,7 @@ fn raw_visibility_channels_decode_packed_bits_and_outside_range_defaults() {
 }
 
 /// Local integration: the reached USA compressed idle and embedded command-center
-/// visibility channels load through the same VFS/model sampler as the live viewer.
+/// visibility channels load through the same VFS/model sampler as the live game client.
 #[test]
 fn stock_usa_compressed_idle_and_command_center_visibility_sample_headlessly() {
     let Some(install) = rgenerals_assets::install::local() else {

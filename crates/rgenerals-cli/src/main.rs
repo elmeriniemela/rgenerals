@@ -14,7 +14,7 @@ use std::{
 
 #[derive(Parser)]
 #[command(
-    name = "rgenerals",
+    name = "rgenerals-cli",
     version,
     about = "Zero Hour compatibility toolkit and headless simulation"
 )]
@@ -103,7 +103,7 @@ enum Assets {
 }
 #[derive(Subcommand)]
 enum Sim {
-    /// Run a scenario (such as an exported viewer session) to its tick limit.
+    /// Run a scenario (such as an exported game client session) to its tick limit.
     Run {
         scenario: PathBuf,
         /// Print refusal/unsupported boundary notes with tick and object.
@@ -354,7 +354,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(e) => {
-            eprintln!("rgenerals: {e}");
+            eprintln!("rgenerals-cli: {e}");
             ExitCode::from(2)
         }
     }

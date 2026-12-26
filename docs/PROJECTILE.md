@@ -104,7 +104,7 @@ the shooter and adds the projectile to a 20-entry ring, leaving a gap when the t
 changes. Every frame the stream drops dead projectiles from the front. With none left
 and its owner gone, it deletes itself. Evidence
 `combat::dragon_tank_flames_feed_its_projectile_stream`. `stream_points` ports
-`getAllPoints` for the viewer's [W3DProjectileStreamDraw](VIEWER.md#particles). Each
+`getAllPoints` for the game client's [W3DProjectileStreamDraw](GAME.md#particles). Each
 missing projectile or gap is a zero point. Near a vehicle owner, each point rises to
 its roof.
 
@@ -170,7 +170,7 @@ die modules receive (`InstantDeathBehavior` is ported: FX/OCL/weapon choice draw
 OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR).
 
 The read-only object transform exposes the thrust heading using the yaw/pitch
-basis from `Locomotor::tryToOrient3D` / `Matrix3D::buildTransformMatrix`. The viewer
+basis from `Locomotor::tryToOrient3D` / `Matrix3D::buildTransformMatrix`. The game client
 keeps that basis through the game-to-view coordinate conversion, so a climbing or
 diving missile pitches with its flight rather than drawing level. Synthetic basis
 checks and local model preparation exercise this presentation path.
@@ -195,7 +195,7 @@ inside its radius scatter while those crossing it between pulses still hit
 
 Water surface
 heights. The World records each step's weapon detonations for
-the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The
+the game client's ignition, exhaust and detonation FX ([GAME](GAME.md#particles)). The
 thrust and missile arithmetic follows the source; the moving-target lead uses the target's yaw (ground units).
 
 ## Base defenses: Patriot battery
@@ -207,7 +207,7 @@ been used as an oracle. In it a powered Patriot destroys an attack-moving Crusad
 its power plant is sold it goes dark and a second Crusader destroys it.
 In `combat::patriot_assists_a_neighbor` a rear Patriot outside its own range fires
 three assisting four-missile clips at a Crusader its neighbor engages. Each assist
-draws its LaserToTarget stream ([VIEWER](VIEWER.md#particles)); LaserFromAssisted
+draws its LaserToTarget stream ([GAME](GAME.md#particles)); LaserFromAssisted
 draws nothing, as in the original, whose `initLaser` parent (the helper) moves its
 start onto its end.
 `combat::patriot_waits_for_construction` checks an unfinished and interrupted Patriot

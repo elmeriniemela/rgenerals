@@ -763,7 +763,7 @@ impl World {
             .any(|m| matches!(m, ModuleData::ParticleCannon { .. }))
             .then_some((o.cannon_status, o.beam))
     }
-    /// Beam ground points in flight, for the viewer.
+    /// Beam ground points in flight, for the game client.
     pub fn beams(&self) -> Vec<[f32; 3]> {
         self.objects()
             .filter_map(|o| o.beam.filter(|b| self.tick >= b.birth).map(|b| b.current))
@@ -949,7 +949,7 @@ impl World {
                 )
             };
             beam.current = [x, y, self.ground_height_clamped([x, y, 0.0])];
-            // Each scorch mark (its scorch and GroundHitFX are the viewer's) also
+            // Each scorch mark (its scorch and GroundHitFX are the game client's) also
             // reveals the beam's position to its owner: doShroudReveal then
             // undoShroudReveal, which leaves the cells fogged.
             if beam.next_scorch <= now {

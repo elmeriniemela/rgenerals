@@ -11,7 +11,7 @@ jobs:
           persist-credentials: false
           lfs: false
           submodules: false
-      # The viewer's audio links ALSA (alsa-sys needs its pkg-config file).
+      # The game client's audio links ALSA (alsa-sys needs its pkg-config file).
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
       - name: Install pinned Rust toolchain
@@ -24,4 +24,4 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Headless tests of every crate
-        run: cargo test --workspace --profile checked --locked
+        run: cargo test --workspace --profile checked --locked --no-fail-fast

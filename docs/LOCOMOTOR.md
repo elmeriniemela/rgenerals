@@ -148,7 +148,7 @@ overshoot visible in `base::base_expansion` comes from the original
 `AllowAirborneMotiveForce` replaces a misspelled host token. SURFACE_RELATIVE_HEIGHT
 measures the preferred height from `getSurfaceHtAtPt`: the water table where the ground
 is under it, else the ground (`aircraft::comanche_flies_over_the_water_surface`; body
-pitch and roll are client presentation, [VIEWER](VIEWER.md#playing)); its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
+pitch and roll are client presentation, [GAME](GAME.md#playing)); its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 
 `locoUpdate_moveTowardsPosition` clears braking for WINGS before publishing the
@@ -218,7 +218,7 @@ The module remains a stub in worlds without logical terrain.
 
 Terrain-backed worlds add the physics definitions to the configuration identity and
 hash velocities, acceleration, previous acceleration, motive expiry, fall permissions
-and airborne/update flags into the world checksum. The CLI reports final/per-tick physics state. The viewer
+and airborne/update flags into the world checksum. The CLI reports final/per-tick physics state. The game client
 prepares instances from absolute gameplay XYZ plus a model-foot offset.
 
 Force, friction, translation update and sleep follow the original methods; synthetic

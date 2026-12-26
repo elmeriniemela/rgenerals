@@ -37,7 +37,7 @@ const FIXED: [&str; 24] = [
     "Helpbox-middle",
     "Helpbox-bottom",
 ];
-/// `Drawable::initStaticImages`' icon animations (`TheDrawableIconNames`) the viewer
+/// `Drawable::initStaticImages`' icon animations (`TheDrawableIconNames`) the game client
 /// draws: the healing icons, the disabled lightning and the charge icons.
 pub const ICON_ANIMS: [&str; 6] = [
     "DefaultHeal",

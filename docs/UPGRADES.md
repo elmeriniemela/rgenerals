@@ -148,7 +148,7 @@ owner GUI:OverchargeExhausted with an information radar event at the reactor
 `addSkillPointsForKill` (`SkillPointValue`, else the victim's `ExperienceValue`), promotions
 add purchase points and granted sciences, and MSG_PURCHASE_SCIENCE follows
 `isCapableOfPurchasingScience`. `ProductionPrerequisite` sciences, button sciences and
-`RequiredScience` powers read it. The viewer's GENERAL panel lists the PlayerTemplate's
+`RequiredScience` powers read it. The game client's GENERAL panel lists the PlayerTemplate's
 Rank 1, 3 and 8 sets, hiding missing and SCRIPT_ONLY buttons
 (`populatePurchaseScience`; the USA rank-8 MOAB placeholder comes from the Strategy
 Center's upgrade instead). A script's PLAYER_SCIENCE_AVAILABILITY puts a science on
@@ -266,7 +266,7 @@ disabled object's radar does not count, and a brown-out disables every radar tha
 disable-proof (`Player::hasRadar`). Without radar the minimap is dark, and the local
 player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes.
 `ModelConditionUpgrade` sets its ConditionFlag on the object for good
-(`setModelConditionState`), and the viewer picks condition states with it.
+(`setModelConditionState`), and the game client picks condition states with it.
 `StealthUpgrade` on a SPAWNS_ARE_THE_WEAPONS object also gives its current spawn
 slaves CAN_STEALTH (`giveSlavesStealthUpgrade`; later replacements do not get it), and
 such an object stealths only while every slave may (`areAllSlavesStealthed`), else it

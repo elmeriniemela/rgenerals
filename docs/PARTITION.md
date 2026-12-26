@@ -118,7 +118,7 @@ flags, and at the end of the frame for expiries and the other types. A disabled 
 plant's production leaves and spy vision ends until the edge back
 (`combat::subdued_power_plant_stops_producing`: Microwave Tanks hold a Power Plant
 down). Capture of a spying building is ported, and so is [stealth](ATTACK.md#stealth). Ghost
-objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
+objects and the fogged drawing are the [game client's](GAME.md#playing). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 
 ## Identity and shared reports
@@ -129,7 +129,7 @@ orientations, geometry, dirty order, coverage, center cells and per-cell list or
 Last-update diagnostics are excluded from identity. This is a diagnostic checksum,
 not original XferCRC. Object worlds without terrain keep v3.
 
-CLI and viewer read `partition` and every-tick `tick_partition` from the same core.
+CLI and game client read `partition` and every-tick `tick_partition` from the same core.
 
 The single-result FASTER_GCO closest-object search serves idle acquisition:
 source radius buckets, COI deduplication, strict boundary distance and first

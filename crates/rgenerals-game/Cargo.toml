@@ -1,9 +1,13 @@
 [package]
-name = "rgenerals-viewer"
+name = "rgenerals-game"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
+
+[[bin]]
+name = "rgenerals"
+path = "src/main.rs"
 
 [dependencies]
 rgenerals-scenario = { path = "../rgenerals-scenario" }

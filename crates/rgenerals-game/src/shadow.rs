@@ -571,7 +571,7 @@ pub fn padding(
 }
 
 /// The winding that faces the camera for the volume triangles built here (game
-/// right-handed space mapped to viewer axes), so front faces increment the stencil
+/// right-handed space mapped to game client axes), so front faces increment the stencil
 /// and back faces decrement it (`renderShadows`' CW then CCW passes).
 pub const FRONT_FACE: wgpu::FrontFace = wgpu::FrontFace::Ccw;
 

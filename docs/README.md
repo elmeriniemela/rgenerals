@@ -33,7 +33,7 @@ The game is playable but not complete; [STATUS](STATUS.md) lists what is ported 
 
 - **Faithful first.** Each behavior is ported from the original classes and INI fields before
   anything is redesigned, including the quirks players notice.
-- **One authoritative core.** The headless simulation, the viewer and network peers all run the
+- **One authoritative core.** The headless simulation, the game client and network peers all run the
   same deterministic world, independent of graphics, audio and clocks.
 - **Proven by play.** Gameplay is checked by tests that play stock matches on the real game data
   and assert what happens at given ticks.
@@ -48,11 +48,11 @@ sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader \
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
 ln -s /path/to/ZeroHour assets/ZeroHour   # your installations, only read
 ln -s /path/to/Generals assets/Generals
-cargo run --release --locked -p rgenerals-viewer
+cargo run --release --locked -p rgenerals-game
 ```
 
 `cd assets && sha256sum -c --quiet Generals.sha256 ZeroHour.sha256` compares your files with
-the installations rgenerals is developed against. [VIEWER](VIEWER.md) lists the controls.
+the installations rgenerals is developed against. [GAME](GAME.md) lists the controls.
 
 ## Develop
 

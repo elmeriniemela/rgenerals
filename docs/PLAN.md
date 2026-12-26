@@ -25,7 +25,7 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
 - **Crates:** `rgenerals-compat` (RNG, CRC, numeric primitives), `rgenerals-assets` (profiles,
   BIG/VFS, INI, maps, scripts, W3D), `rgenerals-sim`, `rgenerals-scenario` (stock definitions
   into the object world, scenario loading, the host world facade), and the hosts
-  `rgenerals-cli` (`rgenerals`) and `rgenerals-viewer`. Only the viewer links wgpu/winit, audio
+  `rgenerals-cli` and `rgenerals-game` (`rgenerals`). Only the game client links wgpu/winit, audio
   and a playback clock.
 - **Stock data, literally interpreted:** INI FieldParse tables, module registries,
   enums and script templates are generated from the original source (D23); every
@@ -63,9 +63,9 @@ installed tests reach no unlisted boundary.
    owning feature docs.
    Closed. Gaps left for other maps and the shell move on:
    bridge destruction and repair ([TERRAIN](TERRAIN.md#bridges)), other maps'
-   BoneFX ([VIEWER](VIEWER.md#particles)) and rendering
+   BoneFX ([GAME](GAME.md#particles)) and rendering
    ([TERRAIN](TERRAIN.md#remaining-scope)) to 7b; the shell map, tooltips, chat and
-   user maps ([VIEWER](VIEWER.md#game-shell)) to 7c.
+   user maps ([GAME](GAME.md#game-shell)) to 7c.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert. `skirmish::faction_tech_tree_backlogs`

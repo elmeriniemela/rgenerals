@@ -1,20 +1,20 @@
-# Scenario viewer
+# Game client
 
 There is one way to look at progress: play a skirmish (`scenarios/skirmish-play*.json`,
-D35), or set one up in the original [game shell](#game-shell). The viewer renders the
-scenario's map and units over the same authoritative `World` that `rgenerals sim run` steps
+D35), or set one up in the original [game shell](#game-shell). The game client renders the
+scenario's map and units over the same authoritative `World` that `rgenerals-cli sim run` steps
 (D29). Scenarios without a map are headless-only.
 
-## Running the viewer
+## Running the game client
 
 From the repository root (the game data is read from `assets/ZeroHour` and
 `assets/Generals`):
 
 ```bash
-cargo run --release -p rgenerals-viewer -- scenarios/skirmish-play-usa.json --paused
-cargo run --release -p rgenerals-viewer    # the main menu
+cargo run --release -p rgenerals-game -- scenarios/skirmish-play-usa.json --paused
+cargo run --release -p rgenerals-game    # the main menu
 # Extracted release package:
-./rgenerals-viewer scenarios/skirmish-play-usa.json --paused   # beside an assets/ folder
+./rgenerals scenarios/skirmish-play-usa.json --paused   # beside an assets/ folder
 ```
 
 `cargo run --release` rebuilds after code changes. A Linux desktop and Vulkan
@@ -26,8 +26,8 @@ Developer controls without a stock window (pause, step, restart, speed, spectate
 pathfinder overlay) are keys only; the terminal reports speed changes
 and issued commands.
 
-The debug log `viewer.log`, written beside the session export (default
-`artifacts/sessions/viewer.log`, one per game), records each line with its tick:
+The debug log `game.log`, written beside the session export (default
+`artifacts/sessions/game.log`, one per game), records each line with its tick:
 
 - issued and rejected commands
 - pause, step, restart and speed changes, and failed session saves
@@ -45,7 +45,7 @@ The debug log `viewer.log`, written beside the session export (default
 It is presentation only and never enters the world. Synthetic evidence: `log::tests`.
 
 A new game, a load or a restart keeps the previous game's session: its scenario,
-`viewer.log`, `perf.log`, `loaded.sav` and `trace.log` move into a folder beside them
+`game.log`, `perf.log`, `loaded.sav` and `trace.log` move into a folder beside them
 named by the local time (`artifacts/sessions/20261220-124547/`). Kept sessions are
 never deleted.
 
@@ -57,7 +57,7 @@ shot it fires (aim point, victim and where the victim stands). It reports a mark
 object whose replayed line differs from the live one, which means the replay diverged:
 
 ```bash
-cargo test --profile checked --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
+cargo test --profile checked --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
 ```
 
 The frame timing log `perf.log` sits beside it (also one per game). A redraw
@@ -114,13 +114,13 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Radar click | With nothing selected, or the default scheme's right / alternate scheme's left button: look there. Otherwise fire an armed position power there, attack-move with Attack Move armed, else move (`LeftHUDInput`) |
 | Mouse at the window edge, arrows, right drag | Scroll at the options' scroll speed (`LookAtTranslator`) |
 | Keypad 4/6, 8/2, 5; middle drag / click; wheel | Rotate, zoom, reset the camera angle and zoom; rotate / reset; zoom |
-| Ctrl+Shift+F | Viewer: spectate, dropping the fog (no gameplay effect) |
-| Ctrl+Shift+G | Viewer: toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
-| P or Pause | Viewer: pause/resume |
-| Period | Viewer: pause and advance exactly one simulation tick |
-| Ctrl+Shift+M | Viewer: mark something odd under the cursor in the debug log (above) |
-| Ctrl+Shift+R | Viewer: restore initial world, RNG, command cursor and indicators |
-| Minus / Plus | Viewer: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
+| Ctrl+Shift+F | Game client: spectate, dropping the fog (no gameplay effect) |
+| Ctrl+Shift+G | Game client: toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
+| P or Pause | Game client: pause/resume |
+| Period | Game client: pause and advance exactly one simulation tick |
+| Ctrl+Shift+M | Game client: mark something odd under the cursor in the debug log (above) |
+| Ctrl+Shift+R | Game client: restore initial world, RNG, command cursor and indicators |
+| Minus / Plus | Game client: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
 | Escape, options button | Open/close the quit menu, which pauses the game; Escape first closes diplomacy or the options menu |
 
 A letter matching a visible command button is that button's hotkey first. Escape no
@@ -216,9 +216,9 @@ the way `W3DDisplay::takeScreenShot` reads the front buffer. A surface that cann
 copied from saves nothing.
 
 While focused, the window confines the visible cursor so holding it against an edge
-keeps panning the camera. Alt-Tab releases it; returning to the viewer confines it
+keeps panning the camera. Alt-Tab releases it; returning to the game client confines it
 again. Losing focus also clears held camera keys, drags and modifiers and stops edge
-panning. If the desktop cannot confine the cursor, the viewer logs the error and
+panning. If the desktop cannot confine the cursor, the game client logs the error and
 continues. Desktop confinement passed user review (local integration); headless
 tests do not exercise the window system.
 
@@ -250,7 +250,7 @@ approximations of W3D's. `camera::tests`, `look_at::tests`, `scene::tests`.
 ## Playing
 
 ```bash
-cargo run --release -p rgenerals-viewer -- scenarios/skirmish-play-usa.json
+cargo run --release -p rgenerals-game -- scenarios/skirmish-play-usa.json
 ```
 
 You are USA (south) against the stock USA AI on Tournament Desert. The camera starts
@@ -386,7 +386,7 @@ a model draw too; trees and bushes use W3DTreeDraw ([TERRAIN](TERRAIN.md#trees-a
 
 ## Game shell
 
-Without a scenario the viewer opens the original shell; with one it starts the game at
+Without a scenario the game client opens the original shell; with one it starts the game at
 once, as `-file` does. Either way a finished or exited game shows the score screen,
 then the main menu. The shell runs its windows at 30 frames per second with
 WindowTransitions.ini's groups (`GameWindowTransitionsHandler`), over the shell map
@@ -410,7 +410,7 @@ instead. Evidence: local integration
   (Bink 1 video and DCT audio, ported from FFmpeg's decoder and checked against its
   output: local integration `movies::stock_movies_decode_like_ffmpeg`). Frames show
   on the movie's own clock; its sound plays once at the speech volume
-  (`(speech x 0.8 x 100) + 1` percent). Without a scenario the viewer first plays
+  (`(speech x 0.8 x 100) + 1` percent). Without a scenario the game client first plays
   the intro (`GameClient::update`): EALogoMovie, holding its last frame with
   GUI:EACopyright under it for at least 5 seconds in all and 3 with the copyright
   (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell map's
@@ -639,7 +639,7 @@ world validation and observation between hosts. Playback schedules exact
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones
 the initial world. Animation advances from observed ticks, independent of redraws.
 Map scenarios specify absolute world Z for initial actors. Authors can obtain it
-with `rgenerals assets terrain --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
+with `rgenerals-cli assets terrain --point X Y`. The game client keeps the authoritative Z instead of silently adjusting a
 misplaced actor.
 
 ### Saves
@@ -659,7 +659,7 @@ queues a human player's orders live into a stock match against the USA AI, write
 recorded list into the scenario as JSON text, reads it back and runs it in a fresh
 world to the same checksum every 500 frames.
 
-The viewer keeps saves in `artifacts/Save/` as `findNextSaveFilename` names them (the
+The game client keeps saves in `artifacts/Save/` as `findNextSaveFilename` names them (the
 lowest free `NNNNNNNN.sav`): three JSON lines, the SaveGameInfo (description, local
 date, the map's leaf name; the world dict's `mapName` is not read), the setup scenario
 and the world. The quit menu's Save/Load opens PopupSaveLoad.wnd
@@ -687,7 +687,7 @@ session scenario with the recorded messages and the last frame as its tick limit
 is rewritten with the session (below). A single player or skirmish game also records
 its view location once a frame when it changed (LookAtTranslator's
 MSG_SET_REPLAY_CAMERA with SaveCameraInReplays; the logic ignores it). A replay plays
-that scenario (`playbackFile`): the viewer's own commands are dropped
+that scenario (`playbackFile`): the game client's own commands are dropped
 (`cullBadCommands`), the local player is ReplayObserver (startNewGame in GAME_REPLAY:
 the map revealed, the radar forced on, the observer bar) with the camera starting at
 the recorded player's spot, and the recorded last frame ends the game to the score
@@ -722,12 +722,12 @@ angle (else a circle of the major radius), raised to its height, each extent at 
 collision types themselves (the selectable and structure filters stand in for
 PICK_TYPE). `stock_picking_hits_drawn_geometry` (local integration) checks a Ranger's
 box and a Crusader's hull and barrel. The local player
-owns the first non-map object. The viewer keeps the session scenario (default
+owns the first non-map object. The game client keeps the session scenario (default
 `artifacts/sessions/session.json`, `--export` overrides) as the latest session only:
 it rewrites the file at start, every 10 s of game time, after a restart and on exit,
 with the messages so far and the tick reached as its tick limit. It drops the
 source's review and expectations; replay it with
-`target/release/rgenerals sim run artifacts/sessions/session.json`, or through the frame
+`target/release/rgenerals-cli sim run artifacts/sessions/session.json`, or through the frame
 path with [Frame cost](#frame-cost).
 
 Model animation and condition states: [MODELS](MODELS.md#condition-models).
@@ -968,7 +968,7 @@ the portrait show each rider's rank chevron (`calculateVeterancyOverlayForObject
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
 visible live warehouses report them, so fogged buildings cannot reveal harvesting.
 Source-derived/local integration evidence: `wnd::tests`, `scene::tests`, `radar::tests` and
-the installed viewer preparation, which checks WND hit regions, the radar image, center
+the installed game client preparation, which checks WND hit regions, the radar image, center
 look and stock radar priorities, scheme and portrait art, border types,
 descriptions and supply cash, and that HUD preparation leaves the authoritative checksum
 unchanged.
@@ -990,7 +990,7 @@ In a game the detail and resolution combo boxes are disabled. The resolution box
 lists the window's size as its only mode, and the anti-aliasing box lists
 `GUI:AntiAliasing0`-`2`.
 
-The viewer draws by these settings: MaxParticleCount caps new particles, the shadow
+The game client draws by these settings: MaxParticleCount caps new particles, the shadow
 volumes, shadow decals (DoShadow trees included), cloud and light map stages and tree
 sway turn off with theirs, and BuildingOcclusion turns the behind-building markers
 off. A new MaxTankTrackEdges, MaxTankTrackOpaqueEdges or MaxTankTrackFadeDelay clears
@@ -998,7 +998,7 @@ the laid tank tracks and sets their length, opaque part and fade
 (`TerrainTracksRenderObjClassSystem::setDetail`). With extra animations off
 (`m_useDrawModuleLOD`), a building's draw modules whose MinLODRequired is above the
 static level (the stock MEDIUM build-up scaffolds and animated parts) are not drawn at
-Low; the original decides this when a drawable is made, the viewer each frame. Smooth
+Low; the original decides this when a drawable is made, the game client each frame. Smooth
 water edges switch the standing water between the shoreline's soft destination-alpha
 blend and the plain alpha blend. Particle systems with a `SMUD` texture (the Microwave Tank's
 MicrowaveEmitter and GPSMicrowaveScambler) are the heat effects' screen smudges and
@@ -1014,12 +1014,12 @@ level's fluff ([OBJECTS](OBJECTS.md)): with props off its trees and shrubs are
 skipped, and at High, or at Custom with shadow volumes, its removable fluff is made as
 logic objects; a skirmish, being multiplayer, keeps trees and client fluff. Gamma
 changes nothing in a window, as in the original (`W3DDisplay::setGamma` returns when
-windowed, and the viewer always is). Anti-aliasing is only saved, as in the
+windowed, and the game client always is). Anti-aliasing is only saved, as in the
 original (nothing reads `m_antiAliasBoxValue`), and saveOptions never reads the
 unlock-FPS box, so accepting keeps the FPS limit. Saved only, with no effect in the
-viewer: dynamic LOD (the viewer always draws at the VERY_HIGH dynamic level that
+game client: dynamic LOD (the game client always draws at the VERY_HIGH dynamic level that
 turning it off forces) and texture reduction (`WW3D::Set_Texture_Reduction`; the
-viewer loads each texture once and never reloads it). Synthetic
+game client loads each texture once and never reloads it). Synthetic
 evidence: `scene::tests::video_panel_picks_the_detail_and_advanced_options`,
 `display::tests`, `tracks::tests::detail_sets_track_lengths_and_fade` and
 `particles::tests::volume_particles_draw_six_layers_toward_the_camera`; local
@@ -1031,7 +1031,7 @@ map's props (`installed_team_preparation::shell_map_props_follow_the_detail_leve
 
 ## Audio
 
-The viewer plays the stock sounds, speech and music through the default output device
+The game client plays the stock sounds, speech and music through the default output device
 (`rodio`; without a device it prints `audio disabled` and stays silent). Sound is
 presentation only: it observes finished logic frames, the script engine's music state and
 accepted commands, and never feeds back into the world. `mixer` stands in for the Miles
@@ -1075,7 +1075,7 @@ Stock Raptor data leaves DeathLoopSound commented out, so it has no extra fallin
 Approximations: LowPassCutoff uses a software one-pole filter in place of Miles'
 occlusion curve; the 3-D provider's rolloff and pan are a stereo model of Miles' 3-D
 sample; `processPlayingList` runs once per rendered frame; random choices use a
-viewer-local generator, not the audio random stream; streams ignore PitchShift as Miles
+client-local generator, not the audio random stream; streams ignore PitchShift as Miles
 does. Money, rank, veterancy,
 disabled state and superweapon timers are read once per rendered frame, so a deposit and
 a withdrawal in the same frame sound as their net change; promotions ignore stealth;
@@ -1172,7 +1172,7 @@ Enemy undetected stealth suppresses FireFX unless the weapon opts in, the source
 is disguised or it is a mine, following `WeaponTemplate::fireWeaponTemplate`.
 
 Approximations: presentation advances at logic-frame boundaries; random choices use
-a viewer-local generator. Tracers and lasers are camera-facing ribbons; streaks
+a client-local generator. Tracers and lasers are camera-facing ribbons; streaks
 lack the StreakRenderer's intersection merging. Beam heights use the source's
 500-unit vertical segments. Missing model bones fall back to the object's origin.
 A VOLUME_PARTICLE system (the Microwave Tank's MicrowaveLenzflare) draws
@@ -1181,7 +1181,7 @@ first-particle size × 0.1 / 6 toward the camera
 (`particles::tests::volume_particles_draw_six_layers_toward_the_camera`).
 
 Not reached: DRAWABLE and SMUDGE Type particles (only CarCrushGlassDebris is DRAWABLE,
-and nothing names it; the stock heat haze comes from `SMUD` textures), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
+and nothing names it; the stock heat haze comes from `SMUD` textures), the FPS-driven DynamicGameLOD below VeryHigh (the game client stays at VeryHigh,
 whose MinParticlePriority WEAPON_EXPLOSION skips nothing), script FX (no stock
 skirmish script creates any) and crate FX (Crate.ini comments out every ExecuteFX).
 `BoneFXUpdate` with `BoneFXDamage` plays, for the current body damage state, its
@@ -1286,7 +1286,7 @@ integration `particles::w3d::stock::stock_water_spray_emits_while_it_lives` and
 `w3d::emitter::tests::stock_hydrant_emitter_decodes` (rgenerals-assets). Not ported:
 camera culling stopping an off-screen emitter, the predictive particle LOD, and the
 line and line-group render modes and blur times (no stock emitter uses them); the
-random tables use the viewer's generator. EXDrtExp01 and EXLeafFall load the same way,
+random tables use the game client's generator. EXDrtExp01 and EXLeafFall load the same way,
 but no INI names them.
 
 ## Weather
@@ -1303,7 +1303,7 @@ particle systems as alpha-blended camera-facing squares in SnowTexture. Point sp
 are SnowPointSize times the view's pixel height over their distance, clamped to
 SnowMinPointSize..SnowMaxPointSize pixels; with SnowPointSprites off they are
 SnowQuadSize quads swayed in view space. The original culls emitter sub-boxes against
-the frustum and the terrain's visible box; the viewer culls each flake. Evidence:
+the frustum and the terrain's visible box; the game client culls each flake. Evidence:
 source-derived `snow::tests::flakes_fall_from_the_ceiling_and_wrap_in_the_box` and
 local integration `snow::tests::stock_map_ini_turns_on_the_weather`.
 
@@ -1326,14 +1326,14 @@ The list is empty.
 
 ## Frame cost
 
-Evaluate viewer performance headlessly, in the release build the user plays. This stock
+Evaluate game client performance headlessly, in the release build the user plays. This stock
 AI-versus-AI skirmish runs the live CPU frame path and its GPU write decisions,
 printing per-phase milliseconds, write volume and the slowest frame's top phases
 every 30 s of game time, and failing when the deterministic write budget is
 exceeded:
 
 ```bash
-cargo test --release --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
+cargo test --release --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
 ```
 
 For the GPU side, the same skirmish is drawn through `Renderer::draw` into an
@@ -1342,18 +1342,18 @@ every frame. It prints the CPU phases plus encode, upload, submit (which include
 wgpu's `CommandEncoder::finish`) and gpu (the wait):
 
 ```bash
-cargo test --release --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
+cargo test --release --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
 ```
 
-To reproduce a viewer session, replay the session the viewer keeps (the latest
+To reproduce a game client session, replay the session the game client keeps (the latest
 session, to the tick it reached; [Input path](#input-path)) through the same
 frame path and offscreen draw, comparing its phases with that session's `perf.log`:
 
 ```bash
-cargo test --release --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
+cargo test --release --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
 ```
 
-The simulation alone (no viewer) has its own step-cost test: two hard stock AIs
+The simulation alone (no game client) has its own step-cost test: two hard stock AIs
 fight for ten game minutes while the host times each `World::step`, printing every
 game minute the objects, the average and slowest step and the most pathfind cells
 one frame searched:
@@ -1369,8 +1369,8 @@ test binary, then record it from the crate directory (installed tests find
 `assets/` from there):
 
 ```bash
-RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rgenerals-viewer --bin rgenerals-viewer --no-run --message-format=json | jq -r 'select(.executable) | .executable'
-cd crates/rgenerals-viewer && samply record --save-only -o ../../target/profile.json.gz <binary> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
+RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rgenerals-game --bin rgenerals-game --no-run --message-format=json | jq -r 'select(.executable) | .executable'
+cd crates/rgenerals-game && samply record --save-only -o ../../target/profile.json.gz <binary> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
 samply load target/profile.json.gz
 ```
 

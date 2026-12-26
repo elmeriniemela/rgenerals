@@ -1265,9 +1265,9 @@ mod installed_network {
         assert_eq!(p.beacons.entry, None);
     }
 
-    /// Local integration (TheNetwork in the viewer): two viewers' playbacks of one LAN
+    /// Local integration (TheNetwork in the game client): two game clients' playbacks of one LAN
     /// game, each with its own seat and UDP socket on 127.0.0.x. A selection one
-    /// viewer sends through `input::send` reaches both worlds on the same frame, and
+    /// game client sends through `input::send` reaches both worlds on the same frame, and
     /// the frames keep equal logic CRCs without a desync. A chat line from one
     /// shows on the other in the sender's color.
     #[test]

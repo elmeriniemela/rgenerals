@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rgenerals-assets", "crates/rgenerals-compat", "crates/rgenerals-cli", "crates/rgenerals-sim", "crates/rgenerals-scenario", "crates/rgenerals-viewer"]
+members = ["crates/rgenerals-assets", "crates/rgenerals-compat", "crates/rgenerals-cli", "crates/rgenerals-sim", "crates/rgenerals-scenario", "crates/rgenerals-game"]
 resolver = "3"
 
 [workspace.package]

@@ -1,5 +1,5 @@
 //! Save games and replays in rgenerals's own JSON formats (D32: not the original `.sav`
-//! xfer blocks or `GENREP` files), under the viewer's user data in `artifacts/`:
+//! xfer blocks or `GENREP` files), under the game client's user data in `artifacts/`:
 //! `Save/NNNNNNNN.sav` as GameState names them, and `Replays/<name>.rep` with
 //! RecorderClass's "Last Replay" `00000000.rep`. A save is three JSON lines: its
 //! SaveGameInfo, the setup scenario and `World::save`; a replay two: its header and

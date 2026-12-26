@@ -1,7 +1,7 @@
 //! `GameWindowTransitionsHandler` with its WindowTransitions.ini groups and the
 //! transition styles the shell and the quit menu use (GameWindowTransitionsStyles):
 //! each style hides and shows its window frame by frame and draws its flash, fade or
-//! scale over the layouts. See docs/VIEWER.md#game-shell.
+//! scale over the layouts. See docs/GAME.md#game-shell.
 use crate::render::Canvas;
 use crate::scene::{Skin, rect, three_piece};
 use rgenerals_scenario::templates::ControlBar;

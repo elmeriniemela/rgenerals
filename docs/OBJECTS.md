@@ -63,7 +63,7 @@ and consumes the original offset draw, including stub AI subclasses. Not ported:
 - client Drawable construction (e.g. `W3DPoliceCarDraw`'s client random draw);
 - upgrades given in constructors.
 
-`rgenerals sim factory` creates all 2,115 stock templates in one world
+`rgenerals-cli sim factory` creates all 2,115 stock templates in one world
 and reports ported and stub counts per module type; delegated and client-only
 modules count as ported.
 
@@ -168,7 +168,7 @@ re-baselined.
 
 ## Skirmish start
 
-A scenario's `skirmish` table is the lobby ([VIEWER](VIEWER.md#game-shell) writes one):
+A scenario's `skirmish` table is the lobby ([GAME](GAME.md#game-shell) writes one):
 starting cash, the superweapon limit and, per slot, a player, the human's name, a
 PlayerTemplate, a 1-based start position, a `MultiplayerColor` and a team. An absent
 template, start or color is Random: `lobby::resolve` follows
@@ -210,7 +210,7 @@ acquisition follows the subset in [ATTACK](ATTACK.md#idle-acquisition-and-return
 locomotor/pathfinder boundary. AI_ATTACK_OBJECT wraps the child aim/fire machine,
 returns idle after a kill or a child-machine failure.
 [ATTACK](ATTACK.md) describes the original state path. Boundary notes are diagnostic
-and excluded from checksums. CLI/viewer headless reports compare AI and selection
+and excluded from checksums. CLI/game client headless reports compare AI and selection
 state at every tick as well as checksums, conditions and pose preparation. The HUD
 shows commands, AI badges and reached boundaries; it claims no original UI parity.
 
@@ -233,7 +233,7 @@ then `objectVeterancy` (setVeterancyLevel of a trainable object),
 `objectEnabled`/`objectPowered` (script disable bits),
 `objectUnsellable`/`objectTargetable` (selling and neutral targeting), `objectSelectable`
 (setSelectable: `m_isSelectable`, which otherwise is the template's SELECTABLE; group
-selection and the viewer's picking read `isSelectable`), `objectAggressiveness`
+selection and the game client's picking read `isSelectable`), `objectAggressiveness`
 (setAttitude after creation: Tournament Desert's civilian vehicles sleep,
 `skirmish::skirmish_start`), and, before the initial health, `objectMaxHPs`
 (setMaxHealth: the maximum and InitialHealth, the current health clipped to it),
@@ -250,7 +250,7 @@ move and occupy pathfinder cells like scenario units. Unknown owner teams fall b
 the neutral default team. Skirmish side relationships follow
 [SCRIPTS](SCRIPTS.md#players-and-teams). A multiplayer game keeps trees on and forces
 fluff to props; a `map_sides` game takes `"map_props": {"trees", "fluff_to_props"}`,
-which the viewer derives from the detail settings (props, and fluff as logic objects
+which the game client derives from the detail settings (props, and fluff as logic objects
 at High or at Custom with shadow volumes). Local integration:
 `installed_team_preparation::shell_map_props_follow_the_detail_level`. A standalone
 map-object world without `map_sides` refuses allies/enemies strings and keeps map players neutral to every
@@ -285,9 +285,9 @@ infantry velocity. Destruction unregisters modules, partition, occupancy and goa
 
 Synthetic timing/draw/filter and lifecycle tests cover
 this subset; `combat::ranger_move_attack` covers corpse removal.
-Headless viewer checks retain survivor tracks by ID and verify the first DYING
+Headless game client checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
-core. Random clip choice, FX and sounds are the [viewer's](VIEWER.md); HLOD level
+core. Random clip choice, FX and sounds are the [game client's](GAME.md); HLOD level
 switching, which changes draw cost only, is not ported.
 
 ## AI state-machine construction draws
@@ -392,7 +392,7 @@ response. Shockwave stun is in [ATTACK](ATTACK.md#weapons-armor-and-damage). Lan
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
 times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks draw
-with their full tumbling transform; [VIEWER](VIEWER.md#particles) owns debris clips.
+with their full tumbling transform; [GAME](GAME.md#particles) owns debris clips.
 
 `ApplyRandomForce` kicks the primary object's PhysicsBehavior with `calcRandomForce`,
 then replaces its yaw, roll and pitch rates with draws within ±SpinRate. The force
@@ -514,7 +514,7 @@ finds. These hooks record events:
 Garrisons cleared by a kill inside count for the occupant's player, and those cleared by
 a projectile count for the launcher's player.
 
-On the score screen, the viewer's `calculateAcademyAdvice` adds the client counts (drag
+On the score screen, the game client's `calculateAcademyAdvice` adds the client counts (drag
 selections, control groups, double click guard orders and the alternate mouse
 setting). It picks one tip, uniformly by client random, from the first of three tiers
 that has an applicable one, and shows it in ListboxWarschoolAdvice. The guard tip always
@@ -588,7 +588,7 @@ the projected building width and length at 25-unit spacing, including the edges;
 FINAL OCLs occur at each damage line and at completion. The original lateral-coordinate
 quirk is retained. Completed rubble faces the fall direction and remains in place.
 Collapse offsets and falling matrices are authoritative saved state, supplied to the
-viewer independently of presentation timing.
+game client independently of presentation timing.
 
 Source-derived synthetic `objects::structure_collapse_phases_keep_rubble_and_restore_in_flight`
 checks phase timing, retained rubble and restore during collapse. Local stock-data gameplay
@@ -597,7 +597,7 @@ checks phase timing, retained rubble and restore during collapse. Local stock-da
 killing a nearby Ranger while one outside its fall survives. A NAMED_SET_TOPPLE_DIRECTION
 direction replaces the fall direction (`ScriptEngine::adjustToppleDirection`). The finished topple or
 collapse refreshes the body particle systems at the POST_COLLAPSE model's bones and
-stops BoneFX in the viewer ([VIEWER](VIEWER.md#particles)).
+stops BoneFX in the game client ([GAME](GAME.md#particles)).
 
 ## Damage states
 
@@ -617,7 +617,7 @@ OBJECT_STATUS_NO_COLLISIONS (collisions skip it). Its rubble geometry height
 user, and rubble neither collides nor is targeted. TransitionDamageFX only plays FX lists and
 particle systems (no stock TransitionDamageFX creates an OCL; one that does stays a
 stub), and KeepObjectDie does nothing, so the factory counts them as ported
-client-only modules; the viewer presents TransitionDamageFX ([VIEWER](VIEWER.md#particles)). An object no die module destroys stays dead in place, as in the original;
+client-only modules; the game client presents TransitionDamageFX ([GAME](GAME.md#particles)). An object no die module destroys stays dead in place, as in the original;
 a death records a boundary only when the object carries an unported die module.
 TechBuildingBehavior's death hands the wreck to the neutral player (`setTeam`, then the
 new owner's capture score); its CAPTURED condition and pulse FX are client side
@@ -679,7 +679,7 @@ pick the car's crushed models (`movement::crusader_crushes_a_car`).
 FlameDamageExpiration) sets the object aflame for AflameDuration, dealing AflameDamageAmount every
 AflameDamageDelay as flame damage; BurnedDelay marks it burned so it never lights again. The
 drawable takes MODELCONDITION_AFLAME while it burns and SMOLDERING once burned (never cleared),
-so a burning tree shows its flame bones and then its charred model. The viewer tints burning
+so a burning tree shows its flame bones and then its charred model. The game client tints burning
 objects. `FireSpreadUpdate` sleeps until its object lights, then every
 MinSpreadDelay to MaxSpreadDelay frames while aflame creates OCLEmbers and sets the closest
 unburned, uncontained flammable object within SpreadTryRange (center distance) alight.

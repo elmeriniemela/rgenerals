@@ -1678,7 +1678,7 @@ fn special_power_press(
 }
 
 /// The source scenario with the session's full command list, ending at the tick
-/// reached; `rgenerals sim run` replays it to the same checksums, and a replay file holds
+/// reached; `rgenerals-cli sim run` replays it to the same checksums, and a replay file holds
 /// it.
 pub fn session(source: &serde_json::Value, player: &Playback) -> serde_json::Value {
     let core = player.world.core();

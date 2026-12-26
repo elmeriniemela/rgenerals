@@ -1,4 +1,4 @@
-//! Where sounds start (presentation only, docs/VIEWER.md#audio): the original
+//! Where sounds start (presentation only, docs/GAME.md#audio): the original
 //! `addAudioEvent` and `Eva::setShouldPlay` call sites, observed through each logic
 //! frame's outputs (shots, notices, FX), the state the client reads each frame (power,
 //! money, rank, veterancy, disabled state, superweapon timers) and the local player's

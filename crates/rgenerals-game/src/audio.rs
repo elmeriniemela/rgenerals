@@ -1,5 +1,5 @@
 //! Sound, speech and music as the original's AudioManager, SoundManager and
-//! MilesAudioManager decide them (presentation only, docs/VIEWER.md#audio): event
+//! MilesAudioManager decide them (presentation only, docs/GAME.md#audio): event
 //! definitions, AudioEventRTS copies, the request list, the playing 2-D, 3-D and stream
 //! lists, limits, priorities and sample counts, loops, Attack/Decay portions, fades and
 //! the microphone. `mixer` stands in for the Miles device. Nothing here feeds back into

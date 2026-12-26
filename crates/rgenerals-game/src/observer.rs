@@ -1,7 +1,7 @@
 //! The observer command bar (`ControlBarObserver.cpp`): an inactive local player's
 //! list of the game's players and the info window of the one it looks at, whose
 //! money, power and local sounds the interface then follows. See
-//! docs/VIEWER.md#stock-interface.
+//! docs/GAME.md#stock-interface.
 use crate::playback::Playback;
 
 /// ControlBar.wnd's MAX_BUTTONS player rows.

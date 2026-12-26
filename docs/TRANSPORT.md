@@ -23,7 +23,7 @@ building its Humvee is ordered to attack.
 | Held orders | `Object::isMobile` (not IMMOBILE, not disabled; DISABLED_HELD counts): a rider ignores move, attack-move, follow-path, hunt, guard, attack-area and enter orders, so a script wave's riders stay idle and its team goes idle with the transport | `is_mobile` |
 | Container dies | `OpenContain::onDie` (DieMux): `processDamageToContained` (UNRESISTABLE share of max health, BURNED or NORMAL death, kill at 100%), `TransportContain::killRidersWhoAreNotFreeToExit`, `removeAllContained` with `scatterToNearbyPosition` (two draws) | `contain_on_die`, `rider_free_to_exit`, `scatter_to_nearby_position` |
 | Evacuate | MSG_EVACUATE `groupEvacuate` -> `orderAllPassengersToExit` -> `aiExit` | `Message::Evacuate`, `Ai::exit_object` |
-| Exit one | EXIT_CONTAINER buttons hold the riders in contain order up to `getContainMax` (the rest disabled, `populateCommand`); MSG_EXIT: the single selected container, the player's own rider, temporary lock released, `aiExit` | `Message::Exit`, viewer `command_slots` |
+| Exit one | EXIT_CONTAINER buttons hold the riders in contain order up to `getContainMax` (the rest disabled, `populateCommand`); MSG_EXIT: the single selected container, the player's own rider, temporary lock released, `aiExit` | `Message::Exit`, game client `command_slots` |
 | Container sold | `GarrisonContain::onSelling` removes occupants immediately; `OpenContain::onSelling` orders exits | `contain_on_selling`; stock-data `selling_garrison_releases_occupants` |
 | Exit | `AIExitState`: `isExitBusy` (ExitDelay, DelayExitInAir), `reserveDoorForExit` (`validMovementTerrain` on the container's layer), `exitObjectViaDoor` (ExitStartNN/ExitEndNN bones cycling, missing bones fall back to the container position, the rider takes the container's layer, `adjustToPossibleDestination`, `aiFollowPath`, goals on `getLayerForDestination`); a transport on a bridge deck unloads onto it (`transport::humvee_unloads_onto_a_bridge_deck`) | AI_EXIT, `exit_via_door` |
 
@@ -40,7 +40,7 @@ inherit that setter. `OpenContain::exitObjectViaDoor` sets `DOOR_1_OPENING` for
 `DoorOpenTime`, then `update` replaces it with the latched `DOOR_1_CLOSING`.
 Zero duration leaves door conditions alone, as required by payload transports.
 These authoritative conditions feed primary and plain auxiliary draw bindings.
-Source-derived local integration: the headless viewer test
+Source-derived local integration: the headless game client test
 `transport_conditions_follow_loading_doors_and_rappel_exit` checks boarding,
 last-passenger exit and the Chinook/Humvee door closing latches.
 
@@ -211,7 +211,7 @@ building kills up to two enemy occupants. Killing two also kills the attacker;
 otherwise it enters if capacity permits, or scatters to ground and follows an
 exit path. Destruction of the target during descent redirects the rider to terrain.
 Entry sets `RAPPELLING`; every exit, including interruption, clears it. The shared
-draw binding selects the stock Ranger's rappel animation. The headless viewer
+draw binding selects the stock Ranger's rappel animation. The headless game client
 test `transport_conditions_follow_loading_doors_and_rappel_exit` checks normal
 completion and transport disappearance during descent.
 
@@ -223,7 +223,7 @@ These are stock-data `play` tests, not stock-executable comparisons.
 
 A Ranger who kills defenders plays his UnitSpecificFX CombatDropKillFX on the building
 (`getPerUnitFX`; twice in `chinook_combat_drop_occupied_building`).
-The viewer draws each rope with [W3DRopeDraw](VIEWER.md#particles). Not ported:
+The game client draws each rope with [W3DRopeDraw](GAME.md#particles). Not ported:
 bridge landing layers. Ropes use pristine model bones rather than animation-dependent
 bone transforms.
 
@@ -327,10 +327,10 @@ players; a player may not order an attack on it; capture and hacking refuse it
 Spectre and command-button hunts treats a stealth-held container under an enemy
 apparent owner as stealthed. Another player's units may still enter a stealth-held
 building without a capacity check (`canEnterObject`), and on contact every rider of
-another player is detected and ordered out (`OpenContain::onCollide`). The viewer
+another player is detected and ordered out (`OpenContain::onCollide`). The game client
 draws such a building, on the radar too, in its apparent owner's color, and its
 GARRISONED model only for a detected first rider or the real owner's allies. Evidence:
-`transport::a_stealth_garrison_passes_for_its_neutral_owner` and the viewer's
+`transport::a_stealth_garrison_passes_for_its_neutral_owner` and the game client's
 `stealth_garrison_keeps_its_neutral_look_for_enemies`.
 
 ### Mobile garrisons and initial rosters

@@ -34,7 +34,7 @@ CLI inventories.
 2. Measure progress cheaply:
    - Commit history since the last review (`git log --oneline`, `--stat`):
      which subsystems each commit added, and how many commits per milestone.
-   - Module coverage: `rgenerals sim factory`
+   - Module coverage: `rgenerals-cli sim factory`
      reports ported and stub counts per module type. Weigh stubs by how many
      stock templates use them.
    - Original source size of what is ported versus what is not, using

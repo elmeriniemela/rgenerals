@@ -37,7 +37,7 @@ output is stale; a Rust test compares the source hash.
 ## Report
 
 ```bash
-target/release/rgenerals assets scripts
+target/release/rgenerals-cli assets scripts
 ```
 
 Per player: scripts, groups and the condition/action types used; overall: types used and
@@ -375,7 +375,7 @@ after completion. Host-prepared products whose movement is unsupported stay name
 capability boundaries and cannot silently disappear from a team's required counts.
 Synthetic tests cover priorities/limits, money/factory rejection, recruitment,
 required/optional completion, timeout/disband, callback timing and clone identity;
-installed checks cover qualified composition and CPU-only viewer preparation of a
+installed checks cover qualified composition and CPU-only game client preparation of a
 synthetic stock skirmish. This is source-derived/stock-data evidence, not executable
 verification. Trained teams guard their perimeter polygons and launch their attack
 sequences.
@@ -546,7 +546,7 @@ projectiles, inert things and mines. Evidence: `skirmish::script_team_attacks_an
 
 ### Reached boundaries of the stock USA AI
 
-Tournament Desert, USA against an idle player 1 for 54,000 frames (`rgenerals sim run
+Tournament Desert, USA against an idle player 1 for 54,000 frames (`rgenerals-cli sim run
 --notes`) reaches no script or team boundary, and every SkirmishAmerica condition,
 action and team field has a mapping.
 
@@ -784,7 +784,7 @@ timer. Both run `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE` (120) frames in
 `ScriptEngine::update`, which runs no script while the game ends; the end timer then
 sends MSG_CLEAR_GAME_DATA (`Ending::game_over`). SPEECH_PLAY queues its dialog event
 for the client, and ENABLE_OBJECT_SOUND/DISABLE_OBJECT_SOUND toggle the named object's
-ambient sound ([VIEWER](VIEWER.md#audio)). `skirmish::player_defeats_the_usa_ai` checks the game ends.
+ambient sound ([GAME](GAME.md#audio)). `skirmish::player_defeats_the_usa_ai` checks the game ends.
 
 `cachePlayerPtrs` leaves observers (FactionObserver players, which a LAN lobby's
 observer slots play) out of the participants, so a local observer has no local player
@@ -820,7 +820,7 @@ recharges and completes only through `SpecialPowerCompletionDie`: the dying obje
 completes it when `DeliverPayloadNugget` made the object the first formation's transport,
 or the first item of a payload type in it. `TEAM_HUNT_WITH_COMMAND_BUTTON` hunts without
 the button. `MUSIC_SET_TRACK` records the track, its frame and the fade flags for the client
-(`ScriptEngine` music state; the viewer streams it). `MUSIC_TRACK_HAS_COMPLETED` is true
+(`ScriptEngine` music state; the game client streams it). `MUSIC_TRACK_HAS_COMPLETED` is true
 once the track has played its file length the given number of times: the scenario
 loader reads each named track's MP3 length from its header (Xing/VBRI frame count, else
 the CBR byte count), so the condition never waits on the audio device. `<Local Player>`
@@ -848,7 +848,7 @@ The stock maps' other script calls:
   custom colors join the recolored house texture layers at load.
 - **DISABLE_INPUT and ENABLE_INPUT** set the same input flag as the game's end:
   mouse commands and keys other than Escape are ignored. As `doDisableInput` does,
-  the viewer then deselects the local player's units, leaves attack-move and
+  the game client then deselects the local player's units, leaves attack-move and
   waypoint modes, stops scrolling and rotating, and hides the cursor until
   ENABLE_INPUT (its own menus and the shell show it).
 - **COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE and COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT** set
@@ -915,11 +915,11 @@ The stock maps' other script calls:
   0 restores the lobby's. **SOUND_ENABLE_ALL** clears every volume override.
   **SOUND_REMOVE_TYPE** stops the playing events of a name, and
   **SOUND_REMOVE_ALL_DISABLED** stops those at a volume of 0.
-- The viewer draws the whole terrain and culls models by their bounding spheres, so
+- The game client draws the whole terrain and culls models by their bounding spheres, so
   **OVERSIZE_TERRAIN** and **RESIZE_VIEW_GUARDBAND** have nothing to widen.
 - **OBJECT_ALLOW_BONUSES** and **PLAYER_EXCLUDE_FROM_SCORE_SCREEN** keep their
   flags. A single-player game's solo difficulty bonuses and score screen side rows
-  ([VIEWER](VIEWER.md#game-shell)) read them.
+  ([GAME](GAME.md#game-shell)) read them.
   Evidence: `panel_flags_building_counts_player_hunt_and_kill`.
 - **NAMED_FACE_WAYPOINT, NAMED_ATTACK_AREA, NAMED_STOP and
   NAMED_GARRISON_SPECIFIC_BUILDING** put the unit on its normal locomotors and then
@@ -992,7 +992,7 @@ The stock maps' other script calls:
   Evidence: `faces_guards_exits_timers_and_power_pauses` and
   `scripted_particle_beam_follows_its_waypoint_path`.
 - **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
-  InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
+  InGameUI calls for the client ([GAME](GAME.md#stock-interface)).
   **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and
   ENABLE/DISABLE_COUNTDOWN_TIMER_DISPLAY** keep InGameUI's named timers in the
   engine state by counter name, so saves keep them, as the original's InGameUI xfer
@@ -1014,15 +1014,15 @@ The stock maps' other script calls:
   ID; the client deselects everything, selects it (as a new selected group),
   plays the sound and, if asked, moves the camera there at once keeping its angle.
 - **AUDIO_OVERRIDE_VOLUME_TYPE and the two restore actions** queue
-  `setAudioEventVolumeOverride` calls. The viewer sets the volume of matching
+  `setAudioEventVolumeOverride` calls. The game client sets the volume of matching
   playing events at once and of later ones as they are added. A restore removes
   the override, and an empty name clears them all.
 - **CAMERA_FADE_ADD, SUBTRACT, SATURATE and MULTIPLY** keep the `ScriptEngine` fade
-  (`setFade`, then `updateFades` each update). The viewer blends a full-screen
+  (`setFade`, then `updateFades` each update). The game client blends a full-screen
   quad with it over the world. Under the HUD it also hides the drawables' icon UI.
 - **SET_INFANTRY_LIGHTING_OVERRIDE and RESET_INFANTRY_LIGHTING_OVERRIDE** follow
   `ScriptActions::doSetInfantryLightingOverride`: set the real scale, or restore
-  GameData's time-of-day scale with -1/reset. The viewer applies it to infantry
+  GameData's time-of-day scale with -1/reset. The game client applies it to infantry
   global diffuse ([MODELS](MODELS.md#usa-lighting-materials-and-textures)). The
   setting survives rgenerals save/resume; a fresh world starts without an override.
   The original process-wide GlobalData override chain can carry it between maps;
@@ -1034,7 +1034,7 @@ The stock maps' other script calls:
   `ScriptActions` resolves their named waypoints or objects. Missing targets do
   nothing; SETUP_CAMERA resolves both waypoints before changing the view. Requests
   retain script order and logic tick in rgenerals saves; movement state stays in the
-  client. The viewer ports `W3DView::setupWaypointPath`,
+  client. The game client ports `W3DView::setupWaypointPath`,
   `moveAlongWaypointPath` and the scalar/rotation updates:
 
   - **MOVE_CAMERA_TO and MOVE_CAMERA_ALONG_WAYPOINT_PATH** use ParabolicEase and
@@ -1160,7 +1160,7 @@ The stock maps' other script calls:
     CAMERA_SET_AUDIBLE_DISTANCE are empty in the original.
   - **SET_VISUAL_SPEED_MULTIPLIER** sets the view's time multiplier; above 1 the
     original runs the logic unlimited and draws one frame in that many, so the
-    viewer runs that many logic frames a drawn frame.
+    game client runs that many logic frames a drawn frame.
     **CAMERA_MOD_SET_FINAL_SPEED_MULTIPLIER** eases a rotation's multiplier from
     its start to the value, blends a path's points toward it by distance (each
     path step takes the blend at its place), or sets it with nothing moving.
@@ -1196,7 +1196,7 @@ The stock maps' other script calls:
   timers. DISABLE and ENABLE_BORDER_SHROUD set the shroud outside the map to clear
   or shrouded. OPTIONS_SET_OCCLUSION_MODE and OPTIONS_SET_DRAWICON_UI_MODE switch the
   behind-building markers and the drawables' icons. OPTIONS_SET_PARTICLE_CAP_MODE is
-  kept but has no effect, because the viewer has no dynamic particle LOD.
+  kept but has no effect, because the game client has no dynamic particle LOD.
 - **TEAM_WANDER** gives each member with an AI SET_WANDER, then AI_WANDER from its
   closest waypoint on the path ([MOVEMENT](MOVEMENT.md#civilian-repulsors)). A
   member without one ends the action.
@@ -1212,7 +1212,7 @@ The stock maps' other script calls:
   as in the original. Every object then looks again, and the observer's map reveal
   is redone. The pathfinder keeps the largest boundary's cells. From its next
   queue frame, the new extent bounds human players' paths (processPathfindQueue's
-  logical extent), so md_gla01's intro limo can drive the intro boundary. In the viewer the radar terrain is rebuilt, the camera is limited to
+  logical extent), so md_gla01's intro limo can drive the intro boundary. In the game client the radar terrain is rebuilt, the camera is limited to
   the new border, and the fog texture keeps the largest boundary's size.
 - **NAMED_SET_UNMANNED_STATUS and TEAM_SET_UNMANNED_STATUS** make units
   DISABLED_UNMANNED, idle and deselected on the neutral player's team, as a
@@ -1251,12 +1251,12 @@ The stock maps' other script calls:
     Obstacles stay unpinched obstacles, and bridge-covered cells keep their kind.
   - Rising water deals WATER damage to objects it now covers within the polygon's
     bounding diagonal: on whole seconds, and always on the last step.
-  - The viewer moves the polygon's surface and redraws the shorelines.
+  - The game client moves the polygon's surface and redraws the shorelines.
   - Not ported: the water grid handle and river surfaces, which keep their
     load-time mesh. Cell occupancy also survives the reclassification instead of
     being released (`releaseInfo`).
 - **Radar**: RADAR_DISABLE and RADAR_ENABLE hide and show the radar.
-  REFRESH_RADAR redraws its terrain ([VIEWER](VIEWER.md)).
+  REFRESH_RADAR redraws its terrain ([GAME](GAME.md)).
 - **Audio**:
   - SOUND_PLAY_NAMED plays a logical sound on the unit.
   - SUSPEND_BACKGROUND_SOUNDS and RESUME_BACKGROUND_SOUNDS hold and resume the
@@ -1265,7 +1265,7 @@ The stock maps' other script calls:
     `pauseAmbient` is empty. DEBUG_MESSAGE_BOX and DEBUG_STRING do nothing
     without the script debugger.
   - SHOW_WEATHER hides or shows the map's falling weather (`SnowManager::setVisible`,
-    [VIEWER](VIEWER.md#weather)).
+    [GAME](GAME.md#weather)).
 - **CAMEO_FLASH** gives the command button half-second flashes, made even. Every
   tenth client frame a shown button steps its count and toggles the Cameo_push
   overlay (`ControlBar::update`).
@@ -1293,12 +1293,12 @@ The stock maps' other script calls:
 
 The mouse tooltip is not drawn during a fade (`Mouse::drawTooltip`). Evidence:
 - source-derived `scripts::camera_fade_rises_holds_and_falls`
-- source-derived `script_camera::tests` (viewer)
+- source-derived `script_camera::tests` (game client)
 - source-derived `shroud::tests::border_switch_carries_fog_and_sight_over` and
   `team_scripts::tests::map_border_switch_rebuilds_partition_and_shroud`
 - source-derived `team_scripts::tests::unmanned_units_emptied_transports_and_override_relations`
 - source-derived `team_scripts::tests::water_tables_rise_reclassify_and_drown`
 - source-derived `team_scripts::tests::bridge_conditions_see_only_this_frames_changes`
 - source-derived `economy::tests::repair_queue_takes_damaged_structures_and_the_next_dozer`
-- source-derived `scene::tests::cameo_flash_steps_shown_buttons_every_tenth_frame` (viewer)
+- source-derived `scene::tests::cameo_flash_steps_shown_buttons_every_tenth_frame` (game client)
 - local integration `movement::team_wanders_along_a_waypoint_path`

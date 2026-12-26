@@ -1,4 +1,4 @@
-//! EVA, the announcer (`Eva.cpp`; presentation only, docs/VIEWER.md#audio): callers
+//! EVA, the announcer (`Eva.cpp`; presentation only, docs/GAME.md#audio): callers
 //! request a message for the frame (`setShouldPlay`), LowPower is checked from the local
 //! player's power, and each requested message with Eva.ini data starts a check that
 //! waits until it is the highest priority while no EVA speech plays, then plays one of

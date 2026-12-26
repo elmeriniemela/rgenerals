@@ -1,6 +1,6 @@
 //! The local player's ghost objects (`W3DGhostObject` and
 //! `PartitionData::getShroudedStatus`): a fogged structure the player has seen keeps
-//! drawing as it was when it fogged, even after it is gone. See docs/VIEWER.md#playing.
+//! drawing as it was when it fogged, even after it is gone. See docs/GAME.md#playing.
 use rgenerals_sim::objects::{MAP_PLAYER_BASE, Object, World};
 use rgenerals_sim::shroud::{Shroud, Status as Cell};
 use std::collections::BTreeMap;

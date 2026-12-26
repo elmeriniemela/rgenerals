@@ -355,7 +355,7 @@ impl Renderer {
             .await?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("rgenerals viewer"),
+                label: Some("rgenerals game client"),
                 required_features: adapter.features() & GpuTimer::FEATURES,
                 ..Default::default()
             })
@@ -395,7 +395,7 @@ impl Renderer {
             .await?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("rgenerals offscreen viewer"),
+                label: Some("rgenerals offscreen game client"),
                 required_features: adapter.features() & GpuTimer::FEATURES,
                 ..Default::default()
             })
@@ -699,7 +699,7 @@ impl Renderer {
         let buffer = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("viewer frame geometry"),
+                label: Some("game client frame geometry"),
                 contents: bytemuck::cast_slice(&canvas.vertices),
                 usage: wgpu::BufferUsages::VERTEX,
             });
@@ -998,7 +998,7 @@ impl Renderer {
         }
         if !canvas.vertices.is_empty() || !videos.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("viewer"),
+                label: Some("game client"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,

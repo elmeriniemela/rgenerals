@@ -5,10 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
 
-[[bin]]
-name = "rgenerals"
-path = "src/main.rs"
-
 [dependencies]
 clap.workspace = true
 serde.workspace = true

@@ -920,7 +920,7 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         macro_noise: noise.macro_noise,
         clouds: noise.clouds,
         filtering: noise.filtering,
-        coverage: "primary and extra blend overlays on base tiles with cliff UV adjustment; custom edges excluded; three A1R5G5B5 box-filtered atlas levels in viewer",
+        coverage: "primary and extra blend overlays on base tiles with cliff UV adjustment; custom edges excluded; three A1R5G5B5 box-filtered atlas levels in game client",
         rgba,
         tile_colors,
         cell_uvs,

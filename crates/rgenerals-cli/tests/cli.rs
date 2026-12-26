@@ -2,7 +2,7 @@ use std::process::Command;
 
 #[test]
 fn unsupported_commands_are_not_reported_as_successful() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rgenerals"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rgenerals-cli"))
         .args(["sim", "teleport"])
         .output()
         .unwrap();
@@ -39,7 +39,7 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
         ]
     });
     let invoke = || {
-        Command::new(env!("CARGO_BIN_EXE_rgenerals"))
+        Command::new(env!("CARGO_BIN_EXE_rgenerals-cli"))
             .current_dir(&base)
             .args(["--json", "sim", "run"])
             .arg(&scenario_path)
@@ -58,7 +58,7 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     assert!(baseline["checksum"].is_u64());
     // Text output with boundary notes.
     let text = |flags: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_rgenerals"))
+        Command::new(env!("CARGO_BIN_EXE_rgenerals-cli"))
             .current_dir(&base)
             .args(["sim", "run"])
             .arg(&scenario_path)

@@ -54,9 +54,9 @@
   [OBJECTS](OBJECTS.md) owns the scope.
 
 - **D26 — GameMessages are inputs, not identity.** The object-world configuration
-  CRC hashes the scenario without its message list, so a viewer session's
+  CRC hashes the scenario without its message list, so a game client session's
   interactive commands, exported as a scenario, replay under the same identity and
-  per-tick checksums. [VIEWER](VIEWER.md#sandbox-input) owns the input path.
+  per-tick checksums. [GAME](GAME.md#sandbox-input) owns the input path.
 
 - **D27 — BaseType fast conversions are not ceil/floor.** `REAL_TO_INT_CEIL`/
   `REAL_TO_INT_FLOOR`/`FAST_REAL_FLOOR` add or subtract `almost1` (1 − 2⁻²⁴) and
@@ -66,12 +66,12 @@
 
 - **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
   oracle a pinned checksum proves only "nothing changed" and fails on harmless state
-  additions. Checks compare checksums between runs (viewer per tick, replay) and
+  additions. Checks compare checksums between runs (game client per tick, replay) and
   assert events, states, positions and outcomes.
 
-- **D29 — One viewer; the scenario chooses the view.** The viewer has a single world
+- **D29 — One game client; the scenario chooses the view.** The game client has a single world
   view chosen only by the scenario: its own map, its units' model and
-  condition-driven clips, without standalone inspections or launch flags. [VIEWER](VIEWER.md) owns the controls.
+  condition-driven clips, without standalone inspections or launch flags. [GAME](GAME.md) owns the controls.
 
 - **D30 — `cargo test` is the only verification harness.** No wrapper scripts or host
   batch modes. Installed-content checks are Rust tests that call the libraries
@@ -102,8 +102,8 @@
   observed state of each expectation that does not hold. The gameplay modules group
   the tests by subsystem and pin only fully ported outcomes that later ports will not
   move ([WORKFLOW](WORKFLOW.md#compact-diagnostics-and-gameplay-tests)). Neither the
-  viewer nor `rgenerals sim run` checks expectations. No test loads `scenarios/*.json`,
-  apart from the viewer's skirmish preparation test.
+  game client nor `rgenerals-cli sim run` checks expectations. No test loads `scenarios/*.json`,
+  apart from the game client's skirmish preparation test.
 
 - **D36 — Commit messages are the change log.** NEXT holds only the following task
   (rewritten when it changes), and no document tracks finished work or review state.
@@ -111,7 +111,7 @@
 - **D37 — rgenerals pins its own determinism.** There are no C++ oracles or recorded
   vectors. Simulation transcendental math goes through `rgenerals-compat::numeric`
   (binary64 libm rounded once), and clippy forbids the host methods outside the
-  viewer, so every host computes the same state. `rgenerals-compat`'s pinned values (RNG
+  game client, so every host computes the same state. `rgenerals-compat`'s pinned values (RNG
   streams, CRC and XferCRC, x87 conversions, INI scanning, trig bits) fix the
   primitives replays depend on, and
   `skirmish::skirmish_is_deterministic_across_runs_and_saves` checks that a stock AI

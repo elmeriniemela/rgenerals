@@ -1,6 +1,6 @@
 //! `AcademyStats`: what each player did, as the skirmish score screen's War School
 //! advice reads it. The client-side counts (drag selections, control groups and
-//! double click guard orders) and the advice itself live in the viewer. See
+//! double click guard orders) and the advice itself live in the game client. See
 //! docs/OBJECTS.md#war-school-advice.
 use super::*;
 

@@ -245,7 +245,7 @@ pub fn format(text: &str, args: &[Arg]) -> String {
     out
 }
 /// A Language-less label's translation, else the label itself (`TheGameText->fetch`
-/// shows a MISSING string the viewer does not imitate).
+/// shows a MISSING string the game client does not imitate).
 pub fn text<'a>(bar: &'a ControlBar, label: &'a str) -> &'a str {
     bar.text
         .get(&label.to_ascii_lowercase())

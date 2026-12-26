@@ -1,5 +1,5 @@
 # Authoritative state never uses the host's libm (docs/PLAN.md#architecture);
-# crates/rgenerals-viewer/clippy.toml lifts this for presentation.
+# crates/rgenerals-game/clippy.toml lifts this for presentation.
 disallowed-methods = [
     { path = "f32::sin", reason = "use rgenerals_compat::numeric::sin" },
     { path = "f32::cos", reason = "use rgenerals_compat::numeric::cos" },

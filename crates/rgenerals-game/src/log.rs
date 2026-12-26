@@ -1,4 +1,4 @@
-//! The viewer's debug log (`viewer.log` beside the session export): what the stock
+//! The game client's debug log (`game.log` beside the session export): what the stock
 //! interface does not show. It reads the world and never changes it.
 use crate::playback::Playback;
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,14 +148,14 @@ impl Log {
 }
 
 /// The files beside the session scenario that belong to its game.
-const SESSION_FILES: [&str; 4] = ["viewer.log", "perf.log", "loaded.sav", "trace.log"];
+const SESSION_FILES: [&str; 4] = ["game.log", "perf.log", "loaded.sav", "trace.log"];
 /// Before a game (or restart) writes its session: keeps the previous game's session
 /// scenario `export` and its files, moving them into a folder beside them named by
-/// the local time (`20261220-124547`), so loads, restarts and later viewer runs
+/// the local time (`20261220-124547`), so loads, restarts and later game client runs
 /// never overwrite a marked game.
 pub fn keep_previous(export: &std::path::Path) {
     let dir = export.parent().unwrap_or(std::path::Path::new("."));
-    if !dir.join("viewer.log").exists() {
+    if !dir.join("game.log").exists() {
         return;
     }
     let kept = dir.join(jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string());
@@ -284,7 +284,7 @@ pub fn shots(world: &rgenerals_scenario::World, ids: &[u32]) -> Vec<String> {
     }
     lines
 }
-/// The `MARK` lines of a `viewer.log`: each mark's tick and object IDs.
+/// The `MARK` lines of a `game.log`: each mark's tick and object IDs.
 #[cfg(test)]
 pub fn marks(log: &str) -> Vec<(u32, Vec<u32>)> {
     log.lines()
@@ -340,14 +340,14 @@ mod tests {
         let export = dir.join("session.json");
         super::keep_previous(&export);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        for name in ["session.json", "viewer.log", "loaded.sav"] {
+        for name in ["session.json", "game.log", "loaded.sav"] {
             std::fs::write(dir.join(name), name).unwrap();
         }
         super::keep_previous(&export);
         let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
         assert_eq!(kept.len(), 1);
         let kept = kept[0].path();
-        for name in ["session.json", "viewer.log", "loaded.sav"] {
+        for name in ["session.json", "game.log", "loaded.sav"] {
             assert_eq!(std::fs::read_to_string(kept.join(name)).unwrap(), name);
         }
     }

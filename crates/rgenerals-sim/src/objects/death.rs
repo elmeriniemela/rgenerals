@@ -114,7 +114,7 @@ pub struct JetState {
 }
 /// `HelicopterSlowDeathBehaviorModuleData` (angles in radians, rates per frame,
 /// delays in frames). Each FX list plays with its OCL; the attached particle system
-/// is the viewer's.
+/// is the game client's.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HeliDeath {
     pub spiral_turn_rate: f32,

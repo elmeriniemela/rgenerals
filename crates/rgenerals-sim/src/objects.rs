@@ -399,7 +399,7 @@ pub enum ModuleData {
         enabled: bool,
     },
     /// FloatUpdate: with `Enabled` (or an OCL's FLOATING disposition) the object
-    /// sits on the water surface; the client sway is the viewer's.
+    /// sits on the water surface; the client sway is the game client's.
     Float {
         tag: String,
         enabled: bool,
@@ -2555,7 +2555,7 @@ impl Object {
     pub fn sold(&self) -> bool {
         self.sold
     }
-    /// DISABLED_HACKED (the viewer's disabled tint).
+    /// DISABLED_HACKED (the game client's disabled tint).
     pub fn hacked(&self) -> bool {
         self.hacked
     }
@@ -5188,7 +5188,7 @@ impl World {
         })
     }
     /// The model conditions this object's modules set beyond the damage state, weapon
-    /// set and the viewer's own: PowerPlantUpdate's rods, FlammableUpdate's AFLAME and
+    /// set and the game client's own: PowerPlantUpdate's rods, FlammableUpdate's AFLAME and
     /// SMOLDERING (set with OBJECT_STATUS_BURNED, never cleared) and BURNED.
     pub fn module_flags(&self, id: u32) -> Vec<&'static str> {
         let Some(o) = self.object(id) else {

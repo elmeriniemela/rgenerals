@@ -671,7 +671,7 @@ fn gla_stealth_general_starts_and_camo_nets_its_command_center() {
 
 /// The 7a replay criterion: a human player's orders are queued live into a stock
 /// skirmish against the USA AI (selection, attack move, construction, production, a
-/// rally point, a move and a stop), as the viewer's input does. The command list the
+/// rally point, a move and a stop), as the game client's input does. The command list the
 /// world recorded is written into the scenario as JSON text, read back and executed in
 /// a fresh world, which reaches the same checksum every 500 frames. Without the orders
 /// the match differs.
@@ -1422,7 +1422,7 @@ fn an_ai_suite_repeats_over_seeds_and_seat_swaps() {
 /// prints, every game minute, the objects, the average and slowest step and the most
 /// pathfind cells one frame searched (`m_cumulativeCellsAllocated`). Timing varies by
 /// machine and is printed, not asserted; sample this test to find where the
-/// simulation spends its time (docs/VIEWER.md#frame-cost).
+/// simulation spends its time (docs/GAME.md#frame-cost).
 #[test]
 fn hard_ais_step_cost() {
     let Some(vfs) = vfs() else { return };

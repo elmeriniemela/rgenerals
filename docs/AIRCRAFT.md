@@ -182,7 +182,7 @@ space 1, runway 2 space 1, runway 1 space 2, and so on.
 | Orders | `aiDoCommand`: a player or script attack, force attack, attack position, attack-move, guard position or stop becomes the designated order; it goes to every jet able to give up its space, through `JetAIUpdate::aiDoCommand` (a parked jet takes off first); the carrier never acts. A forced attack is replayed after takeoff unforced | `Ai::command`, `deck_command`, `deck_order_plane` |
 | Launch | Each runway's front jet, in position with a takeoff order, raises the ramp (DOOR_2/3 OPENING), launches after LaunchRampDelay and lowers it after LowerRampDelay; LaunchWaveDelay between waves; a lost attack target clears the order | `update_deck`, `deck_flags` |
 | No aircraft | NO_ATTACK while the deck is empty | `is_able_to_attack` |
-| Catapult | CatapultFireDelay after each launch, and once on the first update (the frames start at 0), Runway<n>CatapultSystem fires at the runway start (the viewer spawns it) | `Notice::DeckCatapult` |
+| Catapult | CatapultFireDelay after each launch, and once on the first update (the frames start at 0), Runway<n>CatapultSystem fires at the runway start (the game client spawns it) | `Notice::DeckCatapult` |
 | Death | `killAllParkedUnits` (the carrier is immortal in stock data) | `kill_all_parked_units` |
 | Capture | `defectAllParkedUnits` for airfields and decks: grounded occupants defect, airborne ones lose their space and producer; deck height counts as airborne (`isAboveTerrain`); the captured structure's mines defect too | `defect_all_parked_units`, `capture_object` |
 
@@ -274,7 +274,7 @@ shrubbery crashes as if it had hit the ground (`hitATree`);
 
 JetAIUpdate's lock-on (LockonTime, its cursor and tick sound; no stock jet sets
 LockonTime). The attached smoke trail and the death loop
-are the viewer's. The Comanche uses condition-selected
+are the game client's. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn
 with stored UVs and later material passes are skipped.
 
@@ -401,7 +401,7 @@ Source-derived synthetic tests in `objects::payload::tests` cover airborne relea
 maximum-health damage, attacker attribution, death filters, landing and deletion;
 `physics::fall_flags_override_ground_sticking_and_clear_on_landing` covers both
 fall flags. Stock AmericaParachute is `UNATTACKABLE`; ordinary attacks cannot
-trigger this destruction path. Source-derived local integration: the headless viewer test
+trigger this destruction path. Source-derived local integration: the headless game client test
 `pilot_conditions_follow_canopy_opening_and_landing` follows a stock veteran
 Comanche's pilot through the two descent phases and ground release;
 `aircraft::veteran_comanche_pilot_parachutes_down` covers ordinary canopy landing.
@@ -435,7 +435,7 @@ stays awake each frame until sold, under construction or dead, as in the source.
 | Acquire | Live enemies on the same map status, detected, visible, attackable and far enough from the ship; closest bounding sphere in the reticle first; only non-human controllers search the wider attack area | `spectre_target` |
 | Cannons | Each HowitzerFiringRate frame: order the cannon to attack the victim or current strafe point, fire a fresh howitzer after the follow counter passes HowitzerFollowLag; while firing, advance the strafe point by StrafingIncrement | shared object/position attack, turret and projectile launch paths |
 | Attach | `HelixContain` keeps a portable structure separately from its passenger list, non-enclosed and in the partition, positions and orients it every update, mirrors body damage states and kills/deletes it with the carrier | `HelixPortable`, `update_helix_portable`, damage/death/delete callbacks |
-| Redirect | `MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION`, `setSpecialPowerOverridableDestination`: update the cursor destination while active and enabled | shared message dispatch and viewer right click |
+| Redirect | `MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION`, `setSpecialPowerOverridableDestination`: update the cursor destination while active and enabled | shared message dispatch and game client right click |
 | Depart | Clean up the cannon, fly forward on PANIC until outside the border-inclusive extent, destroy the ship | `update_spectre`, ordinary destruction removes selection |
 
 Quirks retained: the howitzer's random XY offsets are integer draws; target acquisition
@@ -475,9 +475,9 @@ when `HeightDieUpdate` kills it 5 above the ground: `doDisableAttack` gives ever
 within AffectRadius (bounding sphere, from the canister's position) DISABLED_EMP for
 DisabledDuration. A disabled unit keeps its existing orders but does not run them;
 `Object::isMobile` rejects new move orders until recovery. Evidence:
-`aircraft::leaflet_drop_disables_enemies`. In the viewer the canister's first update
+`aircraft::leaflet_drop_disables_enemies`. In the game client the canister's first update
 attaches its LeafletFXParticleSystem, and disabled units darken as
-[VIEWER](VIEWER.md#playing) describes.
+[GAME](GAME.md#playing) describes.
 
 ## EMP
 
@@ -602,7 +602,7 @@ the exit path to the natural rally point plus two cells, then to the rally point
 skirmish AI's rider hunts instead.
 `FloatUpdate`: an enabled float (set by an OCL's FLOATING disposition, because every
 stock module says `Enabled = No`) sits on the highest water table under it, and the
-viewer rocks every floating drawable like a buoy by `sin(frame · 0.0291) · 0.05` yaw
+game client rocks every floating drawable like a buoy by `sin(frame · 0.0291) · 0.05` yaw
 and `sin(frame · 0.0515) · 0.05` pitch. Not ported: ShroudCrateCollide, which no stock
 crate uses.
 
@@ -630,12 +630,12 @@ from the shortcut bar selects the uplink, as for the Spectre. Each of TotalScorc
 scorch frames, spread over the beam's life, gives the owner a look of RevealRange at the
 beam (doShroudReveal then undoShroudReveal, leaving it fogged;
 `aircraft::particle_cannon_beam_reveals_what_it_burns`); the scorch and GroundHitFX are
-the viewer's. Script- and AI-fired beams walk the
+the game client's. Script- and AI-fired beams walk the
 SwathOfDeath across the target. The charge-up statuses (CHARGING, PREPARING, ALMOST_READY, READY_TO_FIRE, then FIRING,
 POSTFIRE and PACKING) follow the power's ready frame less ReadyDelayTime, RaiseAntennaTime
-and BeginChargeTime; the logic publishes them with their sound loops, and the viewer draws
+and BeginChargeTime; the logic publishes them with their sound loops, and the game client draws
 their UNPACKING, DEPLOYED and PACKING antenna conditions and client effects
-([VIEWER](VIEWER.md#particles)). Scripted waypoint paths (`m_scriptedWaypointMode`) come only
+([GAME](GAME.md#particles)). Scripted waypoint paths (`m_scriptedWaypointMode`) come only
 from NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH: the beam starts at the path's
 closest waypoint and drives on to random linked ones (`fire_particle_cannon_on_path`, synthetic
 `scripted_particle_beam_follows_its_waypoint_path`).
@@ -651,7 +651,7 @@ clears afterburners on entering orbit. HelicopterSlowDeathUpdate sets
 SPECIAL_DAMAGED at ground impact. These observations feed every live draw module
 without client timers or simulation feedback.
 
-Source-derived local integration: the headless viewer test
+Source-derived local integration: the headless game client test
 `usa_takeoff_publishes_exhaust_and_afterburner_conditions` checks parked, takeoff
 and airborne flags. Damaged aircraft clip reuse is owned by
 [MODELS](MODELS.md#condition-models). Transport flags are owned by

@@ -1562,7 +1562,7 @@ fn float_quad(
     (verts, idx)
 }
 
-/// The road vertices for the terrain pass: viewer axes (game x, z, y) and, for
+/// The road vertices for the terrain pass: game client axes (game x, z, y) and, for
 /// `updateSegLighting`'s `getStaticDiffuse`, the static normal of the nearest height
 /// sample (rounding x / 10 + 0.5 down).
 pub fn lit(map: &HeightMap, v: &Vertex) -> ([f32; 3], [f32; 3]) {

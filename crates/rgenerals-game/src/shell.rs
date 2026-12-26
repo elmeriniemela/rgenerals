@@ -3,7 +3,7 @@
 //! (SkirmishGameOptionsMenu with SkirmishMapSelectMenu over it), the skirmish score
 //! screen with its replay save popup, the load and replay menus, the credits, the
 //! options menu and the message boxes, driven by the window transitions at the shell's 30 frames
-//! a second. See docs/VIEWER.md#game-shell.
+//! a second. See docs/GAME.md#game-shell.
 use crate::credits::{Credits, Style as CreditStyle};
 #[path = "shell_lan.rs"]
 mod lan;
@@ -48,10 +48,10 @@ const CHALLENGE_LOAD: &str = "ChallengeLoadScreen.wnd:";
 /// ChallengeMenu's `TELETYPE_SKIP`: bio characters typed a frame.
 const TELETYPE_SKIP: usize = 2;
 /// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
-/// viewer's other local preferences.
+/// game client's other local preferences.
 const PREFS: &str = "skirmish-options.json";
 const STATS: &str = "skirmish-stats.json";
-/// The scenario the lobby's Start writes and the viewer then plays.
+/// The scenario the lobby's Start writes and the game client then plays.
 const SCENARIO: &str = "skirmish.json";
 /// `GREATER_NO_FPS_LIMIT`.
 const NO_FPS_LIMIT: i32 = 60;

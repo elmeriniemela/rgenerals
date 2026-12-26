@@ -1,10 +1,10 @@
 # USA models, lighting and materials
 
-The USA skirmish viewer draws stock models with their original materials, house
+The USA skirmish game client draws stock models with their original materials, house
 textures, mip chains and object light environments. The Ranger supplies a small
 inspection example: its original skeleton, textures and condition-driven
 idle/rifle-fire/run clips are available in every map
-scenario ([VIEWER](VIEWER.md)). The CLI and viewer use the same bounded W3D reader
+scenario ([GAME](GAME.md)). The CLI and game client use the same bounded W3D reader
 and base-pose builder, outside authoritative gameplay. Raw and compressed clips
 share the model sampler, including bone visibility. A single clip can be embedded
 beside a model's hierarchy and meshes, as in the
@@ -12,7 +12,7 @@ beside a model's hierarchy and meshes, as in the
 multiple clips still reject.
 
 ```bash
-./target/release/rgenerals --json assets model \
+./target/release/rgenerals-cli --json assets model \
   art/w3d/airngr_skn.w3d
 ```
 
@@ -23,11 +23,11 @@ hierarchy file through the same verified VFS, including base-game fallback and
 Zero Hour overrides. As in `GameFileClass::Set_Name`, a model, hierarchy or clip
 under `Data/English/Art/W3D` wins over `Art/W3D` (the Toxin Terrorist's
 `UITRST_SKNP`). A model or clip the original's asset manager cannot create
-either stays undrawn or unanimated without a viewer diagnostic: a missing file, a
+either stays undrawn or unanimated without a game client diagnostic: a missing file, a
 model with nothing visible (the box-only `EXAMineGroup`) or a file without an
 animation (stock INI clips such as `NVCBOMBER_D.NVCBOMBER_D`); a morph animation
 is still reported as unsupported. Evidence: local integration
-`stock_models_the_original_cannot_create_are_skipped_silently`. This asset inspection is separate from the live viewer's
+`stock_models_the_original_cannot_create_are_skipped_silently`. This asset inspection is separate from the live game client's
 [condition-state selection](#condition-models).
 
 The local model contains a 172-vertex / 155-triangle skinned body and a
@@ -59,7 +59,7 @@ and Tournament Plains use this path. Source-derived synthetic evidence:
 `w3d::pristine_bones_accept_bare_meshes_without_inventing_named_pivots`. Tank tread mappers
 (`AVLeopard`) scroll using the original rates and synchronized W3D time.
 
-The user assesses appearance in the viewer. Source-derived rendering and local integration evidence do
+The user assesses appearance in the game client. Source-derived rendering and local integration evidence do
 not establish full runtime compatibility with the original executable.
 
 ## Supported format and limits
@@ -91,7 +91,7 @@ Each skinned vertex uses its single original bone; rigid meshes use their HLOD
 attachment. Normal transforms omit translation. Original matrix arithmetic order,
 including mixed float/double quaternion expressions, is retained for this subset.
 
-The viewer preserves model scale, maps original XYZ to GPU XZY and places the
+The game client preserves model scale, maps original XYZ to GPU XZY and places the
 model at the map's central grid sample, aligning its minimum Z above that sample.
 This is labeled presentation-only placement, not object creation, terrain collision
 or a gameplay height query. A static GPU buffer holds the posed mesh; camera and
@@ -99,9 +99,9 @@ shading never enter simulation state. Runtime LOD selection and full render-obje
 behavior remain open; lighting/materials, animation, condition models and shadows
 have their own sections below.
 
-The combat viewer reuses this geometry for two instances following shared-core
-health/attack events, with display-only placement; see [VIEWER](VIEWER.md).
-The live viewer uses the [condition animation state machine](#condition-models).
+The combat game client reuses this geometry for two instances following shared-core
+health/attack events, with display-only placement; see [GAME](GAME.md).
+The live game client uses the [condition animation state machine](#condition-models).
 
 ## USA lighting, materials and textures
 
@@ -143,7 +143,7 @@ Back faces are culled unless the mesh declares
 TWO_SIDED. Only MUZZLEFX subobjects follow the muzzle visibility gate; other
 additive surfaces remain visible. Muzzle visibility and barrel recoil follow
 [weapon draw controls](#condition-models); weapon FX use the
-[particle pipeline](VIEWER.md#particles).
+[particle pipeline](GAME.md#particles).
 
 `LightEnvironmentClass`, `RTS3DScene` and `DX8Wrapper` supply the model lighting
 rules: map object ambient plus three directional lights, GameData's time-of-day
@@ -210,13 +210,13 @@ Failed attempts remain metadata; valid unsupported formats still reject explicit
 
 For mipmapped DDS, `DDSFileClass` drops the last two stored levels (or retains one
 when at most two are stored). `Begin_Compressed_Load` further caps the chain when
-either dimension reaches four. No lower levels are synthesized. The viewer generates
+either dimension reaches four. No lower levels are synthesized. The game client generates
 byte-space box mips for TGA and recolored textures. Sampling uses linear magnification,
 minification and mip interpolation, with texture-info ClampU/ClampV, NOLOD and
 maximum-mip flags. The immutable draw plan is prepared on both headless and
 graphical paths; opaque batches precede blended batches and preserve original face
-order within each run. Presentation health tints remain viewer behavior
-([VIEWER](VIEWER.md#stock-interface)). A stealthed object's translucent and heat vision
+order within each run. Presentation health tints remain game client behavior
+([GAME](GAME.md#stock-interface)). A stealthed object's translucent and heat vision
 copies follow every model's opaque draws, in the batch's alpha-blend (additive kept)
 and additive no-depth-write pipelines ([ATTACK](ATTACK.md#stealth)).
 
@@ -249,8 +249,8 @@ in `rgenerals-assets` inventories every mesh-containing stock W3D file through V
 It writes material metadata, model paths, texture recoveries and grouped load boundaries to
 `artifacts/w3d-material-inventory.json`, without copying model or texture bytes.
 Separate animation/hierarchy files and unreadable chunks are listed separately.
-The top-level chunk kinds no loader reads (`w3d::READ_CHUNKS`) join the viewer's
-[presentation-gap inventory](VIEWER.md#presentation-gaps).
+The top-level chunk kinds no loader reads (`w3d::READ_CHUNKS`) join the game client's
+[presentation-gap inventory](GAME.md#presentation-gaps).
 Explicit INI model references identify affected definitions; their absence does not
 prove an export unused, since maps and scripts can load models directly. Local
 integration covers all nine installed DXT3 textures and the WorldBuilder light
@@ -273,13 +273,13 @@ uninitialized surface contents and device-dependent conversions are not reproduc
 The asset inspector samples installed `AIRngr_SKL.AIRngr_STA` from
 `art/w3d/airngr_sta.w3d`: raw W3D animation 4.1, 168 frames at 30 fps, 48 channels
 (X/Y/Z/quaternion on 12 pivots). Stock Ranger default W3DModelDraw references this
-clip alongside other weighted idles with `AnimationMode = ONCE`. The live viewer
+clip alongside other weighted idles with `AnimationMode = ONCE`. The live game client
 uses the [condition animation state machine](#condition-models) for idle selection,
 completion and reselection.
 
 ```bash
 # Sample selected poses headlessly (repeat --frame to batch samples):
-./target/release/rgenerals --json assets animation \
+./target/release/rgenerals-cli --json assets animation \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
 ```
 
@@ -303,7 +303,7 @@ same ticks. Standalone viewing supplies a presentation clock only. The existing
 base pose, scale, texture bindings and core positions stay available; one shared
 clip/phase and posed vertex upload serve both diagnostic actors. CPU-deformed
 positions/normals update the existing vertex buffer; original UVs and triangle
-bindings are retained. The live viewer uses independent per-actor phases and the
+bindings are retained. The live game client uses independent per-actor phases and the
 [condition state machine](#condition-models), outside authoritative simulation.
 
 `assets animation` reports verified clip source/file hashes, names, frame rate,
@@ -336,7 +336,7 @@ read the default state's main turret. Each state's AltTurret, AltTurretPitch and
 art angles (`m_turrets[1]`, only the scripted USA battleships) pose the same way with
 TURRET_ALT's angle and pitch (`battleship_alt_turret_poses_with_its_own_aim`).
 Synthetic tests cover embedded clips, malformed channels and
-retained exporter excess; the viewer test checks the upload layout. Clock tests cover
+retained exporter excess; the game client test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use
 the model pipeline's actual buffer descriptors to verify that every attribute fits
 within its stride and that vertex/instance strides match the uploaded Rust types;
@@ -404,7 +404,7 @@ executable runtime verification.
 
 ## Per-actor combat animation
 
-Every viewer scenario uses the matched first W3DModelDraw state for each actor
+Every game client scenario uses the matched first W3DModelDraw state for each actor
 (D29), through the [condition animation state machine](#condition-models).
 The installed Ranger's `USING_WEAPON_A` selects `AIRngr_SKL.AIRngr_ATA` in LOOP
 mode (six frames at 30 fps). `Object::adjustModelConditionForWeaponStatus` supplies
@@ -449,7 +449,7 @@ disguise (`StealthUpdate`). A missile jammed by China's ECM draws JAMMED
 
 ## Static dozer
 
-The unified scenario viewer reads AmericaVehicleDozer's W3DTruckDraw default model,
+The unified scenario game client reads AmericaVehicleDozer's W3DTruckDraw default model,
 AVCONSTDOZ_A. Its idle/movement states have no animation clip, so it uses shared
 static geometry with authoritative per-instance positions and yaw; construction
 clips use the shared condition inputs. W3DTruckDraw spins the TIRE bones by
@@ -474,7 +474,7 @@ over a 3..20 far attenuation range. When the car goes, the light fades over five
 frames. The original's ambient is half its diffuse; rgenerals's lights have one color
 (`installed_team_preparation::stock_police_car_flashes_its_light`, local
 integration). The chassis pitch, roll and height are the
-[client physics xform](VIEWER.md#playing). Civilian and convoy trucks (BigRig,
+[client physics xform](GAME.md#playing). Civilian and convoy trucks (BigRig,
 TankerTruck, ConvoyTruck*) bend at their CabBone: the cab turns Rotate_Z by
 CabRotationMultiplier times the wheel angle, clamped between straight ahead and the
 angle to the AI path's cached point on path, and the TrailerBone by
@@ -490,7 +490,7 @@ sets SPECULARENABLE false). Opaque geometry precedes blended batches; original
 transparent sorting is not claimed.
 
 DDS DXT5 decoding follows the original Get_Pixel CPU fallback, including rounded
-alpha interpolation and the 255-sum/256 color helper. Headless viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
+alpha interpolation and the 255-sum/256 color helper. Headless game client checks cover static buffers, alpha/depth bindings, per-tick world agreement
 and restart. This is source-derived/stock-data evidence, without GPU or stock
 executable verification.
 
@@ -518,7 +518,7 @@ selection (minimum one). Flag modifiers update inherited animation flags.
 
 After IgnoreConditionStates clears ignored flags, `SparseMatchFinder` selects the
 state with the most flags in common, then the fewest extra flags, trying each
-state's aliases last first. The viewer supplies body DAMAGED/REALLYDAMAGED/RUBBLE,
+state's aliases last first. The game client supplies body DAMAGED/REALLYDAMAGED/RUBBLE,
 NIGHT, MOVING, DYING, FRONTCRUSHED/BACKCRUSHED, the current slot's
 USING_WEAPON_x with FIRING_x/BETWEEN_FIRING_SHOTS_x/RELOADING_x/PREATTACK_x
 (`WeaponSet::getModelConditionForWeaponSlot`), POWER_PLANT_UPGRADED and
@@ -592,7 +592,7 @@ retain the selected geometry, sampled animation frame and mesh visibility for
 primary and auxiliary draws. Frozen vertex regions survive
 live model changes and destruction; named `MUZZLEFX` meshes are suppressed as in
 `W3DRenderObjectSnapshot`. Their lifetime follows the
-[fog memory rules](VIEWER.md#playing).
+[fog memory rules](GAME.md#playing).
 
 A plain module with AttachToBoneInAnotherModule is an auxiliary draw offset by
 `getAttachToDrawableBoneOffset`. That offset is the bone's pristine translation
@@ -614,7 +614,7 @@ and falls back to bare names. Per-step shots drive `handleClientRecoil`: initial
 rate, damping, maximum travel and settle speed use the draw module's INI fields.
 Recoil translates the controlled bone on local negative X; muzzle subobjects flash
 during recoil, or for the firing frame when no recoil bone exists. A model change
-resets these controls. The visible geometry and [particle hooks](VIEWER.md#particles)
+resets these controls. The visible geometry and [particle hooks](GAME.md#particles)
 share the current pose, including recoil, turret and animation controls.
 `draw_state::effects::tests::recoil_impulse_flash_and_settle` is source-derived
 synthetic evidence for impulse restart, flash lifetime and settling; the stock

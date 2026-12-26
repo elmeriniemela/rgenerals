@@ -80,13 +80,13 @@ through a whole mission: both move with every balance or AI change.
 - Step clone lockstep worlds equally.
 - Boundary notes are static strings naming gameplay; client FX/sounds are not boundaries.
 
-## Viewer (user only)
+## Game client (user only)
 
-The playable skirmishes (`scenarios/skirmish-play*.json`) launch the viewer; agents
-never run this launch. Controls: [VIEWER](VIEWER.md).
+The playable skirmishes (`scenarios/skirmish-play*.json`) launch the game client; agents
+never run this launch. Controls: [GAME](GAME.md).
 
 ```bash
-cargo run --release -p rgenerals-viewer -- scenarios/skirmish-play-usa.json
+cargo run --release -p rgenerals-game -- scenarios/skirmish-play-usa.json
 ```
 
 ## Work cadence

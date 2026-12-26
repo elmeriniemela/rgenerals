@@ -1910,7 +1910,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rgenerals-viewer"
+name = "rgenerals-game"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",

@@ -2,7 +2,7 @@
 
 The pure simulation provider classifies the original maximum pathfind extent into
 10-unit ground cells. This is the static terrain subsystem, exposed through a shared
-CLI/viewer inspector. The original ground search runs over it (see
+CLI/game client inspector. The original ground search runs over it (see
 [Route search](#route-search)); live move orders do not use it yet.
 Evidence is synthetic/source-derived and local integration; no stock executable
 comparison has run.
@@ -105,9 +105,9 @@ they are removed ([walls](TERRAIN.md#walls)).
 ## Inspection and viewing
 
 ```bash
-target/release/rgenerals --json assets pathfinding \
+target/release/rgenerals-cli --json assets pathfinding \
   'maps/tournament desert/tournament desert.map' --point 950 1350
-target/release/rgenerals --json assets pathfinding \
+target/release/rgenerals-cli --json assets pathfinding \
   'maps/tournament desert/tournament desert.map' --route 1010 649 1899 1597
 ```
 
@@ -116,7 +116,7 @@ amber is the outer clear pinched margin. Outside the maximum pathfind extent kee
 the regular terrain texture. The overlay shows categories on the existing height
 mesh, not a rendered water surface. With G off the normal terrain preview
 is retained. The same immutable classified grid feeds CLI inspection and actual
-prepared viewer vertex values; the overlay has no simulation/RNG side effects.
+prepared game client vertex values; the overlay has no simulation/RNG side effects.
 
 ## Evidence
 

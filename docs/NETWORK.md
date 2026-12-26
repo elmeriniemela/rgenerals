@@ -40,13 +40,13 @@ the wire format is rgenerals's own (D32).
   (the first spot when nobody plays) after the players' spots are settled, sees the
   whole map (`revealMapForPlayerPermanently`, as the replay observer does), takes no
   part in the victory conditions and gets the observer command bar
-  ([VIEWER](VIEWER.md#stock-interface)); its camera starts on its spot. Diplomacy
+  ([GAME](GAME.md#stock-interface)); its camera starts on its spot. Diplomacy
   calls it GUI:PlayerObserver and the score screen lists it with StaticTextObserver
   (`setObserverWindows`). Local integration:
   `playback::installed_network::lan_observer_lists_the_players_and_looks_at_one`.
 - **Chat** (`ConnectionManager::sendChat`, `processChat`): NETCOMMANDTYPE_CHAT goes
   to every other slot at once, outside the frame commands, with a player mask; the
-  sender sees its own line. The viewer's InGameChat shows `[name] text` in the
+  sender sees its own line. The game client's InGameChat shows `[name] text` in the
   sender's color with GUICommunicatorIncoming when the mask holds the local slot
   (an observer's chat only reaches observers).
 - **Language filter, mutes and slash commands** (`LanguageFilter`, InGameChat's
@@ -158,8 +158,8 @@ rules, and LanGameOptionsMenu's StartPressed and slot choices:
 loads: slot `i` plays as player `i + 1`, and `skirmish.local` names this client's
 player (`multiplayerIsLocal`). `GameInfo::network_players` gives `Peer::new` the human
 slots. The messages travel as JSON over UDP on lobby port 8086 (`lan::Socket`), not
-in the original's packet layout (D32). The viewer's LAN screens are in
-[VIEWER](VIEWER.md#game-shell).
+in the original's packet layout (D32). The game client's LAN screens are in
+[GAME](GAME.md#game-shell).
 
 ## Desync check
 
@@ -209,7 +209,7 @@ socket; packets go directly to each peer rather than through the packet router.
 
 - The disconnect screen has no ping servers or packet-router wait (commented out in
   the original).
-- Several viewers on one machine each need their own `ip` in
+- Several game clients on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
   reaches in place of a broadcast) and their own working directory.
 - The LAN lobby ports no serial or login checks, machine names, MOTD or the host's

@@ -591,7 +591,7 @@ impl Skin<'_> {
     }
 }
 
-/// The one viewer HUD: the stock control bar over the rendered world.
+/// The one game client HUD: the stock control bar over the rendered world.
 pub fn draw(hud: &Hud) -> Canvas {
     let original = hud;
     let player = hud.player;
@@ -1805,7 +1805,7 @@ pub fn volume_at(
     let [x, _, width, _] = rect(w);
     Some(((cursor[0] - x) / width).clamp(0.0, 1.0))
 }
-/// The ScrollParent check boxes the viewer applies, in `Controls` order, then the
+/// The ScrollParent check boxes the game client applies, in `Controls` order, then the
 /// advanced display options'.
 const CHECKS: [&str; 14] = [
     "CheckAlternateMouse",

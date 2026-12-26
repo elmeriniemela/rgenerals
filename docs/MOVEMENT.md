@@ -10,7 +10,7 @@ stock executable comparison has run.
 
 On Tournament Desert, Rangers ordered from (1010, 649) to (1899, 1597) settle onto
 their pathfind cells, walk north-east, turn at the cliff band near (1216, 1134) and stop
-near the adjusted goal (`movement::ranger_group_move`). With the viewer's G overlay a
+near the adjusted goal (`movement::ranger_group_move`). With the game client's G overlay a
 route can be compared with the cliff/water classification. A Ranger plays its run clip while moving, at a
 rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 
@@ -162,7 +162,7 @@ assert the stock route and arrival.
 Three Rangers gather at 1 s, then march from 10 s around the Tournament Desert cliff
 band in columns and finish near (1900, 1600) at about 68 s. Left-click selects one;
 Shift-left-click adds another; right-click ground orders the selection. A click
-inside the scaled group rectangle gathers the members. X stops; the viewer
+inside the scaled group rectangle gathers the members. X stops; the game client
 keeps a replayable session.
 
 AIData supplies MinInfantryForGroup, MinDistanceForGroup and DistanceRequiresGroup;

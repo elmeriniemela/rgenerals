@@ -1,4 +1,4 @@
-//! Client particle systems for weapons (presentation only, docs/VIEWER.md#particles):
+//! Client particle systems for weapons (presentation only, docs/GAME.md#particles):
 //! `ParticleSystemManager`, `ParticleSystem` and `Particle` (ParticleSys.cpp), the FXList
 //! `ParticleSystem` nugget, and the weapon hooks that start them: a missile's
 //! ProjectileExhaust from MissileAIUpdate::doIgnitionState until tossExhaust, the
@@ -2593,7 +2593,7 @@ impl Particles {
         }
         self.body.retain(|id, _| core.object(*id).is_some());
     }
-    /// The object's model condition flags the viewer knows: body damage, construction
+    /// The object's model condition flags the game client knows: body damage, construction
     /// and the modules' conditions.
     fn conditions(
         &self,
@@ -3782,7 +3782,7 @@ mod tests {
     }
 
     // Local integration: use the same draw bindings, animation metadata and bone
-    // preparation as the viewer, without a renderer or window.
+    // preparation as the game client, without a renderer or window.
     pub(super) fn bind_models(
         player: &mut crate::playback::Playback,
         vfs: &rgenerals_assets::vfs::VirtualFileSystem,

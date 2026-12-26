@@ -49,7 +49,7 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.classification = -1.0;
     out.fog_uv = vec2<f32>(0.0);
     // TerrainShader2Stage::updateNoise2: world XY / (63 * MAP_XY_FACTOR / 2).
-    // The viewer uses XZ for the original ground plane.
+    // The game client uses XZ for the original ground plane.
     out.macro_uv = position.xz / 315.0;
     return out;
 }
@@ -280,7 +280,7 @@ fn model_uv(uv: vec2<f32>, normal: vec3<f32>, world: vec3<f32>, time: f32, mappi
         }
         illumination += max(dot(normal, ray), 0.0)*instance.diffuse[i].rgb*attenuation;
         // DX8Wrapper gives only the strongest light white specular. The fixed
-        // function default uses an infinite viewer along the camera's -Z axis.
+        // function default uses an infinite game client along the camera's -Z axis.
         if i == 0u && material.flags.y > 0.5 && dot(ray,ray) > 0.0 {
             let halfway = normalize(ray)-camera.forward.xyz;
             let half_vector = halfway / max(length(halfway), 0.00001);
