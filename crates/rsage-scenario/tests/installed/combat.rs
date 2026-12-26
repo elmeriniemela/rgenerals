@@ -3002,3 +3002,90 @@ fn aircraft_armor_buggy_ammo_and_toxin_shells() {
         ],
     }));
 }
+
+/// Source-derived (FireWeaponWhenDeadBehavior ConflictsWith): the Nuke General's
+/// Battlemasters blow up as Nuke_NuclearTankDeathWeapon, hurting their own plant for
+/// 110; Isotope Stability from the Propaganda Center removes the blast.
+#[test]
+fn isotope_stability_defuses_nuclear_battlemasters() {
+    for (upgrade, left) in [(false, 1390), (true, 1500)] {
+        let mut messages = vec![
+            json!([1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}]),
+            json!([1850, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}]),
+            json!([1851, 1, {"type": "do_force_attack_object", "target": 3}]),
+        ];
+        if upgrade {
+            messages.insert(1, json!([2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaIsotopeStability"}]));
+        }
+        play(json!({
+            "money": [[1, 9000]],
+            "objects": [
+                [1, 1, "Nuke_ChinaPropagandaCenter", [700, 700, 40.0]],
+                [2, 1, "ChinaPowerPlant", [700, 1100, 40.0]],
+                [3, 1, "Nuke_ChinaTankBattleMaster", [1200, 1000, 40.0]],
+                [5, 1, "Nuke_ChinaTankBattleMaster", [1350, 1000, 40.0]],
+                [6, 1, "ChinaPowerPlant", [1200, 1090, 40.0]],
+            ],
+            "initial_health": [[3, 5]],
+            "messages": messages,
+            "expect": [
+                {"tick": 2100, "object": 3, "see": "The damaged Battlemaster is shot dead", "removed": true},
+                {"tick": 2100, "object": 6, "see": "its death blast depends on Isotope Stability", "health": left},
+            ],
+        }));
+    }
+}
+
+/// Source-derived (ExperienceScalarUpgrade AddXPScalar 1.0,
+/// ExperienceTracker::addExperiencePoints): Advanced Training doubles the experience
+/// a Crusader gains for a kill, 200 instead of 100, enough to make it a Veteran.
+#[test]
+fn advanced_training_doubles_kill_experience() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "AmericaStrategyCenter", [700, 700, 40.0]],
+            [2, 1, "AmericaPowerPlant", [700, 1100, 40.0]],
+            [3, 1, "AmericaTankCrusader", [1200, 1000, 40.0]],
+            [4, 2, "ChinaTankBattleMaster", [1650, 1000, 40.0]],
+        ],
+        "initial_health": [[4, 10]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaAdvancedTraining"}],
+            [2500, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [2501, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 3300, "object": 4, "see": "The Battlemaster is destroyed", "removed": true},
+            {"tick": 3300, "object": 3, "see": "and the trained Crusader is a Veteran", "level": 1, "health": 576, "money": 7500},
+        ],
+    }));
+}
+
+/// Source-derived (WeaponSetUpgrade on the Angry Mob members): Arm the Mob from the
+/// Palace swaps the pistol and rock throwers to their PLAYER_UPGRADE weapon slot; the
+/// Molotov throwers keep theirs. Unarmed, every member fires slot 0.
+#[test]
+fn arm_the_mob_gives_rioters_their_upgraded_weapons() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "GLAPalace", [700, 700, 40.0]],
+            [3, 1, "GLAInfantryAngryMobNexus", [1200, 1000, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1400, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAArmTheMob"}],
+            [1900, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1901, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 2200, "object": 4, "see": "The mob burns the plant down", "removed": true},
+            {"tick": 2200, "object": 5, "see": "the armed pistol rioter fired his upgraded slot", "unit": "GLAInfantryAngryMobPistol01", "slot": 1},
+            {"tick": 2200, "object": 6, "see": "so did the rock thrower", "unit": "GLAInfantryAngryMobRock02", "slot": 1},
+            {"tick": 2200, "object": 10, "see": "while the Molotov thrower keeps his bottles", "unit": "GLAInfantryAngryMobMolotov02", "slot": 0, "money": 8000},
+        ],
+    }));
+}
