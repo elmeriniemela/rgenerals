@@ -537,7 +537,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ),
     (
         "DynamicGameLOD::SlowDeathScale",
-        "GameLOD.cpp: m_slowDeathScale is parsed, never read",
+        "SlowDeathBehavior reads it through getSlowDeathScale; 1.0 at every stock level",
     ),
     (
         "ObjectCreationList::DeliverPayload::StrafeLength",
