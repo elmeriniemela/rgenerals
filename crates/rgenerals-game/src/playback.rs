@@ -111,6 +111,9 @@ pub struct Network {
     reported: bool,
     /// The host clock's origin (timeGetTime).
     started: std::time::Instant,
+    /// W3DDisplay::updateAverageFPS: the last 30 frames' rates, spikes over half a
+    /// second left out.
+    fps_history: std::collections::VecDeque<f64>,
 }
 impl Network {
     pub fn new(start: &crate::shell::NetworkStart) -> std::io::Result<Self> {
@@ -127,6 +130,7 @@ impl Network {
             addresses: start.addresses.clone(),
             reported: false,
             started: std::time::Instant::now(),
+            fps_history: Default::default(),
         })
     }
     /// Sends and drains the socket (`liteupdate`, as the map transfer screen does).
@@ -144,8 +148,27 @@ impl Network {
     pub fn restart_clock(&mut self) {
         self.started = std::time::Instant::now();
     }
+    /// A redraw `elapsed` after the last one (`updateAverageFPS`).
+    fn display_frame(&mut self, elapsed: Duration) {
+        let seconds = elapsed.as_secs_f64();
+        if seconds > 0.0 && seconds <= 0.5 {
+            if self.fps_history.len() == 30 {
+                self.fps_history.pop_front();
+            }
+            self.fps_history.push_back(1.0 / seconds);
+        }
+        let n = self.fps_history.len().max(1) as f64;
+        let average = self.fps_history.iter().sum::<f64>() / n;
+        self.peer.set_display_fps(if self.fps_history.is_empty() {
+            30.0
+        } else {
+            average as f32
+        });
+    }
     /// Sends and drains the socket, then runs the next frame when it is ready.
     fn update(&mut self, world: &mut World, recent: &mut Vec<Event>) -> bool {
+        self.peer
+            .set_clock(self.started.elapsed().as_millis() as u64);
         if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {
             eprintln!("Network: {error}");
         }
@@ -391,9 +414,19 @@ impl Playback {
         let script = (self.world.core().script_engine())
             .and_then(|e| e.presentation.fps_limit)
             .filter(|&f| f != 0);
-        let rate = script.unwrap_or(self.fps).clamp(15, 60);
-        self.credit += elapsed.as_nanos() * u128::from(rate * numerator);
-        let threshold = 1_000_000_000 * u128::from(denominator);
+        let mut rate = script.unwrap_or(self.fps).clamp(15, 60);
+        // Network::timeForNewFrame: the packet router's frame rate, a tenth slower
+        // while self-slugging.
+        let (mut stretch, mut shrink) = (1, 1);
+        if let Some(network) = &mut self.network {
+            network.display_frame(elapsed);
+            rate = network.peer.frame_rate().clamp(1, 60);
+            if network.peer.slugged() {
+                (stretch, shrink) = (11, 10);
+            }
+        }
+        self.credit += elapsed.as_nanos() * u128::from(rate * numerator) * shrink;
+        let threshold = 1_000_000_000 * u128::from(denominator) * stretch;
         // GameEngine::update runs one logic frame per rendered frame, so a slow
         // machine slows the game instead of bunching frames. Redraws run twice the
         // speed's tick rate at most (30 Hz logic behind 60 Hz redraws, with jitter);

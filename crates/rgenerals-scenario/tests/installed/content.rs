@@ -302,6 +302,38 @@ const HARD_CODED: &[(&str, &str)] = &[
         "GameData::Use3WayTerrainBlends",
         "terrain.rs: the extra (three-way) blends always draw",
     ),
+    (
+        "DynamicGameLOD::MinimumFPS",
+        "particles.rs: the VeryHigh and High levels a machine holding 20 fps keeps, which skip no particles",
+    ),
+    (
+        "DynamicGameLOD::ParticleSkipMask",
+        "particles.rs: 0 at the VeryHigh and High levels",
+    ),
+    (
+        "GameData::FramesPerSecondLimit",
+        "playback.rs fps 30: the logic rate, and the client frames the camera counts",
+    ),
+    (
+        "GameData::UseFPSLimit",
+        "display.rs fps_limit: the detail presets' limit",
+    ),
+    (
+        "GameData::NetworkFPSHistoryLength",
+        "network.rs FPS_HISTORY",
+    ),
+    (
+        "GameData::NetworkLatencyHistoryLength",
+        "network.rs LATENCY_HISTORY",
+    ),
+    (
+        "GameData::NetworkCushionHistoryLength",
+        "network.rs CUSHION_HISTORY",
+    ),
+    (
+        "GameData::NetworkRunAheadMetricsTime",
+        "network.rs RUN_AHEAD_METRICS_TIME",
+    ),
 ];
 
 /// Stock-set fields that change nothing in the original's stock play, with the source
@@ -869,6 +901,11 @@ const EXEMPT: &[(&str, &str)] = &[
         "GameData::MaxLineBuildObjects",
         "InGameUI line placement: no stock command set holds a LINEBUILD wall button",
     ),
+    (
+        "GameData::NetworkKeepAliveDelay",
+        "Network.cpp:356: only logged",
+    ),
+    ("DynamicGameLOD::DebrisSkipMask", "0 at every stock level"),
 ];
 
 const FIELD_BACKLOGS: &str = r"
@@ -922,17 +959,6 @@ fn definition_field_backlogs() {
 }
 
 const DEFINITION_BACKLOGS: &str = r"
-   4 DynamicGameLOD::DebrisSkipMask
-   4 DynamicGameLOD::MinimumFPS
-   4 DynamicGameLOD::ParticleSkipMask
-   1 GameData::FramesPerSecondLimit
-   1 GameData::MaxFieldParticleCount
-   1 GameData::NetworkCushionHistoryLength
-   1 GameData::NetworkFPSHistoryLength
-   1 GameData::NetworkKeepAliveDelay
-   1 GameData::NetworkLatencyHistoryLength
-   1 GameData::NetworkRunAheadMetricsTime
-   1 GameData::UseFPSLimit
 ";
 
 /// Source-derived DeliverPayloadAIUpdate VisibleDropBoneBaseName: the A-10 Missile

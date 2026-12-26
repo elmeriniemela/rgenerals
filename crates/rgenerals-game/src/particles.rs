@@ -26,6 +26,8 @@ const MAX_KEYFRAMES: usize = 8;
 const MAX_SIZE_BONUS: f32 = 50.0;
 /// The stock High StaticGameLOD's MaxParticleCount when the catalog has none.
 const MAX_PARTICLES: usize = 3000;
+/// ParticlePriorityType AREA_EFFECT.
+const AREA_EFFECT: u8 = 11;
 /// The FXList nuggets `Library::load` reads here; Tracer and ViewShake are in
 /// `traces`. FXList's other nuggets (`TheFXListFieldParse`) are not ported.
 pub const BONE_FX: &str = "FXListAtBonePos";
@@ -622,6 +624,8 @@ pub struct Library {
     /// The map's weather (`TheSnowManager`).
     pub snow: crate::snow::Snow,
     max_particles: usize,
+    /// GameData MaxFieldParticleCount.
+    max_field: u32,
 }
 impl Library {
     pub fn load(
@@ -636,6 +640,11 @@ impl Library {
                 .and_then(|b| last(&b.fields, "MaxParticleCount"))
                 .and_then(|v| reals(v).first().copied())
                 .map_or(MAX_PARTICLES, |n| n as usize),
+            max_field: (catalog.of_kind("GameData").flat_map(|b| &b.fields))
+                .filter(|e| e.token == "MaxFieldParticleCount")
+                .last()
+                .and_then(|e| reals(&e.value).first().copied())
+                .map_or(30, |n| n as u32),
             ..Default::default()
         };
         for b in catalog.of_kind("GameData") {
@@ -1901,6 +1910,9 @@ pub struct Particles {
     /// GlobalData m_maxParticleCount (the detail level's MaxParticleCount); None keeps
     /// the High preset's.
     pub max_particles: Option<usize>,
+    /// The last draw's on-screen particles of ground-aligned AREA_EFFECT systems
+    /// (W3DParticleSystemManager's `m_fieldParticleCount`).
+    pub field_count: u32,
     pub systems: Vec<Emitter>,
     rng: Random,
     next_id: u32,
@@ -1948,6 +1960,7 @@ impl Particles {
         Particles {
             lib,
             max_particles: None,
+            field_count: 0,
             systems: vec![],
             rng: Random(0x9E37_79B9_7F4A_7C15),
             next_id: 0,
@@ -2833,7 +2846,7 @@ impl Particles {
         };
         let mut total = total;
         for (info, merge) in emitted {
-            if !self.make_room(&mut total, max, priority) {
+            if self.field_full(id) || !self.make_room(&mut total, max, priority) {
                 continue;
             }
             self.serial += 1;
@@ -2866,7 +2879,9 @@ impl Particles {
                 merged.color = slave_info.color;
                 merged.color_scale = slave_info.color_scale;
                 merged.pos = add(merged.pos, offset);
-                if self.make_room(&mut total, max, self.systems[si].template.priority) {
+                if !self.field_full(slave)
+                    && self.make_room(&mut total, max, self.systems[si].template.priority)
+                {
                     self.serial += 1;
                     let p = Particle::new(&merged, now, self.serial);
                     total += 1;
@@ -2921,6 +2936,17 @@ impl Particles {
             }
         }
         true
+    }
+    /// `createParticle`'s field check: a ground-aligned AREA_EFFECT system that has
+    /// particles makes no more while the last draw showed over MaxFieldParticleCount.
+    fn field_full(&self, id: u32) -> bool {
+        self.index(id).is_some_and(|i| {
+            let s = &self.systems[i];
+            s.template.priority == AREA_EFFECT
+                && s.template.ground_aligned
+                && !s.particles.is_empty()
+                && self.field_count > self.lib.max_field
+        })
     }
     /// `createParticle`'s MaxParticleCount check: past the limit the original removes
     /// that many of the oldest lower-priority particles and still creates nothing.
@@ -3250,16 +3276,25 @@ pub fn segmented_line(
 /// when IsGroundAligned) or a STREAK line through them (StreakLineClass, u across the
 /// width). DRAWABLE and SMUDGE systems are not drawn, nor the systems whose texture
 /// starts with "SMUD", which are the heat effects' screen smudges (`smudges`).
+/// Also returns the drawn particles of ground-aligned AREA_EFFECT systems, which
+/// the caller stores as `field_count`. Point particles outside the view-space
+/// `visible` box (`getMaximumVisibleBox`) are culled, as in `doParticles`.
 pub fn geometry(
     particles: &Particles,
     eye: [f32; 3],
     right: [f32; 3],
     up: [f32; 3],
     lift: f32,
-) -> (Vec<Vertex>, Vec<Batch>) {
+    visible: [[f32; 3]; 2],
+) -> (Vec<Vertex>, Vec<Batch>, u32) {
     let view = |p: [f32; 3]| [p[0], p[2] + lift, p[1]];
     let mut vertices: Vec<Vertex> = vec![];
     let mut batches: Vec<Batch> = vec![];
+    let mut field = 0;
+    let center: [f32; 3] = std::array::from_fn(|i| (visible[0][i] + visible[1][i]) / 2.0);
+    let extent: [f32; 3] = std::array::from_fn(|i| (visible[1][i] - visible[0][i]) / 2.0);
+    let inside =
+        |c: [f32; 3], size: f32| (0..3).all(|i| (c[i] - center[i]).abs() <= extent[i] + size);
     for s in &particles.systems {
         let t = &s.template;
         if s.particles.is_empty()
@@ -3309,6 +3344,12 @@ pub fn geometry(
                 let shift = layer as f32 * first * (0.1 / depth as f32);
                 for p in &s.particles {
                     let c = view(p.pos);
+                    if !inside(c, p.size) {
+                        continue;
+                    }
+                    if layer == 0 && t.priority == AREA_EFFECT && t.ground_aligned {
+                        field += 1;
+                    }
                     let c = if shift != 0.0 {
                         add(
                             c,
@@ -3376,7 +3417,7 @@ pub fn geometry(
     for (style, points) in &particles.lines {
         segmented_line(points, style, eye, lift, &mut vertices, &mut batches);
     }
-    (vertices, batches)
+    (vertices, batches, field)
 }
 
 /// A decoded particle texture (top mip, RGBA8).
@@ -3738,6 +3779,8 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A cull box that keeps every particle.
+    const EVERYWHERE: [[f32; 3]; 2] = [[-1e9; 3], [1e9; 3]];
 
     /// Local integration of StealthDetectorUpdate's IR effects: a Troop Crawler pings
     /// every scan, loudly once Jarmen Kell's stealth is in range. Each ping attaches
@@ -4121,7 +4164,7 @@ mod tests {
         assert!(scorch.image.width > 0 && !scorch.image.lower_mips.is_empty());
         let ps = player.particles.as_ref().unwrap();
         let [eye, right, up] = [[500.0, 300.0, 300.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        let (vertices, batches) = geometry(ps, eye, right, up, 0.5);
+        let (vertices, batches, _) = geometry(ps, eye, right, up, 0.5, EVERYWHERE);
         assert_eq!(
             batches.last().map_or(0, |b| b.range.end) as usize,
             vertices.len()
@@ -5260,6 +5303,55 @@ mod tests {
         assert_eq!(frames, 10, "black at the second key, then gone");
     }
 
+    /// Synthetic: a ground-aligned AREA_EFFECT system that has particles makes no more
+    /// while the last draw showed over MaxFieldParticleCount of them; the draw counts
+    /// only the particles inside the cull box.
+    #[test]
+    fn field_particles_stop_past_the_on_screen_cap() {
+        let t = Arc::new(template(&[
+            ("Shader", Value::Index(1)),
+            ("Type", Value::Index(1)),
+            ("Priority", Value::Index(11)),
+            ("IsGroundAligned", Value::Bool(true)),
+            ("Lifetime", toks("100 100")),
+            ("Size", toks("2 2")),
+            ("SizeRateDamping", toks("1 1")),
+            ("VelocityDamping", toks("1 1")),
+            ("AngularDamping", toks("1 1")),
+            ("BurstCount", toks("3 3")),
+            ("BurstDelay", toks("0 0")),
+            ("Color1", toks("R:255 G:255 B:255 0")),
+        ]));
+        let mut lib = Library::default();
+        lib.templates.insert("Test".into(), t);
+        lib.max_particles = 100;
+        lib.max_field = 2;
+        let mut ps = Particles::new(Arc::new(lib));
+        ps.create("Test", true).unwrap();
+        let player = crate::playback::tests::playback();
+        let scene = Scene {
+            core: player.world.core(),
+            local: None,
+            reveal: true,
+        };
+        ps.update(&scene);
+        assert_eq!(ps.systems[0].particles.len(), 3);
+        let eye = [0.0, 0.0, 300.0];
+        let (_, _, field) = geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, EVERYWHERE);
+        assert_eq!(field, 3);
+        let away = [[1e6; 3], [2e6; 3]];
+        let (vertices, _, none) = geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, away);
+        assert_eq!((vertices.len(), none), (0, 0));
+        ps.field_count = field;
+        ps.frame += 1;
+        ps.update(&scene);
+        assert_eq!(ps.systems[0].particles.len(), 3, "over the cap: none made");
+        ps.field_count = 2;
+        ps.frame += 1;
+        ps.update(&scene);
+        assert_eq!(ps.systems[0].particles.len(), 6, "at the cap: a full burst");
+    }
+
     /// Synthetic: RenderVolumeParticle draws a VOLUME_PARTICLE six times, each copy a
     /// further size * 0.1 / 6 toward the camera.
     #[test]
@@ -5290,7 +5382,7 @@ mod tests {
         ps.update(&scene);
         let size = ps.systems[0].particles[0].size;
         let eye = [0.0, 0.0, 300.0];
-        let (vertices, _) = geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0);
+        let (vertices, ..) = geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, EVERYWHERE);
         assert_eq!(vertices.len(), 36);
         let center = |k: usize| {
             let (a, b) = (vertices[k * 6].position, vertices[k * 6 + 2].position);
@@ -5306,7 +5398,7 @@ mod tests {
         smudge.texture = "SMUDGE.tga".into();
         ps.systems[0].template = Arc::new(smudge);
         assert!(
-            geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0)
+            geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, EVERYWHERE)
                 .0
                 .is_empty()
         );

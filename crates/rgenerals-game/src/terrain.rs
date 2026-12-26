@@ -2533,8 +2533,7 @@ impl View {
             return vec![];
         };
         let sun = crate::shadow::sun(objects);
-        let map = &self.map.terrain;
-        let min_height = f32::from(map.samples.iter().copied().min().unwrap_or(0)) * HEIGHT_SCALE;
+        let min_height = self.min_height();
         let height = |x: f32, y: f32| {
             core.terrain()
                 .and_then(|t| t.sample(x, y).ok())
@@ -2864,6 +2863,15 @@ impl View {
         self.place_ghost(player, ghost, &mut extra);
         self.light_instances(player, &mut primary, &mut extra);
         (primary, extra)
+    }
+    /// The height map's lowest height (`m_minHeight`).
+    pub fn min_height(&self) -> f32 {
+        let samples = self.map.terrain.samples.iter().copied();
+        f32::from(samples.min().unwrap_or(0)) * HEIGHT_SCALE
+    }
+    /// W3DParticleSystemManager::doParticles' cull box (`getMaximumVisibleBox`).
+    pub fn particle_box(&self) -> [[f32; 3]; 2] {
+        self.camera.visible_box(self.min_height())
     }
     fn light_instances(
         &self,

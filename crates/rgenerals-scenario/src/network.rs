@@ -35,6 +35,80 @@ pub const DISCONNECT_TIME: u64 = 5000;
 pub const PLAYER_TIMEOUT_TIME: u64 = 60000;
 /// GameData.ini's NetworkDisconnectScreenNotifyTime (ms).
 pub const DISCONNECT_SCREEN_NOTIFY_TIME: u64 = 15000;
+/// GameData.ini's NetworkFPSHistoryLength, NetworkLatencyHistoryLength,
+/// NetworkCushionHistoryLength and NetworkRunAheadMetricsTime (ms).
+const FPS_HISTORY: usize = 30;
+const LATENCY_HISTORY: usize = 200;
+const CUSHION_HISTORY: usize = 10;
+const RUN_AHEAD_METRICS_TIME: u64 = 5000;
+
+/// `FrameMetrics`: the running averages of the display frame rate (sampled once a
+/// second) and of the round trip of each frame's FrameInfo, and the smallest
+/// packet arrival cushion of the last CUSHION_HISTORY frames that completed.
+#[derive(Debug, Clone)]
+struct FrameMetrics {
+    fps: Vec<f32>,
+    fps_index: usize,
+    average_fps: f32,
+    last_fps_time: u64,
+    latency: Vec<f32>,
+    average_latency: f32,
+    /// When each frame's FrameInfo went out, by frame % MAX_FRAMES_AHEAD.
+    pending: Vec<u64>,
+    cushion_index: usize,
+    /// None until a cushion is measured (-1, which reads as huge unsigned).
+    minimum_cushion: Option<u32>,
+}
+impl Default for FrameMetrics {
+    /// `FrameMetrics::init`.
+    fn default() -> Self {
+        Self {
+            fps: vec![30.0; FPS_HISTORY],
+            fps_index: 0,
+            average_fps: 30.0,
+            last_fps_time: 0,
+            latency: vec![0.2; LATENCY_HISTORY],
+            average_latency: 0.2,
+            pending: vec![0; MAX_FRAMES_AHEAD as usize],
+            cushion_index: 0,
+            minimum_cushion: None,
+        }
+    }
+}
+impl FrameMetrics {
+    /// `doPerFrameMetrics`, as `processFrameTick` sends `frame`'s FrameInfo.
+    fn per_frame(&mut self, frame: u32, now: u64, display_fps: f32) {
+        if now.saturating_sub(self.last_fps_time) >= 1000 {
+            let n = FPS_HISTORY as f32;
+            self.average_fps -= self.fps[self.fps_index] / n;
+            self.fps[self.fps_index] = display_fps;
+            self.average_fps += display_fps / n;
+            self.fps_index = (self.fps_index + 1) % FPS_HISTORY;
+            self.last_fps_time = now;
+        }
+        self.pending[(frame % MAX_FRAMES_AHEAD) as usize] = now;
+    }
+    /// `processLatencyResponse`: a remote acknowledged `frame`'s FrameInfo.
+    fn latency_response(&mut self, frame: u32, now: u64) {
+        let sent = self.pending[(frame % MAX_FRAMES_AHEAD) as usize];
+        let i = frame as usize % LATENCY_HISTORY;
+        let n = LATENCY_HISTORY as f32;
+        self.average_latency -= self.latency[i] / n;
+        self.latency[i] = now.saturating_sub(sent) as f32 / 1000.0;
+        self.average_latency += self.latency[i] / n;
+    }
+    /// `addCushion`: the history restarts every CUSHION_HISTORY samples.
+    fn add_cushion(&mut self, cushion: u32) {
+        self.cushion_index = (self.cushion_index + 1) % CUSHION_HISTORY;
+        if self.cushion_index == 0 {
+            self.minimum_cushion = None;
+        }
+        if self.minimum_cushion.is_none_or(|m| cushion < m) {
+            self.minimum_cushion = Some(cushion);
+        }
+    }
+}
+
 /// `DisconnectManager::sendKeepAlive`'s interval (ms).
 const KEEP_ALIVE_MS: u64 = 500;
 
@@ -270,6 +344,11 @@ pub struct Peer {
     status: Status,
     /// The packet router's per-slot averages (`m_latencyAverages`, `m_fpsAverages`).
     metrics: Vec<Option<(f32, u32)>>,
+    frame_metrics: FrameMetrics,
+    /// The host's display frame rate (`TheDisplay->getAverageFPS`).
+    display_fps: f32,
+    /// When `updateRunAhead` last sent metrics (`lasttimesent`).
+    metrics_sent: Option<u64>,
     /// `m_packetRouterFallback`: the slots in router order.
     router_fallback: Vec<usize>,
     /// The logic frame being waited on (TheGameLogic->getFrame()).
@@ -315,6 +394,9 @@ impl Peer {
             desync: None,
             status: Status::InGame,
             metrics: vec![None; slots],
+            frame_metrics: FrameMetrics::default(),
+            display_fps: 30.0,
+            metrics_sent: None,
             logic_frame: 0,
             history: BTreeMap::new(),
             notices: vec![],
@@ -341,6 +423,22 @@ impl Peer {
     /// The logic frame rate the packet router last set (host pacing).
     pub fn frame_rate(&self) -> u32 {
         self.frame_rate
+    }
+    /// `Network::timeForNewFrame`'s self-slug: the host stretches each frame by a
+    /// tenth while the smallest packet arrival cushion is under NetworkRunAheadSlack
+    /// percent of the run-ahead.
+    pub fn slugged(&self) -> bool {
+        let slack = self.run_ahead as f32 * RUN_AHEAD_SLACK as f32 / 100.0;
+        (self.frame_metrics.minimum_cushion).is_some_and(|c| (c as f32) < slack)
+    }
+    /// The host's display frame rate for the run-ahead metrics
+    /// (`W3DDisplay::getAverageFPS`).
+    pub fn set_display_fps(&mut self, fps: f32) {
+        self.display_fps = fps;
+    }
+    /// The host clock (ms) for the datagrams the next exchange takes.
+    pub fn set_clock(&mut self, now_ms: u64) {
+        self.now = now_ms;
     }
     pub fn status(&self) -> Status {
         self.status
@@ -416,6 +514,7 @@ impl Peer {
     /// `ConnectionManager::processFrameTick`.
     fn process_frame_tick(&mut self, frame: u32) {
         let count = self.data[self.local].count(frame);
+        (self.frame_metrics).per_frame(frame, self.now, self.display_fps);
         self.generate_id();
         self.send_command(Command::FrameInfo { frame, count }, !(1 << self.local));
     }
@@ -515,7 +614,10 @@ impl Peer {
             .front()
             .is_some_and(|(seq, _)| *seq < packet.ack)
         {
-            link.unacked.pop_front();
+            // processAckStage1: an acknowledged FrameInfo is a latency sample.
+            if let Some((_, Command::FrameInfo { frame, .. })) = link.unacked.pop_front() {
+                self.frame_metrics.latency_response(frame, self.now);
+            }
         }
         for (seq, command) in packet.commands {
             if seq >= link.received {
@@ -536,6 +638,21 @@ impl Peer {
         if !self.connected[from] {
             return;
         }
+        // sendRemoteCommand: a synchronized command that completes its frame
+        // measures the packet arrival cushion.
+        let synchronized = match &command {
+            Command::FrameInfo { frame, .. } => Some(*frame),
+            c => c.order().map(|(frame, ..)| frame),
+        };
+        self.process_command(from, command);
+        if let Some(frame) = synchronized
+            && self.ready(frame)
+        {
+            let cushion = frame.wrapping_sub(self.logic_frame);
+            self.frame_metrics.add_cushion(cushion);
+        }
+    }
+    fn process_command(&mut self, from: usize, command: Command) {
         match command {
             Command::FrameInfo { frame, count } => {
                 self.data[from].counts.insert(frame, count);
@@ -1107,6 +1224,17 @@ impl Peer {
         self.now = now_ms;
         self.logic_frame = tick;
         self.frame_tick(tick);
+        // updateRunAhead's own clock: every NetworkRunAheadMetricsTime.
+        if self.status == Status::InGame
+            && self
+                .metrics_sent
+                .is_none_or(|t| now_ms.saturating_sub(t) > RUN_AHEAD_METRICS_TIME)
+        {
+            let m = &self.frame_metrics;
+            let (latency, fps) = (m.average_latency, m.average_fps as u32);
+            self.update_run_ahead(tick, latency, fps);
+            self.metrics_sent = Some(now_ms);
+        }
         if self.status == Status::InGame {
             self.update_disconnect();
         }
@@ -1452,10 +1580,43 @@ mod tests {
         assert!(peers[0].ready(0) && peers[0].take_frame(0).is_empty());
     }
 
-    /// Source-derived (DisconnectManager): slot 2 sends frame 100's command to slot 0
-    /// only, then goes silent. Both stall, show the disconnect screen after
+    /// Source-derived (FrameMetrics): the display rate enters the 30-sample average
+    /// once a second, an acknowledged FrameInfo's round trip the 200-sample latency
+    /// average, and the cushion minimum restarts every 10 samples; a minimum under
+    /// a tenth of the run-ahead slugs the host.
+    #[test]
+    fn frame_metrics_average_rates_latencies_and_cushions() {
+        let mut m = FrameMetrics::default();
+        m.per_frame(5, 1000, 60.0);
+        m.per_frame(6, 1500, 90.0);
+        assert!((m.average_fps - 31.0).abs() < 1e-4, "{}", m.average_fps);
+        m.latency_response(5, 1300);
+        assert!((m.average_latency - (0.2 + 0.1 / 200.0)).abs() < 1e-6);
+        for c in [7, 3, 9] {
+            m.add_cushion(c);
+        }
+        assert_eq!(m.minimum_cushion, Some(3));
+        for _ in 0..7 {
+            m.add_cushion(8);
+        }
+        assert_eq!(m.minimum_cushion, Some(8), "restarted on the tenth sample");
+        let mut peers = pair();
+        assert!(!peers[0].slugged(), "no cushion measured yet");
+        peers[0].frame_metrics.minimum_cushion = Some(2);
+        assert!(
+            peers[0].slugged(),
+            "2 frames is under 10% of the run-ahead of 30"
+        );
+        // The first in-game poll sends metrics: the packet router sets a run-ahead
+        // from its own 0.2 s average latency.
+        peers[0].poll(0, 0);
+        assert_eq!(peers[0].metrics_sent, Some(0));
+    }
+
+    /// Source-derived (DisconnectManager): slot 2 sends a command (for frame 70 plus
+    /// the run-ahead the metrics set) to slot 0 only, then goes silent. Both stall, show the disconnect screen after
     /// NetworkDisconnectTime and report their frames when a countdown is a third gone;
-    /// slot 0, ahead, relays the frames up to 100 to slot 1 (sendFrameDataToPlayer). Once both
+    /// slot 0, ahead, relays the frames up to that one to slot 1 (sendFrameDataToPlayer). Once both
     /// report the same frame, slot 0, the packet router, drops slot 2 and destroys
     /// its player on the same frame for both.
     #[test]
@@ -1481,8 +1642,8 @@ mod tests {
             now += 33;
         }
         peers[2].send(ticks[2], stop());
-        let frame = ticks[2] + 30;
-        // Frame 100's count goes out with the next frame's tick.
+        let frame = ticks[2] + peers[2].run_ahead();
+        // The frame's count goes out with the next frame's tick.
         for _ in 0..2 {
             step(&mut peers, &mut ticks, now, &[2]);
         }

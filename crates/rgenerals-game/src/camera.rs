@@ -478,6 +478,41 @@ impl Camera {
         };
         !outside(dot(right), projection[0]) && !outside(dot(up), projection[1])
     }
+    /// `BaseHeightMapRenderObjClass::getMaximumVisibleBox`: the view-space box around
+    /// the frustum's corners, each side edge clipped where it crosses the ground plane
+    /// at `floor` (the terrain's lowest height), as (low, high) corners.
+    pub fn visible_box(&self, floor: f32) -> [[f32; 3]; 2] {
+        let [eye, right, up, forward, projection] = self.vectors();
+        let corner = |d: f32, sx: f32, sy: f32| -> [f32; 3] {
+            std::array::from_fn(|i| {
+                eye[i]
+                    + forward[i] * d
+                    + right[i] * sx * d / projection[0]
+                    + up[i] * sy * d / projection[1]
+            })
+        };
+        // W3DView::buildCameraTransform's clip planes: MAP_XY_FACTOR and 1200, the far
+        // one ten times as deep while pitched or zoomed out.
+        let deep = self.fx_pitch < 0.95 || self.zoom_ratio() > 1.05;
+        let (near_z, far_z) = (10.0, if deep { 12_000.0 } else { 1200.0 });
+        let mut out = [[f32::MAX; 3], [f32::MIN; 3]];
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let near = corner(near_z, sx, sy);
+            let mut far = corner(far_z, sx, sy);
+            let (a, b) = (near[1] - floor, far[1] - floor);
+            if a * b < 0.0 {
+                let t = a / (a - b);
+                far = std::array::from_fn(|i| near[i] + (far[i] - near[i]) * t);
+            }
+            for p in [near, far] {
+                for i in 0..3 {
+                    out[0][i] = out[0][i].min(p[i]);
+                    out[1][i] = out[1][i].max(p[i]);
+                }
+            }
+        }
+        out
+    }
     /// The view-space ray (eye, direction) through a logical canvas pixel.
     pub fn ray(&self, cursor: [f32; 2]) -> ([f32; 3], [f32; 3]) {
         let [eye, right, up, forward, projection] = self.vectors();
@@ -644,6 +679,20 @@ mod tests {
         }
         camera.script_zoom(4.0);
         assert_eq!(camera.zoom_ratio(), 4.0);
+    }
+
+    /// Synthetic: the particle cull box holds the look-at point, stops at the ground
+    /// plane below and reaches no deeper than W3DView's 1200 far plane.
+    #[test]
+    fn visible_box_clips_the_frustum_at_the_lowest_ground() {
+        let camera = Camera::looking_at([500.0, 20.0, 500.0], 0.8, 0.65, 300.0);
+        let [lo, hi] = camera.visible_box(20.0);
+        for i in 0..3 {
+            assert!(lo[i] <= camera.target[i] && camera.target[i] <= hi[i]);
+        }
+        assert!((lo[1] - 20.0).abs() < 1e-3, "{lo:?}");
+        let eye = camera.eye();
+        assert!((0..3).all(|i| hi[i] - lo[i] <= 2.0 * 1200.0 + (eye[i] - lo[i]).abs()));
     }
 
     #[test]

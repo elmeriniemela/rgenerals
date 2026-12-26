@@ -2530,13 +2530,16 @@ impl ApplicationHandler for App<'_> {
                         self.terrain.frame_instances(&self.player, ghost.as_ref());
                     self.laps.lap("instances");
                     let [eye, right, up] = self.terrain.camera.basis();
-                    let (mut vertices, mut batches) = self
-                        .player
-                        .particles
-                        .as_ref()
-                        .map_or_else(Default::default, |p| {
-                            particles::geometry(p, eye, right, up, terrain::FOOT)
-                        });
+                    let visible = self.terrain.particle_box();
+                    let (mut vertices, mut batches) = match &mut self.player.particles {
+                        Some(p) => {
+                            let (v, b, field) =
+                                particles::geometry(p, eye, right, up, terrain::FOOT, visible);
+                            p.field_count = field;
+                            (v, b)
+                        }
+                        None => Default::default(),
+                    };
                     self.laps.lap("geometry");
                     // The armed command's radius cursor follows the mouse
                     // (InGameUI::setRadiusCursor / handleRadiusCursor, RadiusDecal::update).
@@ -7847,12 +7850,17 @@ mod installed_team_preparation {
             let (instances, extra) = view.frame_instances(&player, None);
             laps.lap("instances");
             let [eye, right, up] = view.camera.basis();
-            let (mut vertices, mut batches) = player
-                .particles
-                .as_ref()
-                .map_or_else(Default::default, |p| {
-                    crate::particles::geometry(p, eye, right, up, crate::terrain::FOOT)
-                });
+            let visible = view.particle_box();
+            let (mut vertices, mut batches) = match &mut player.particles {
+                Some(p) => {
+                    let lift = crate::terrain::FOOT;
+                    let (v, b, field) =
+                        crate::particles::geometry(p, eye, right, up, lift, visible);
+                    p.field_count = field;
+                    (v, b)
+                }
+                None => Default::default(),
+            };
             if let Some(p) = &mut player.particles {
                 crate::particles::smudges(
                     p,
@@ -8155,12 +8163,17 @@ mod installed_team_preparation {
             let (instances, extra) = view.frame_instances(&player, None);
             laps.lap("instances");
             let [eye, right, up] = view.camera.basis();
-            let (mut vertices, mut batches) = player
-                .particles
-                .as_ref()
-                .map_or_else(Default::default, |p| {
-                    crate::particles::geometry(p, eye, right, up, crate::terrain::FOOT)
-                });
+            let visible = view.particle_box();
+            let (mut vertices, mut batches) = match &mut player.particles {
+                Some(p) => {
+                    let lift = crate::terrain::FOOT;
+                    let (v, b, field) =
+                        crate::particles::geometry(p, eye, right, up, lift, visible);
+                    p.field_count = field;
+                    (v, b)
+                }
+                None => Default::default(),
+            };
             if let Some(p) = &mut player.particles {
                 crate::particles::smudges(
                     p,

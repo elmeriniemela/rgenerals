@@ -14,7 +14,10 @@ time out a silent peer.
 A command given on frame *t* executes on *t* + run-ahead (30 at start) on every peer.
 A frame runs once every connected peer's announced command count has arrived; commands
 are ordered by slot, then NetCommandType, then ID. The packet router adjusts run-ahead
-from the peers' latency and frame rate (`updateRunAhead`). Leaving players announce
+from the peers' latency and frame rate (`updateRunAhead`, every 5 s): each host
+averages its display frame rate each second and the round trip of each frame's
+count (`FrameMetrics`), and runs a tenth slower while the smallest packet arrival
+cushion is under 10% of the run-ahead (`timeForNewFrame`). Leaving players announce
 their last frames; a quitting LAN player self-destructs and hands assets to the first
 living mutual ally. Observer slots see the whole map and get the observer bar. Chat,
 the language filter (`langdata.dat`), mutes, `/host`, beacons (Ctrl+B, captions,
@@ -54,5 +57,5 @@ peer over one UDP socket rather than through the packet router.
 - The LAN lobby ports no serial or login checks, machine names, MOTD or the host's
   ping display.
 - No packet-router relaying of ordinary traffic, frame resend requests, Targa
-  compression in file transfers or NAT traversal; run-ahead metrics come from the host.
+  compression in file transfers or NAT traversal.
 - The two-process check runs one build; different build profiles rely on D37.
