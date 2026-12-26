@@ -3101,6 +3101,9 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
         return;
     };
     let Some(o) = core.object(id) else { return };
+    if let Some(w) = window(player, &format!("{BAR}WinUnitSelected")) {
+        unit_selected_grid(c, w, scheme);
+    }
     let template = &player.templates[o.template].name;
     let bar = &player.control_bar;
     if let Some(w) = window(player, &format!("{BAR}CameoWindow")) {
@@ -3128,6 +3131,36 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
                 _ => c.image_gray(rect(w), region.uv),
             }
         }
+    }
+}
+/// `W3DCommandBarGridDraw` on the portrait's WinUnitSelected parent, shown while a
+/// portrait is: the window's fill inside a border of the scheme's
+/// CommandBarBorderColor (ControlBar's own default is black at 100 alpha), then
+/// that color's lines at a third and two thirds of each side.
+fn unit_selected_grid(c: &mut Canvas, w: &Window, scheme: Option<&Scheme>) {
+    let color = scheme
+        .and_then(|s| s.color("CommandBarBorderColor"))
+        .unwrap_or([0.0, 0.0, 0.0, 100.0 / 255.0]);
+    let border = color.map(|v| (v * 255.0).round() as u8);
+    let fill = w.enabled.first().map_or([0; 4], |d| d.color);
+    let [x, y, width, height] = rect(w);
+    box_and_border(c, [x, y, width, height], fill, border);
+    let thin = crate::text::pixel()[0];
+    for t in [0.33, 0.66] {
+        c.line(
+            [x, y + height * t],
+            [x + width, y + height * t],
+            thin,
+            color,
+            color,
+        );
+        c.line(
+            [x + width * t, y],
+            [x + width * t, y + height],
+            thin,
+            color,
+            color,
+        );
     }
 }
 fn queue(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {

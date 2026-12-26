@@ -238,6 +238,14 @@ fn listed(key: &str) -> bool {
 /// where the constant lives.
 const HARD_CODED: &[(&str, &str)] = &[
     (
+        "MultiplayerSettings::ShowRandom*",
+        "shell.rs: the lobby's apparent random side, color and start (stock Yes)",
+    ),
+    (
+        "MultiplayerSettings::StartCountdownTimer",
+        "lan.rs Lan::countdown, the stock 5 seconds",
+    ),
+    (
         "GameData::NetworkRunAheadSlack",
         "network.rs RUN_AHEAD_SLACK",
     ),
@@ -718,7 +726,6 @@ const EXEMPT: &[(&str, &str)] = &[
         "ControlBarScheme::MinMaxButton*",
         "ControlBarScheme.cpp: the reads are commented out",
     ),
-    ("ControlBarScheme::CommandBarBorderColor", "never read"),
     (
         "PlayerTemplate::GeneralImage",
         "PopupPlayerInfo (GameSpy) only",
@@ -813,12 +820,6 @@ const EXEMPT: &[(&str, &str)] = &[
         "Mouse::OrthoZoom",
         "W3DMouse: scales the 3D cursor models only",
     ),
-    ("MultiplayerSettings::ShowRandomColor", "never read"),
-    (
-        "MultiplayerSettings::ShowRandomPlayerTemplate",
-        "never read",
-    ),
-    ("MultiplayerSettings::StartCountdownTimer", "never read"),
     (
         "StaticGameLOD::MinimumFPS",
         "GameLOD.cpp: benchmark recommendations for the options screen",
