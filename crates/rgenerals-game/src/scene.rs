@@ -663,6 +663,9 @@ pub fn draw(hud: &Hud) -> Canvas {
         general_button(&mut c, hud, scheme.as_ref());
         money(&mut c, hud, scheme.as_ref());
         power(&mut c, hud, scheme.as_ref());
+        if tooltip.is_none() {
+            tooltip = bar_window_tooltip(hud, scheme.as_ref());
+        }
     }
     let hud = original;
     if !player.bar_hidden && player.shortcut_slide.shown {
@@ -2399,7 +2402,20 @@ fn build_description(player: &Playback, slot: &Slot) -> (String, String, Option<
             description += "\n\n";
             description += text(bar, label);
         };
-        if let Some(unit) = &button.object {
+        if button.command == "TOGGLE_OVERCHARGE" {
+            // The China power plant's overcharge state.
+            if let Some(on) = core.overcharge_active(id) {
+                description += "\n";
+                description += text(
+                    bar,
+                    if on {
+                        "TOOLTIP:TooltipNukeReactorOverChargeIsOn"
+                    } else {
+                        "TOOLTIP:TooltipNukeReactorOverChargeIsOff"
+                    },
+                );
+            }
+        } else if let Some(unit) = &button.object {
             match core.can_make_unit(id, unit) {
                 CanMake::NoMoney => warn("TOOLTIP:TooltipNotEnoughMoneyToBuild"),
                 CanMake::QueueFull => warn("TOOLTIP:TooltipCannotPurchaseBecauseQueueFull"),
@@ -3317,6 +3333,69 @@ fn system_buttons(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
             );
         }
     }
+}
+/// `commandButtonTooltip` on the control bar's own windows
+/// (`populateBuildTooltipLayout`): the NonCommand buttons show their command button's
+/// label and description; MoneyDisplay, PowerWindow (its production and consumption)
+/// and GeneralsExp show their CONTROLBAR texts.
+fn bar_window_tooltip(hud: &Hud, scheme: Option<&Scheme>) -> Option<Tooltip> {
+    use crate::ingame::text;
+    let player = hud.player;
+    let bar = &player.control_bar;
+    let core = player.world.core();
+    // setControlCommandBarSchemeByPlayer: the briefing history outside multiplayer.
+    let communicator = if core.players().is_some_and(|r| r.single_player) {
+        "NonCommand_BriefingHistory"
+    } else {
+        "NonCommand_Communicator"
+    };
+    for (window, button) in [
+        ("ButtonOptions", "NonCommand_Options"),
+        ("ButtonIdleWorker", "NonCommand_IdleWorker"),
+        ("ButtonPlaceBeacon", "NonCommand_Beacon"),
+        ("PopupCommunicator", communicator),
+        ("ButtonGeneral", "NonCommand_GeneralsExperience"),
+        ("ButtonLarge", "NonCommand_UpDown"),
+    ] {
+        if placed(player, scheme, window).is_some_and(|at| hud.hot(at)) {
+            let name = bar
+                .labels
+                .get(button)
+                .map(|l| crate::input::split_label(l).0);
+            return Some(Tooltip {
+                name: name.unwrap_or_default(),
+                cost: None,
+                description: bar.descriptions.get(button).cloned().unwrap_or_default(),
+            });
+        }
+    }
+    let tip = |name: &str, description: String| Tooltip {
+        name: text(bar, name).to_owned(),
+        cost: None,
+        description,
+    };
+    if placed(player, scheme, "MoneyDisplay").is_some_and(|at| hud.hot(at)) {
+        return Some(tip(
+            "CONTROLBAR:Money",
+            text(bar, "CONTROLBAR:MoneyDescription").into(),
+        ));
+    }
+    if placed(player, scheme, "PowerWindow").is_some_and(|at| hud.hot(at)) {
+        // The observer bar's looked-at player, else the local one.
+        let energy = crate::observer::shown_player(player)
+            .and_then(|p| core.construction_report()?.players.get(&p))
+            .map_or((0, 0), |p| (p.production, p.consumption));
+        let description = printf(
+            text(bar, "CONTROLBAR:PowerDescription"),
+            &[f64::from(energy.0), f64::from(energy.1)],
+        );
+        return Some(tip("CONTROLBAR:Power", description));
+    }
+    if window(player, &format!("{BAR}GeneralsExp")).is_some_and(|w| hud.hot(rect(w))) {
+        let description = text(bar, "CONTROLBAR:GeneralsExpDescription").into();
+        return Some(tip("CONTROLBAR:GeneralsExp", description));
+    }
+    None
 }
 /// `ControlBar`'s general button flash: `m_genStarFlash` and
 /// `m_lastFlashedAtPointValue` (`getStarImage`, `onPlayerRankChanged`,

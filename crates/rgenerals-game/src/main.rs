@@ -5947,6 +5947,46 @@ mod installed_team_preparation {
         let tip = crate::scene::slot_tooltip(&player, paladin, true);
         assert!(tip.cost.is_some(), "{}", tip.name);
     }
+    /// Local integration: the control bar's own windows have their stock build
+    /// tooltips: the NonCommand buttons' labels and descriptions, and the power
+    /// window's description with the production and consumption.
+    #[test]
+    fn stock_control_bar_windows_have_build_tooltips() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 10,
+            "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [], "messages": [],
+        });
+        let (player, _) = super::prepare_value(vfs, scenario, "tooltips", false).unwrap();
+        let bar = &player.control_bar;
+        for button in [
+            "NonCommand_Options",
+            "NonCommand_IdleWorker",
+            "NonCommand_Beacon",
+            "NonCommand_Communicator",
+            "NonCommand_BriefingHistory",
+            "NonCommand_GeneralsExperience",
+            "NonCommand_UpDown",
+        ] {
+            assert!(bar.labels.contains_key(button), "{button}");
+            assert!(bar.descriptions.contains_key(button), "{button}");
+        }
+        let power = crate::ingame::text(bar, "CONTROLBAR:PowerDescription");
+        let text = crate::scene::printf(power, &[12.0, 7.0]);
+        assert!(text.contains("12") && text.contains('7'), "{text}");
+        for label in ["CONTROLBAR:Money", "CONTROLBAR:GeneralsExpDescription"] {
+            assert_ne!(crate::ingame::text(bar, label), label);
+        }
+    }
     #[test]
     fn stock_behind_building_markers_classify_occluders_and_occludees() {
         let Some(install) = rgenerals_assets::install::local() else {

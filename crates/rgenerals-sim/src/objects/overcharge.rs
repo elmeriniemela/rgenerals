@@ -20,6 +20,12 @@ impl World {
             _ => None,
         })
     }
+    /// `OverchargeBehaviorInterface::isOverchargeActive` (None without the module).
+    pub fn overcharge_active(&self, id: u32) -> Option<bool> {
+        let index = self.index(id)?;
+        self.overcharge_slot(index)?;
+        Some(self.objects[index].as_ref()?.overcharge)
+    }
     /// `AIGroup::groupToggleOvercharge` -> `OverchargeBehavior::toggle`.
     pub(super) fn toggle_overcharge(&mut self, id: u32) {
         let Some(index) = self.index(id) else { return };

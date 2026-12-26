@@ -971,7 +971,7 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
 }
 
 /// `&` marks the hotkey letter in a translated label.
-fn split_label(text: &str) -> (String, Option<char>) {
+pub fn split_label(text: &str) -> (String, Option<char>) {
     let mut hotkey = None;
     let mut label = String::with_capacity(text.len());
     let mut chars = text.chars();
