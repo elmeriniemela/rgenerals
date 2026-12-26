@@ -2209,3 +2209,33 @@ fn laser_missiles_strengthen_raptor_missiles() {
         ],
     }));
 }
+
+/// Source-derived (WeaponSetUpgrade on Nuke_ChinaJetMIG): the Nuclear Missile's
+/// Tactical Nuke MiG research arms the Nuke General's MiGs with
+/// Nuke_NukeMissileWeapon. Their two missiles do 297 to a war factory where the
+/// plain Nuke_MiGMissileWeapon does 197.
+#[test]
+fn tactical_nuke_mig_fires_nuclear_missiles() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "Nuke_ChinaNuclearMissileLauncher", [500.0, 1100.0, 40.0]],
+            [2, 1, "Nuke_ChinaAirfield", [450.0, 500.0, 43.75]],
+            [3, 1, "ChinaPowerPlant", [800.0, 800.0, 41.25]],
+            [4, 1, "ChinaPowerPlant", [800.0, 1100.0, 41.25]],
+            [5, 2, "AmericaWarFactory", [1300.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaTacticalNukeMig"}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "Nuke_ChinaJetMIG", "production_id": 1}],
+            [1400, 1, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [1401, 1, {"type": "do_attack_object", "target": 5}],
+        ],
+        "expect": [
+            {"tick": 1800, "object": 6, "see": "The MiG fired both missiles and heads home", "shots": 2, "money": 5600},
+            {"tick": 1800, "object": 5, "see": "its tactical nukes did 297", "min_health": 1702.0, "max_health": 1704.0},
+        ],
+    }));
+}
