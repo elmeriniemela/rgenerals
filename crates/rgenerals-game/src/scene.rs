@@ -814,6 +814,8 @@ pub struct Look {
     /// The image the window's state draws, set by code (`winSetEnabledImage` and
     /// friends) over its WND draw data.
     pub image: Option<String>,
+    /// `GadgetProgressBarSetEnabledBarColor` (`winSetEnabledColor(4, ..)`).
+    pub bar_color: Option<[u8; 4]>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -1131,7 +1133,10 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
         // whole percent of the width in the bar colors, lit white along its top and
         // light gray down its left.
         Some(Gadget::ProgressBar) => {
-            let (back, bar) = (entry(0), entry(4));
+            let (back, mut bar) = (entry(0), entry(4));
+            if let Some(color) = look.bar_color {
+                bar.color = color;
+            }
             box_and_border(c, at, back.color, back.border);
             let progress = (look.value * 100.0) as i32;
             let [px, py] = crate::text::pixel();

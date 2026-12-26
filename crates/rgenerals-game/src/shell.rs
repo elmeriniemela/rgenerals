@@ -4282,6 +4282,11 @@ impl Shell {
                 {
                     let progress = self.transfer.as_ref().map_or(0, |t| t.progress[row].0);
                     look.value = progress as f32 / 100.0;
+                    // MapTransferLoadScreen::init: the bar in the row's house color.
+                    look.bar_color = load
+                        .colors
+                        .get(&format!("{}StaticTextPlayer{row}", transfer::MAP_TRANSFER))
+                        .map(|c| c[0]);
                 }
             }
             MP_LOAD | SP_LOAD | CHALLENGE_LOAD | SHELL_LOAD => {
