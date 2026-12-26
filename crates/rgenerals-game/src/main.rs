@@ -2349,9 +2349,18 @@ impl ApplicationHandler for App<'_> {
                 text::begin_frame();
                 // The detail options' GlobalData settings.
                 self.terrain.display = self.display_settings;
+                let display_fps = self.player.display_fps();
                 if let Some(particles) = &mut self.player.particles {
                     particles.max_particles =
                         Some(self.display_settings.max_particles.max(0) as usize);
+                    // W3DDisplay::draw: the level for the average frame rate, or
+                    // VeryHigh with dynamic LOD off.
+                    let level = if self.display_settings.dynamic_lod {
+                        particles.lib.find_dynamic_lod(display_fps)
+                    } else {
+                        particles::VERY_HIGH
+                    };
+                    particles.set_dynamic_lod(level);
                 }
                 let d = self.display_settings;
                 (self.player.tracks).set_detail(

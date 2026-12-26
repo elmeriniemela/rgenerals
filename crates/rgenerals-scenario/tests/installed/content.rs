@@ -303,14 +303,6 @@ const HARD_CODED: &[(&str, &str)] = &[
         "terrain.rs: the extra (three-way) blends always draw",
     ),
     (
-        "DynamicGameLOD::MinimumFPS",
-        "particles.rs: the VeryHigh and High levels a machine holding 20 fps keeps, which skip no particles",
-    ),
-    (
-        "DynamicGameLOD::ParticleSkipMask",
-        "particles.rs: 0 at the VeryHigh and High levels",
-    ),
-    (
         "GameData::FramesPerSecondLimit",
         "playback.rs fps 30: the logic rate, and the client frames the camera counts",
     ),
@@ -542,14 +534,6 @@ const EXEMPT: &[(&str, &str)] = &[
     (
         "FXList::FXListAtBonePos::OrientToBone",
         "FXList.cpp: m_orientToBone is parsed, never read",
-    ),
-    (
-        "DynamicGameLOD::MinParticlePriority",
-        "GameLOD.cpp: m_minDynamicParticlePriority is parsed, never read",
-    ),
-    (
-        "DynamicGameLOD::MinParticleSkipPriority",
-        "GameLOD.cpp: m_minDynamicParticleSkipPriority is parsed, never read",
     ),
     (
         "DynamicGameLOD::SlowDeathScale",

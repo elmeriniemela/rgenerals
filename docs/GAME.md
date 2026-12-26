@@ -174,8 +174,7 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
   keyboard options button and version label (hidden).
 - JetAIUpdate's LockonTickSound (no stock jet sets it); force-move mode and its
   VoiceCrush (stock CommandMap comments the binding out).
-- Camera culling of off-screen emitters, the predictive particle LOD and
-  DynamicGameLOD's levels below 20 fps (the client keeps VeryHigh).
+- Camera culling of off-screen emitters and the predictive particle LOD.
 - The camera's field of view and edge constraint are approximations of W3D's.
 
 ## Frame cost

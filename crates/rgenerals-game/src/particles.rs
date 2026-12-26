@@ -626,6 +626,42 @@ pub struct Library {
     max_particles: usize,
     /// GameData MaxFieldParticleCount.
     max_field: u32,
+    /// GameLOD.ini's DynamicGameLOD Low, Medium, High and VeryHigh.
+    pub dynamic_lods: [DynamicLod; 4],
+}
+
+/// One `DynamicGameLODInfo`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DynamicLod {
+    pub min_fps: i32,
+    pub skip_mask: u32,
+    /// MinParticlePriority and MinParticleSkipPriority.
+    pub min_priority: u8,
+    pub min_skip_priority: u8,
+}
+impl Default for DynamicLod {
+    /// `DynamicGameLODInfo`'s constructor.
+    fn default() -> Self {
+        Self {
+            min_fps: 0,
+            skip_mask: 0,
+            min_priority: 1,
+            min_skip_priority: 1,
+        }
+    }
+}
+/// DYNAMIC_GAME_LOD_VERY_HIGH.
+pub const VERY_HIGH: usize = 3;
+impl Library {
+    /// `GameLODManager::findDynamicLODLevel`: the highest level whose MinimumFPS is
+    /// under the whole average frame rate.
+    pub fn find_dynamic_lod(&self, average_fps: f32) -> usize {
+        let fps = average_fps as i32;
+        (0..=VERY_HIGH)
+            .rev()
+            .find(|&i| self.dynamic_lods[i].min_fps < fps)
+            .unwrap_or(0)
+    }
 }
 impl Library {
     pub fn load(
@@ -640,6 +676,26 @@ impl Library {
                 .and_then(|b| last(&b.fields, "MaxParticleCount"))
                 .and_then(|v| reals(v).first().copied())
                 .map_or(MAX_PARTICLES, |n| n as usize),
+            dynamic_lods: ["Low", "Medium", "High", "VeryHigh"].map(|name| {
+                let mut lod = DynamicLod::default();
+                for e in catalog
+                    .definitions("DynamicGameLOD", name)
+                    .into_iter()
+                    .flat_map(|b| &b.fields)
+                {
+                    let number = reals(&e.value).first().copied().unwrap_or(0.0);
+                    match (e.token.as_str(), &e.value) {
+                        ("MinimumFPS", _) => lod.min_fps = number as i32,
+                        ("ParticleSkipMask", _) => lod.skip_mask = number as u32,
+                        ("MinParticlePriority", &Value::Index(i)) => lod.min_priority = i as u8,
+                        ("MinParticleSkipPriority", &Value::Index(i)) => {
+                            lod.min_skip_priority = i as u8
+                        }
+                        _ => {}
+                    }
+                }
+                lod
+            }),
             max_field: (catalog.of_kind("GameData").flat_map(|b| &b.fields))
                 .filter(|e| e.token == "MaxFieldParticleCount")
                 .last()
@@ -1913,6 +1969,9 @@ pub struct Particles {
     /// The last draw's on-screen particles of ground-aligned AREA_EFFECT systems
     /// (W3DParticleSystemManager's `m_fieldParticleCount`).
     pub field_count: u32,
+    /// GameLODManager's current dynamic level and `m_numParticleGenerations`.
+    dynamic_level: usize,
+    generations: u32,
     pub systems: Vec<Emitter>,
     rng: Random,
     next_id: u32,
@@ -1961,6 +2020,8 @@ impl Particles {
             lib,
             max_particles: None,
             field_count: 0,
+            dynamic_level: VERY_HIGH,
+            generations: 0,
             systems: vec![],
             rng: Random(0x9E37_79B9_7F4A_7C15),
             next_id: 0,
@@ -2846,7 +2907,10 @@ impl Particles {
         };
         let mut total = total;
         for (info, merge) in emitted {
-            if self.field_full(id) || !self.make_room(&mut total, max, priority) {
+            if self.lod_skipped(priority)
+                || self.field_full(id)
+                || !self.make_room(&mut total, max, priority)
+            {
                 continue;
             }
             self.serial += 1;
@@ -2879,7 +2943,9 @@ impl Particles {
                 merged.color = slave_info.color;
                 merged.color_scale = slave_info.color_scale;
                 merged.pos = add(merged.pos, offset);
-                if !self.field_full(slave)
+                let slave_priority = self.systems[si].template.priority;
+                if !self.lod_skipped(slave_priority)
+                    && !self.field_full(slave)
                     && self.make_room(&mut total, max, self.systems[si].template.priority)
                 {
                     self.serial += 1;
@@ -2936,6 +3002,27 @@ impl Particles {
             }
         }
         true
+    }
+    /// `GameLODManager::setDynamicLODLevel`: a new level restarts the skip count.
+    pub fn set_dynamic_lod(&mut self, level: usize) {
+        if level != self.dynamic_level {
+            self.dynamic_level = level.min(VERY_HIGH);
+            self.generations = 0;
+        }
+    }
+    /// `createParticle`'s dynamic LOD check: below the level's MinParticlePriority
+    /// nothing is made, and below MinParticleSkipPriority only every particle whose
+    /// generation count (`isParticleSkipped`) has all the ParticleSkipMask bits.
+    fn lod_skipped(&mut self, priority: u8) -> bool {
+        let lod = self.lib.dynamic_lods[self.dynamic_level];
+        if priority < lod.min_priority {
+            return true;
+        }
+        if priority < lod.min_skip_priority {
+            self.generations = self.generations.wrapping_add(1);
+            return self.generations & lod.skip_mask != lod.skip_mask;
+        }
+        false
     }
     /// `createParticle`'s field check: a ground-aligned AREA_EFFECT system that has
     /// particles makes no more while the last draw showed over MaxFieldParticleCount.
@@ -5301,6 +5388,56 @@ mod tests {
             assert!(frames < 50);
         }
         assert_eq!(frames, 10, "black at the second key, then gone");
+    }
+
+    /// Local integration: the stock DynamicGameLOD levels, Low to VeryHigh.
+    #[test]
+    fn stock_dynamic_lods_load() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Library::load(&catalog, &[], vfs);
+        let lod = |min_fps, skip_mask, min_priority| DynamicLod {
+            min_fps,
+            skip_mask,
+            min_priority,
+            min_skip_priority: 12,
+        };
+        assert_eq!(
+            lib.dynamic_lods,
+            [lod(0, 3, 11), lod(10, 1, 10), lod(20, 0, 6), lod(25, 0, 1)]
+        );
+    }
+
+    /// Synthetic (GameLOD.ini's values): the average frame rate picks the highest level
+    /// whose MinimumFPS it beats; Medium makes nothing below WEAPON_TRAIL and, below
+    /// CRITICAL, only every second particle (ParticleSkipMask 1).
+    #[test]
+    fn dynamic_lod_skips_particles_below_its_priorities() {
+        let lod = |min_fps, skip_mask, min_priority| DynamicLod {
+            min_fps,
+            skip_mask,
+            min_priority,
+            min_skip_priority: 12,
+        };
+        let lib = Library {
+            dynamic_lods: [lod(0, 3, 11), lod(10, 1, 10), lod(20, 0, 6), lod(25, 0, 1)],
+            ..Default::default()
+        };
+        assert_eq!(
+            [30.0, 25.9, 20.5, 11.0, 10.0, 3.0].map(|f| lib.find_dynamic_lod(f)),
+            [3, 2, 1, 1, 0, 0]
+        );
+        let mut ps = Particles::new(Arc::new(lib));
+        assert!(!ps.lod_skipped(1), "VeryHigh skips nothing");
+        ps.set_dynamic_lod(1);
+        assert!(ps.lod_skipped(9), "under WEAPON_TRAIL");
+        let made: Vec<bool> = (0..4).map(|_| !ps.lod_skipped(11)).collect();
+        assert_eq!(made, [true, false, true, false]);
+        assert!(!ps.lod_skipped(12), "CRITICAL never skips");
     }
 
     /// Synthetic: a ground-aligned AREA_EFFECT system that has particles makes no more

@@ -101,6 +101,8 @@ pub struct Playback {
     /// one logic frame a rendered frame, at most this many a second, here at most the
     /// 60 Hz redraw.
     pub fps: u32,
+    /// The last 30 redraws' rates (`updateAverageFPS`).
+    fps_history: std::collections::VecDeque<f64>,
 }
 /// A LAN game's TheNetwork: the lockstep peer and its UDP socket on the game port.
 pub struct Network {
@@ -111,9 +113,6 @@ pub struct Network {
     reported: bool,
     /// The host clock's origin (timeGetTime).
     started: std::time::Instant,
-    /// W3DDisplay::updateAverageFPS: the last 30 frames' rates, spikes over half a
-    /// second left out.
-    fps_history: std::collections::VecDeque<f64>,
 }
 impl Network {
     pub fn new(start: &crate::shell::NetworkStart) -> std::io::Result<Self> {
@@ -130,7 +129,6 @@ impl Network {
             addresses: start.addresses.clone(),
             reported: false,
             started: std::time::Instant::now(),
-            fps_history: Default::default(),
         })
     }
     /// Sends and drains the socket (`liteupdate`, as the map transfer screen does).
@@ -147,23 +145,6 @@ impl Network {
     /// starts over with the game.
     pub fn restart_clock(&mut self) {
         self.started = std::time::Instant::now();
-    }
-    /// A redraw `elapsed` after the last one (`updateAverageFPS`).
-    fn display_frame(&mut self, elapsed: Duration) {
-        let seconds = elapsed.as_secs_f64();
-        if seconds > 0.0 && seconds <= 0.5 {
-            if self.fps_history.len() == 30 {
-                self.fps_history.pop_front();
-            }
-            self.fps_history.push_back(1.0 / seconds);
-        }
-        let n = self.fps_history.len().max(1) as f64;
-        let average = self.fps_history.iter().sum::<f64>() / n;
-        self.peer.set_display_fps(if self.fps_history.is_empty() {
-            30.0
-        } else {
-            average as f32
-        });
     }
     /// Sends and drains the socket, then runs the next frame when it is ready.
     fn update(&mut self, world: &mut World, recent: &mut Vec<Event>) -> bool {
@@ -260,6 +241,7 @@ impl Playback {
             fast_forward: false,
             network: None,
             fps: 30,
+            fps_history: Default::default(),
         }
     }
     /// Adds a unit's draw binding.
@@ -391,6 +373,7 @@ impl Playback {
     /// the logic unlimited and draws one frame in that many at most 33 a second, so
     /// that many logic frames pass a drawn frame.
     pub fn advance(&mut self, elapsed: Duration, time_multiplier: i32) {
+        self.display_frame(elapsed);
         if self.paused || self.finished() {
             return;
         }
@@ -418,8 +401,9 @@ impl Playback {
         // Network::timeForNewFrame: the packet router's frame rate, a tenth slower
         // while self-slugging.
         let (mut stretch, mut shrink) = (1, 1);
+        let display_fps = self.display_fps();
         if let Some(network) = &mut self.network {
-            network.display_frame(elapsed);
+            network.peer.set_display_fps(display_fps);
             rate = network.peer.frame_rate().clamp(1, 60);
             if network.peer.slugged() {
                 (stretch, shrink) = (11, 10);
@@ -441,6 +425,24 @@ impl Playback {
         if ran == most {
             self.credit %= threshold;
         }
+    }
+    /// W3DDisplay::updateAverageFPS: a redraw `elapsed` after the last one joins the
+    /// last 30 frames' rates, unless it took over half a second.
+    fn display_frame(&mut self, elapsed: Duration) {
+        let seconds = elapsed.as_secs_f64();
+        if seconds > 0.0 && seconds <= 0.5 {
+            if self.fps_history.len() == 30 {
+                self.fps_history.pop_front();
+            }
+            self.fps_history.push_back(1.0 / seconds);
+        }
+    }
+    /// W3DDisplay::getAverageFPS (30 before any frame).
+    pub fn display_fps(&self) -> f32 {
+        if self.fps_history.is_empty() {
+            return 30.0;
+        }
+        (self.fps_history.iter().sum::<f64>() / self.fps_history.len() as f64) as f32
     }
     fn tick(&mut self) {
         if self.finished() {
