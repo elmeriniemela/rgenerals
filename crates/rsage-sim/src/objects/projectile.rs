@@ -1081,34 +1081,41 @@ impl World {
     /// `WeaponTemplate::shouldProjectileCollideWith` for a shell.
     fn should_projectile_collide(&mut self, shell: u32, other: u32) -> bool {
         let flight = &self.projectiles.as_ref().unwrap().flights[&shell];
-        let (victim, launcher, player, mask) = (
+        let (victim, launcher, player, mask, damage_type) = (
             flight.victim,
             flight.launcher,
             flight.launcher_player,
             flight.weapon.collide_mask,
+            flight.damage_type,
         );
-        self.should_collide_with(shell, victim, launcher, player, mask, other)
+        self.should_collide_with(victim, launcher, player, mask, damage_type, other)
     }
     /// `WeaponTemplate::shouldProjectileCollideWith`.
     pub(super) fn should_collide_with(
         &mut self,
-        _shell: u32,
         victim: Option<u32>,
         launcher: u32,
         launcher_player: u32,
         mask: u32,
+        damage_type: crate::damage_types::DamageType,
         other: u32,
     ) -> bool {
+        use crate::damage_types::DamageType;
         if victim == Some(other) {
             return true;
         }
-        if launcher == other {
+        // Never the launcher or the container it fires from.
+        if launcher == other || self.object(launcher).and_then(|l| l.contained_by) == Some(other) {
             return false;
         }
         let other_id = other;
         let Some(o) = self.object(other) else {
             return false;
         };
+        // "never bother burning already-burned things."
+        if matches!(damage_type, DamageType::Flame | DamageType::ParticleBeam) && o.flame.burned {
+            return false;
+        }
         let (player, template) = (o.actor.player, o.template);
         let airfield = self.templates[template].is_kind_of("FS_AIRFIELD");
         let t = &self.templates[template];

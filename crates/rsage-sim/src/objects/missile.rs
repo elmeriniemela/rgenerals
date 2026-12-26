@@ -598,7 +598,8 @@ impl World {
                 let (victim, launcher, player) = (m.victim, m.launcher, m.launcher_player);
                 let mask = m.weapon.as_ref().map_or(0, |w| w.collide_mask);
                 let garrison = m.data.garrison_hit_kill.clone();
-                if !self.should_collide_with(id, victim, launcher, player, mask, other) {
+                let damage_type = m.damage_type;
+                if !self.should_collide_with(victim, launcher, player, mask, damage_type, other) {
                     return;
                 }
                 // Garrisonable buildings subvert the normal process: no explosion.
