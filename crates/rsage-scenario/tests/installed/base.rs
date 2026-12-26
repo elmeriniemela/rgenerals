@@ -1772,3 +1772,44 @@ fn oil_refinery_discounts_vehicles() {
         }));
     }
 }
+
+/// Source-derived (VeterancyGainCreate ScienceRequired): training sciences raise the
+/// starting rank of newly built units. With Infa_SCIENCE_RedGuardTraining the
+/// Infantry General's Mini Gunners leave the barracks Elite instead of Veteran, and
+/// with SCIENCE_BattlemasterTraining China's Battlemasters leave the war factory
+/// Elite.
+#[test]
+fn training_sciences_raise_starting_rank() {
+    let grant = |sciences: &[&str]| {
+        json!({
+            "name": "Grant", "active": true, "one_shot": true, "easy": true,
+            "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+            "conditions": [[{"type": "true"}]],
+            "actions": sciences.iter().map(|s| json!({"type": "grant_science", "player": "<This Player>", "science": s})).collect::<Vec<_>>(),
+            "false_actions": [],
+        })
+    };
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 5000, "players": [
+            {"player": 1, "template": "FactionChinaInfantryGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "Infa_ChinaBarracks", [1250, 900, 0.0]],
+            [901, 1, "ChinaWarFactory", [1250, 1300, 0.0]],
+            [902, 1, "ChinaPowerPlant", [1500, 1100, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [grant(&["Infa_SCIENCE_RedGuardTraining", "SCIENCE_BattlemasterTraining"])], "groups": []}],
+        "messages": [
+            [10, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [11, 1, {"type": "queue_unit_create", "unit": "Infa_ChinaInfantryMiniGunner", "production_id": 1}],
+            [12, 1, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [13, 1, {"type": "queue_unit_create", "unit": "ChinaTankBattleMaster", "production_id": 2}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 907, "see": "The trained Mini Gunner is Elite", "unit": "Infa_ChinaInfantryMiniGunner", "level": 2},
+            {"tick": 600, "object": 908, "see": "and so is the trained Battlemaster", "unit": "ChinaTankBattleMaster", "level": 2, "health": 520},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
