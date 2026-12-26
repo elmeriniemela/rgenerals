@@ -16,7 +16,7 @@ pub struct State {
 impl World {
     /// `aiDoCommand` with a non-AI source: an attack order arms the assault, idle calls the
     /// riders back, anything else forgets it.
-    pub(super) fn assault_order(&mut self, id: u32, message: &Message) {
+    pub(super) fn assault_order(&mut self, id: u32, state: u32, goal: [f32; 3]) {
         let Some(index) = self.index(id) else {
             return;
         };
@@ -37,14 +37,14 @@ impl World {
         {
             return;
         }
-        if matches!(message, Message::DoStop) {
+        if state == ai::AI_IDLE {
             self.retrieve_members(index);
         }
         let o = self.objects[index].as_mut().unwrap();
         o.assault = State::default();
-        match message {
-            Message::DoAttackMoveTo { position } => o.assault.attack_move = Some(*position),
-            Message::DoAttackObject { .. } => o.assault.attack_object = true,
+        match state {
+            ai::AI_ATTACK_MOVE_TO => o.assault.attack_move = Some(goal),
+            ai::AI_ATTACK_OBJECT => o.assault.attack_object = true,
             _ => {}
         }
     }

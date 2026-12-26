@@ -7958,24 +7958,6 @@ impl World {
                 }
             }
         }
-        // AssaultTransportAIUpdate::aiDoCommand for orders not from the AI (the
-        // beacon and replay camera messages order nobody).
-        if !matches!(
-            record.message,
-            Message::CreateSelectedGroup { .. }
-                | Message::RemoveFromSelectedGroup { .. }
-                | Message::QueueUnitCreate { .. }
-                | Message::QueueUpgrade { .. }
-                | Message::PlaceBeacon { .. }
-                | Message::RemoveBeacon
-                | Message::SetBeaconText { .. }
-                | Message::SetReplayCamera { .. }
-                | Message::DoCheer
-        ) {
-            for &id in group.iter().flatten() {
-                self.assault_order(id, &record.message);
-            }
-        }
         match record.message {
             Message::ResumeConstruction { target } => {
                 if self.object(target).is_some()
@@ -10652,6 +10634,9 @@ impl World {
         }
         if let Some(order) = effects.deck_order {
             self.deck_command(id, order);
+        }
+        if let Some((state, goal)) = effects.assault_order {
+            self.assault_order(id, state, goal);
         }
         if let Some(waypoint) = effects.team_waypoint {
             self.set_team_waypoint(id, waypoint);

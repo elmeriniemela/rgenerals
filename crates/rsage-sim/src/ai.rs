@@ -793,6 +793,8 @@ pub struct Effects {
     pub railed_docking: Option<(u32, u32, f32)>,
     /// RailedTransportAIUpdate::privateEvacuate.
     pub railed_evacuate: bool,
+    /// AssaultTransportAIUpdate::aiDoCommand: a non-AI command's state and goal position.
+    pub assault_order: Option<(u32, [f32; 3])>,
     /// FlightDeckBehavior::aiDoCommand's designated order.
     pub deck_order: Option<crate::production::DeckOrder>,
     /// AIExitState: `exitObjectViaDoor` from this container.
@@ -3596,6 +3598,9 @@ impl Ai {
         state: u32,
         setup: impl FnOnce(&mut AiState),
     ) {
+        if source != CommandSource::Ai {
+            effects.assault_order = Some((state, [0.0; 3]));
+        }
         // FlightDeckBehavior::aiDoCommand: a non-AI attack, guard, attack-move or stop
         // designates the order for the carrier's aircraft; nothing reaches its machine.
         if self.deck {
@@ -3670,6 +3675,7 @@ impl Ai {
         {
             truck.force_busy = true;
         }
+        let mut goal = [0.0; 3];
         self.with(world, id, rng, effects, ctx, |m, b| {
             m.clear(b);
             if state == AI_ATTACK_POSITION
@@ -3686,9 +3692,13 @@ impl Ai {
             b.ai.goal_ignore = 0;
             b.ai.goal_waypoint = None;
             setup(b.ai);
+            goal = b.ai.goal_position;
             b.last_source = Some(source);
             m.set(state, world.now(), b).unwrap();
         });
+        if let Some(order) = &mut effects.assault_order {
+            order.1 = goal;
+        }
         self.last_source = Some(source);
     }
     /// `getNextMoodTarget(calledByAI, calledDuringIdle)` asked from outside the

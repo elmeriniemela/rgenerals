@@ -230,8 +230,8 @@ weapon's shot designates the target; healthy riders that were aboard before the 
 attack it (allowed to chase as a player's order would) and wounded ones (below
 MembersGetHealedAtLifeRatio) climb back in; riders boarding after the order stay inside. With the
 target gone an attack order calls the members back, an attack-move resumes. Attacking with no
-eligible members idles the crawler (`isAttackPointless`). A player order forgets the members (stop
-calls them back first); a member that takes another order leaves the list. If the crawler dies, the
+eligible members idles the crawler (`isAttackPointless`). Any command a player or a script gives the
+crawler (`aiDoCommand` without CMD_FROM_AI) forgets the members, an idle calling them back first; a member that takes another order leaves the list. If the crawler dies, the
 members outside take over its attack. Riders leaving a `GoAggressiveOnExit` container (Troop Crawler) take the aggressive attitude.
 
 ## Railed transports
