@@ -41,5 +41,6 @@ construction (`isAbleToAttack`).
 
 - The launch pose is the state's first animation frame, not the animation's current
   frame; client-only conditions (NIGHT, SNOW, GARRISONED) are not held at the shot.
-- Temp weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate.
-- Shell animation.
+- Temp weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate (no stock
+  death, collide, update or OCL weapon has one; the Spectre's howitzer fires its own
+  way).
