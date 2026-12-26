@@ -2146,3 +2146,39 @@ fn script_granted_tank_paradrop_drops_two_battlemasters() {
         "allowed_boundaries": [],
     }));
 }
+
+/// Source-derived (OCLSpecialPower Infa_SuperweaponInfantryParadrop,
+/// Infa_SUPERWEAPON_Paradrop1): the Infantry General's command center sends a cargo
+/// plane that parachutes five Mini Gunners onto the target as a horde.
+#[test]
+fn infantry_general_paradrops_five_mini_gunners() {
+    let grant = json!({
+        "name": "Grant", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "grant_science", "player": "<This Player>", "science": "Infa_SCIENCE_InfantryParadrop1"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionChinaInfantryGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "Infa_ChinaCommandCenter", [1250, 700, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [grant], "groups": []}],
+        "messages": [
+            [11, 1, {"type": "do_special_power_at_location", "power": "Infa_SuperweaponInfantryParadrop", "position": [1000.0, 1300.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 905, "see": "A cargo plane carries the paratroopers", "unit": "ChinaJetCargoPlane", "min_altitude": 90},
+            {"tick": 150, "object": 907, "see": "each in his own parachute", "unit": "AmericaParachute", "inside": 905},
+            {"tick": 500, "object": 906, "see": "The first Mini Gunner landed on the target", "unit": "Infa_ChinaInfantryMiniGunner", "near": [1020, 1310], "within": 3, "bonuses": ["HORDE", "NATIONALISM", "VETERAN"]},
+            {"tick": 500, "object": 914, "see": "and so did the fifth", "unit": "Infa_ChinaInfantryMiniGunner", "near": [990, 1333], "within": 3},
+            {"tick": 500, "object": 915, "see": "Its spent parachute lies dead on the ground", "health": 0},
+        ],
+        "allowed_boundaries": [],
+    }));
+}

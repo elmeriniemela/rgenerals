@@ -2914,3 +2914,91 @@ fn laser_crusader_stops_firing_without_power() {
         ],
     }));
 }
+
+/// Source-derived (WeaponBonusUpgrade on TunnelDefenderMissile,
+/// Weapon::computeBonus): AP Rockets upgrade the missiles themselves, and a
+/// detonation adds the missile's own PLAYER_UPGRADE bonus to its launcher's. The
+/// Tunnel Defender does 250 damage instead of 200 in the same 300 frames.
+#[test]
+fn ap_rockets_strengthen_tunnel_defender_missiles() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "GLABlackMarket", [700, 700, 40.0]],
+            [3, 1, "GLAInfantryTunnelDefender", [1200, 1000, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1300, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAAPRockets"}],
+            [1850, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1851, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 2150, "object": 4, "see": "AP missiles do a quarter more damage", "health": 550},
+        ],
+    }));
+}
+
+/// Source-derived (MaxHealthUpgrade ADD_CURRENT_HEALTH_TOO, WeaponSetUpgrade,
+/// FireWeaponWhenDeadBehavior on ScorpionTankShell): Aircraft Armor adds 40 health to
+/// the MiG; Buggy Ammo gives the Rocket Buggy 21 rockets where it fired 12 (567.2
+/// left); Toxin Shells poison infantry around the Scorpion's victim. Without them a
+/// MiG has 160 and the Rangers keep 112, 174 and 168.
+#[test]
+fn aircraft_armor_buggy_ammo_and_toxin_shells() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "ChinaAirfield", [700, 700, 40.0]],
+            [2, 1, "ChinaPowerPlant", [700, 1100, 40.0]],
+            [3, 1, "ChinaJetMIG", [1200, 1300, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaAircraftArmor"}],
+        ],
+        "expect": [
+            {"tick": 1250, "object": 3, "see": "The armored MiG has 40 more health", "health": 200},
+        ],
+    }));
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "GLABlackMarket", [700, 700, 40.0]],
+            [3, 1, "GLAVehicleRocketBuggy", [1100, 1000, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1350, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLABuggyAmmo"}],
+            [950, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [951, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 1250, "object": 3, "see": "The Rocket Buggy fires its bigger clip", "shots": 21},
+            {"tick": 1250, "object": 4, "see": "and does more damage", "min_health": 507.0, "max_health": 508.0},
+        ],
+    }));
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "GLAPalace", [700, 700, 40.0]],
+            [3, 1, "GLATankScorpion", [1100, 1000, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [1250, 1000, 40.0]],
+            [5, 2, "AmericaInfantryRanger", [1262, 1012, 40.0]],
+            [6, 2, "AmericaInfantryRanger", [1262, 988, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAToxinShells"}],
+            [950, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [951, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 1050, "object": 4, "see": "The poisoned target is dead", "removed": true},
+            {"tick": 1050, "object": 5, "see": "and its neighbours are poisoned", "health": 74},
+            {"tick": 1050, "object": 6, "see": "on both sides", "health": 72},
+        ],
+    }));
+}

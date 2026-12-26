@@ -657,9 +657,14 @@ impl World {
         if let Some(h) = &weapon.historic {
             self.historic_damage(h, blast.source, position);
         }
-        // WeaponStore::handleProjectileDetonation -> computeBonus(shell, extraBonusFlags).
+        // WeaponStore::handleProjectileDetonation -> computeBonus(shell, extraBonusFlags):
+        // the shell's own conditions (a projectile's WeaponBonusUpgrade, AP Rockets)
+        // join the launcher's flags captured at launch.
+        let own = self
+            .index(blast.source)
+            .map_or(0, |index| self.weapon_bonus_flags(index));
         let bonus = match &self.veterancy {
-            Some(rules) => rules.compute(blast.bonus_flags, blast.bonus_set.as_ref()),
+            Some(rules) => rules.compute(blast.bonus_flags | own, blast.bonus_set.as_ref()),
             None => crate::veterancy::Bonus::default(),
         };
         let radius_bonus = bonus.field(crate::veterancy::RADIUS);
