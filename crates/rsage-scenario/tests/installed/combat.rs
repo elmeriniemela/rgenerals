@@ -2749,3 +2749,128 @@ fn infantry_general_fanaticism_inflames_hordes() {
         ],
     }));
 }
+
+/// Source-derived (StealthUpgrade): the Palace's Camouflage hides idle Rebels; the
+/// same Rebel stays in plain sight until the research completes.
+#[test]
+fn palace_camouflage_hides_rebels() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "GLAPalace", [700, 700, 40.0]],
+            [3, 1, "GLAInfantryRebel", [1200, 1200, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLACamouflage"}],
+        ],
+        "expect": [
+            {"tick": 1000, "object": 3, "see": "During the research the Rebel is visible", "stealthed": false},
+            {"tick": 1900, "object": 3, "see": "Camouflaged, the idle Rebel hides", "stealthed": true, "money": 7000},
+        ],
+    }));
+}
+
+/// Source-derived (WeaponBonusUpgrade, PLAYER_UPGRADE weapon bonus): AP Bullets and
+/// Chain Guns add 25% damage. Without them the Rebel does 75 and the Gattling Tank
+/// 100.5 to the power plant in the same 300 frames.
+#[test]
+fn ap_bullets_and_chain_guns_raise_damage_by_a_quarter() {
+    for (factory, unit, upgrade, ready, left) in [
+        (
+            "GLABlackMarket",
+            "GLAInfantryRebel",
+            "Upgrade_GLAAPBullets",
+            1850,
+            706.25,
+        ),
+        (
+            "ChinaWarFactory",
+            "ChinaTankGattling",
+            "Upgrade_ChinaChainGuns",
+            1400,
+            674.375,
+        ),
+    ] {
+        play(json!({
+            "money": [[1, 9000]],
+            "objects": [
+                [1, 1, factory, [700, 700, 40.0]],
+                [2, 1, "ChinaPowerPlant", [700, 1000, 40.0]],
+                [3, 1, unit, [1200, 1000, 40.0]],
+                [4, 2, "AmericaPowerPlant", [1350, 1000, 40.0]],
+            ],
+            "messages": [
+                [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [2, 1, {"type": "queue_upgrade", "upgrade": upgrade}],
+                [ready, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+                [ready + 1, 1, {"type": "do_attack_object", "target": 4}],
+            ],
+            "expect": [
+                {"tick": ready + 300, "object": 4, "see": "The upgraded weapon does a quarter more damage", "health": left},
+            ],
+        }));
+    }
+}
+
+/// Source-derived (WeaponSetUpgrade, LocomotorSetUpgrade): the Arms Dealer's Scorpion
+/// Rocket and the War Factory's TOW Missile add a missile slot, and Nuclear Tanks
+/// switch the Battlemaster to its 35-speed locomotor. Without them the Scorpion does
+/// 200, the Humvee 240 and the Battlemaster covers 82 units instead of 114.
+#[test]
+fn weapon_and_locomotor_upgrades_change_vehicles() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "GLAArmsDealer", [700, 700, 40.0]],
+            [3, 1, "GLATankScorpion", [1200, 1000, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1350, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAScorpionRocket"}],
+            [950, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [951, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 1250, "object": 3, "see": "The Scorpion fires its rocket slot", "slot": 1},
+            {"tick": 1250, "object": 4, "see": "and its rocket adds 100 damage", "health": 500},
+        ],
+    }));
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "AmericaWarFactory", [700, 700, 40.0]],
+            [2, 1, "AmericaPowerPlant", [700, 1000, 40.0]],
+            [3, 1, "AmericaVehicleHumvee", [1200, 1000, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1400, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaTOWMissile"}],
+            [950, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [951, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 1250, "object": 4, "see": "TOW missiles join the Humvee's gun", "health": 1110},
+        ],
+    }));
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "ChinaNuclearMissileLauncher", [500, 500, 40.0]],
+            [2, 1, "ChinaPowerPlant", [700, 1000, 40.0]],
+            [5, 1, "ChinaPowerPlant", [500, 1000, 40.0]],
+            [3, 1, "ChinaTankBattleMaster", [800, 1300, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaNuclearTanks"}],
+            [1850, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1851, 1, {"type": "do_move_to", "position": [1800.0, 1300.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 1950, "object": 3, "see": "The nuclear Battlemaster is 40% faster", "near": [919.0, 1306.0], "within": 1.0},
+        ],
+    }));
+}
