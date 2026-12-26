@@ -1681,3 +1681,41 @@ fn arms_dealer_and_china_war_factory_build_their_units() {
         ],
     }));
 }
+
+/// Source-derived (PropagandaTowerBehavior UpgradeRequired, evaluateMoraleBonus): a
+/// Speaker Tower heals a nearby Overlord by 2% of its 1100 a second (44 every two
+/// seconds). Once the Propaganda Center's Subliminal Messaging is researched it heals
+/// 4% (88) and adds SUBLIMINAL. Nationalism then gives NATIONALISM to China's units,
+/// shown here on a Red Guard horde.
+#[test]
+fn propaganda_center_upgrades_boost_speaker_tower_and_hordes() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "ChinaPropagandaCenter", [700, 700, 40.0]],
+            [2, 1, "ChinaPowerPlant", [700, 1000, 40.0]],
+            [3, 1, "ChinaSpeakerTower", [1100, 1000, 40.0]],
+            [4, 1, "ChinaTankOverlord", [1150, 1000, 40.0]],
+            [5, 1, "ChinaInfantryRedguard", [1300, 1300, 40.0]],
+            [6, 1, "ChinaInfantryRedguard", [1310, 1300, 40.0]],
+            [7, 1, "ChinaInfantryRedguard", [1320, 1300, 40.0]],
+            [8, 1, "ChinaInfantryRedguard", [1300, 1310, 40.0]],
+            [9, 1, "ChinaInfantryRedguard", [1310, 1310, 40.0]],
+            [10, 1, "ChinaInfantryRedguard", [1320, 1310, 40.0]],
+        ],
+        "initial_health": [[4, 1]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaSubliminalMessaging"}],
+            [3, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_Nationalism"}],
+        ],
+        "expect": [
+            {"tick": 1100, "object": 4, "see": "The Speaker Tower heals the Overlord", "min_health": 773, "max_health": 774, "bonuses": ["ENTHUSIASTIC"]},
+            {"tick": 1160, "object": 4, "see": "by 44 every two seconds", "min_health": 817, "max_health": 818},
+            {"tick": 1300, "object": 4, "see": "Subliminal Messaging is done", "min_health": 992, "max_health": 993, "bonuses": ["ENTHUSIASTIC", "SUBLIMINAL"]},
+            {"tick": 1360, "object": 4, "see": "and the tower heals 88 every two seconds", "min_health": 1080, "max_health": 1081},
+            {"tick": 2900, "object": 5, "see": "The Red Guards are a horde", "bonuses": ["HORDE"]},
+            {"tick": 3100, "object": 5, "see": "and with Nationalism also nationalistic", "bonuses": ["HORDE", "NATIONALISM"]},
+        ],
+    }));
+}

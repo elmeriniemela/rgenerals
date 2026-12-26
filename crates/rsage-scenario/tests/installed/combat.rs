@@ -2670,3 +2670,31 @@ fn terrorist_combat_bike_rides_slower_and_blows_up_its_target() {
         ],
     }));
 }
+
+/// Source-derived (PropagandaTowerBehavior): the Overlord's Propaganda Tower upgrade
+/// mounts a tower that heals friendly units within 150 by 1% of their maximum health a
+/// second, a little every frame (`attemptHealingFromSoleBenefactor`), and makes them
+/// ENTHUSIASTIC. A Battlemaster further off gets neither.
+#[test]
+fn overlord_propaganda_tower_heals_nearby_tanks() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [1000, 1000, 40.0]],
+            [2, 1, "ChinaTankBattleMaster", [1080, 1000, 40.0]],
+            [3, 1, "ChinaTankBattleMaster", [1300, 1000, 40.0]],
+        ],
+        "initial_health": [[2, 50], [3, 50]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordPropagandaTower"}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 2, "see": "The nearby Battlemaster waits at half health", "health": 200},
+            {"tick": 1000, "object": 4, "see": "The tower rides the Overlord", "unit": "ChinaTankOverlordPropagandaTower", "inside": 1},
+            {"tick": 1000, "object": 2, "see": "The tower healed the nearby tank", "min_health": 293, "max_health": 294, "bonuses": ["ENTHUSIASTIC"]},
+            {"tick": 1060, "object": 2, "see": "by 8 (1% of 400) every two seconds", "min_health": 301, "max_health": 302},
+            {"tick": 1120, "object": 3, "see": "The far tank is out of its 150 radius", "health": 200, "bonuses": []},
+        ],
+    }));
+}
