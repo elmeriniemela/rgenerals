@@ -558,7 +558,7 @@ crate states (guard, hunt, attack-move,
 attack-follow, attack-squad) never pick a crate up: `checkForCrateToPickup` clears
 `m_crateCreated` before looking it up, so it always finds nothing and each crate
 state ends at once, as in the port. Not ported: flying-only prefilters beyond the
-AIRCRAFT kind and CMD_FROM_SCRIPT as its own source (scripts command as AI).
+AIRCRAFT kind.
 
 ## Stealth
 
