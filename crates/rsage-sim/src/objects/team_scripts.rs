@@ -1308,6 +1308,11 @@ impl World {
         if let Some(t) = self.teams.as_mut() {
             t.instances[instance as usize].removed = true;
         }
+        // AIPlayer::aiPreTeamDestroy: a destroyed team leaves the build and ready queues.
+        for ai in self.skirmish.iter_mut().flat_map(|s| s.players.iter_mut()) {
+            ai.build_queue.retain(|o| o.instance != Some(instance));
+            ai.ready_queue.retain(|o| o.instance != Some(instance));
+        }
     }
     /// doTeamGarrisonNearestBuilding: from the first member, nearest-first (3D) on its
     /// map side, each building's free slots filled in member order. A team led by a

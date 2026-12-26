@@ -10,7 +10,7 @@ pub struct PlayerSetup {
     pub player: u32,
     pub money: u32,
 }
-/// Explicit initial game setup. Fog-of-war gameplay is not yet ported.
+/// Explicit initial game setup.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setup {
