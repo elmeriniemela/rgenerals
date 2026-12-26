@@ -1991,6 +1991,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     .iter()
                     .filter_map(|n| names.iter().position(|m| m == n))
                     .fold(0, |bits, bit| bits | (1 << bit));
+                let hint = flags(
+                    fields,
+                    "HintDetectableConditions",
+                    table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]),
+                    &[],
+                );
                 ModuleData::Stealth {
                     tag,
                     delay: uint(fields, "StealthDelay", u32::MAX),
@@ -2004,14 +2010,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     reveal_transition: uint(fields, "DisguiseRevealTransitionTime", 0),
                     reveal_distance: real(fields, "RevealDistanceFromTarget", 0.0),
                     friendly_opacity: real(fields, "FriendlyOpacityMin", 0.5),
-                    hint_firing: flags(
-                        fields,
-                        "HintDetectableConditions",
-                        table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]),
-                        &[],
-                    )
-                    .iter()
-                    .any(|n| n == "IS_FIRING_WEAPON"),
+                    hint_firing: hint.iter().any(|n| n == "IS_FIRING_WEAPON"),
+                    hint_ability: hint.iter().any(|n| n == "USING_ABILITY"),
                     order_idle_attack: boolean(
                         fields,
                         "OrderIdleEnemiesToAttackMeUponReveal",

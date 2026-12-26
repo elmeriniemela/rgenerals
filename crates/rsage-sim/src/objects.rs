@@ -478,9 +478,12 @@ pub enum ModuleData {
         /// FriendlyOpacityMin (`getFriendlyOpacity`; presentation).
         #[serde(default = "half")]
         friendly_opacity: f32,
-        /// HintDetectableConditions holds IS_FIRING_WEAPON (the only stock status).
+        /// HintDetectableConditions holds IS_FIRING_WEAPON or USING_ABILITY (the
+        /// stock statuses).
         #[serde(default)]
         hint_firing: bool,
+        #[serde(default)]
+        hint_ability: bool,
         /// OrderIdleEnemiesToAttackMeUponReveal.
         #[serde(default)]
         order_idle_attack: bool,

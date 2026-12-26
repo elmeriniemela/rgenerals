@@ -285,6 +285,10 @@ impl World {
         if forbidden & STEALTH_NOT_ATTACKING != 0 && firing {
             return false;
         }
+        // OBJECT_STATUS_IS_USING_ABILITY: from a SpecialAbilityUpdate's preparation on.
+        if forbidden & STEALTH_NOT_USING_ABILITY != 0 && Self::using_ability_status(o) {
+            return false;
+        }
         // Firing any weapon when all three slots are named, else only a named slot
         // that shot this frame or the last (`Weapon::getLastShotFrame`).
         if forbidden & STEALTH_NOT_FIRING != 0 && firing {
@@ -413,6 +417,7 @@ impl World {
             disguises,
             reveal_distance,
             hint_firing,
+            hint_ability,
             ref disguise_fx,
             ref reveal_fx,
             transition,
@@ -504,7 +509,9 @@ impl World {
             o.stealth_allowed = now.wrapping_add(rules.delay);
             o.stealthed = false;
             // hintDetectableWhileUnstealthed.
-            if hint_firing && o.ai.as_ref().is_some_and(Ai::firing) {
+            if (hint_firing && o.ai.as_ref().is_some_and(Ai::firing))
+                || (hint_ability && Self::using_ability_status(o))
+            {
                 let object = o.actor.id;
                 self.notices.push(Notice::HeatVision {
                     object,
@@ -545,6 +552,10 @@ impl World {
         let id = o.actor.id;
         if self.under_construction_site(id) {
             return SLEEP_NONE;
+        }
+        // Off for good the moment it is sold (OBJECT_STATUS_SOLD).
+        if o.sold {
+            return SLEEP_FOREVER;
         }
         if let Some(container) = o.contained_by {
             let allowed = if self.garrisonable(container) {
@@ -688,6 +699,7 @@ mod tests {
             reveal_distance: 0.0,
             friendly_opacity: 0.5,
             hint_firing: false,
+            hint_ability: false,
             order_idle_attack: false,
             use_rider_stealth: false,
             move_threshold: 0.0,

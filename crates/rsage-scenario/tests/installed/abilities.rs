@@ -552,6 +552,32 @@ fn china_hackers() {
     }));
 }
 
+/// A Black Lotus walks up unseen (InnateStealth) but shows herself while she hacks the
+/// supply center (StealthForbiddenConditions USING_ABILITY: OBJECT_STATUS_IS_USING_ABILITY
+/// from the SpecialAbilityUpdate's preparation on), then hides again StealthDelay later.
+#[test]
+fn black_lotus_shows_herself_while_hacking() {
+    play(json!({
+        "money": [[1, 0], [2, 3000]],
+        "objects": [
+            [1, 1, "ChinaInfantryBlackLotus", [1600, 1000, 40.0]],
+            [2, 2, "AmericaSupplyCenter", [1600, 1350, 40.0]],
+        ],
+        "messages": [
+            [100, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [101, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityBlackLotusStealCashHack", "target": 2, "source": null}],
+        ],
+        "expect": [
+            {"tick": 250, "object": 1, "see": "She walks up to the supply center unseen", "state": "AI_MOVE_TO", "stealthed": true},
+            {"tick": 400, "object": 1, "see": "Unpacking, she is still hidden", "state": "AI_BUSY", "stealthed": true},
+            {"tick": 550, "object": 1, "see": "Hacking the supply center shows her", "stealthed": false},
+            {"tick": 700, "object": 1, "see": "She stole $1000 and packs up, still visible", "money": 1000, "stealthed": false},
+            {"tick": 880, "object": 1, "see": "Done, she stays visible for the StealthDelay", "state": "AI_IDLE", "stealthed": false},
+            {"tick": 920, "object": 1, "see": "and then hides again", "stealthed": true},
+        ],
+    }));
+}
+
 /// A friendly tank driving through a hacking Hacker asks him to step aside: he packs up
 /// first (HackInternetAIUpdate::aiDoCommand holds AICMD_MOVE_AWAY_FROM_UNIT), then
 /// walks off the tank's path, and the tank gets through.

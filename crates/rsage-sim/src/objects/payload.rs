@@ -734,6 +734,10 @@ impl World {
         if self.under_construction_site(id) || Self::effectively_dead(o) {
             return HEAL_RATE;
         }
+        // A structure being sold stops for good.
+        if o.sold {
+            return SLEEP_FOREVER;
+        }
         if o.last_damage_source.is_some() && now < o.last_damage_frame + delay {
             return HEAL_RATE;
         }

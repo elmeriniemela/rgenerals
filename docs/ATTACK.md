@@ -561,12 +561,15 @@ OBJECT_STATUS_IS_FIRING_WEAPON is set (the attack's fire state, not its approach
 FIRING_PRIMARY, SECONDARY and TERTIARY forbid any firing when all three are named, else
 only a named slot that shot this frame or the last; MOVING forbids a physics speed above
 MoveThresholdSpeed; RIDERS_ATTACKING forbids it while a container whose passengers may
-fire holds an attacking rider; TAKING_DAMAGE forbids it for a frame after damage. Burton
+fire holds an attacking rider; TAKING_DAMAGE forbids it for a frame after damage;
+USING_ABILITY forbids it while a SpecialAbilityUpdate sets OBJECT_STATUS_IS_USING_ABILITY
+(from its preparation on, after unpacking), so a Black Lotus shows herself while she hacks
+(`abilities::black_lotus_shows_herself_while_hacking`). Burton
 (FIRING_PRIMARY) stays stealthed while knifing (`combat::burton_stays_stealthed_while_knifing`).
 `StealthDetectorUpdate` scans DetectionRange (else the template's VisionRange times the sight
 scalar; `combat::spy_drone_reveals_burton_to_a_crusader`) every DetectionRate and
 keeps enemies in it DETECTED until the next scan, if they carry every ExtraRequiredKindOf
-and no ExtraForbiddenKindOf (a Dozer detects only mines). A stealthed undetected victim is not a valid
+and no ExtraForbiddenKindOf (a Dozer detects only mines); a sold detector stops for good. A stealthed undetected victim is not a valid
 target, ends an attack on it, and is hidden from other players in the viewer. Exceptions
 (`getAbleToAttackSpecificObject`): a force attack on the source's own unit or on a
 DISGUISED disguiser ignores stealth
@@ -580,7 +583,7 @@ is everyone's ally). Allies see the unit translucent: `setEffectiveOpacity(0.5 +
 Translucent objects draw after the opaque scene with their alpha override
 (`flushTranslucentObjects`). A detected unit gets the additive heat vision pass, emissive
 (0.5, 0.2, 0). Every detector scan of a non-mine and every frame a HintDetectableConditions
-unit (IS_FIRING_WEAPON) is kept unstealthed, the owner's view only, set it to 1. A look
+unit (IS_FIRING_WEAPON or USING_ABILITY) is kept unstealthed, the owner's view only, set it to 1. A look
 change sets it to 1 for the detected looks and 0 otherwise, and it fades ×0.8 a frame
 until it drops to 0 at 0.001. An enemy sees a detected unit only as that pass, without
 its shadow, until the pass fades out (local integration
