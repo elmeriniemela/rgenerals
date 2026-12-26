@@ -40,7 +40,7 @@ pub mod railed;
 pub mod steering;
 pub mod tensile;
 mod value_map;
-pub use contain::{FirePointState, GarrisonData, OverlordData, TransportData};
+pub use contain::{FirePointState, GarrisonData, GarrisonGun, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
 pub mod academy;
 mod attack_position;

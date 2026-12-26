@@ -2974,6 +2974,24 @@ fn prepare_reporting(
             anim: None,
         });
     }
+    // GarrisonContain's GarrisonGun drawable: each draw module's default and
+    // FIRING_A models.
+    let guns: std::collections::BTreeSet<String> = (player.control_bar.garrison_gun.iter())
+        .flat_map(|d| [false, true].map(|firing| terrain::garrison_gun_model(d, firing)))
+        .flatten()
+        .collect();
+    for key in guns {
+        let name = key.split_once(':').map_or("", |(_, n)| n);
+        if let Ok(model) = rgenerals_assets::w3d::load(vfs, &format!("art/w3d/{name}.w3d")) {
+            let plan = model::prepare(&model);
+            view.static_models.push(terrain::StaticModel {
+                unit: key,
+                model,
+                plan,
+                anim: None,
+            });
+        }
+    }
     // RallyPointMarker: SCMRally with its looping SCMRally clip, one pose per frame.
     if let Ok(model) = rgenerals_assets::w3d::load(vfs, "art/w3d/scmrally.w3d") {
         let plan = model::prepare(&model);

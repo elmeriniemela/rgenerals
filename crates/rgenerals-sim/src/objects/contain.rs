@@ -166,6 +166,20 @@ pub struct GarrisonData {
 fn enclosing_default() -> bool {
     true
 }
+/// A GarrisonGun drawable at an occupied garrison point: the gun barrel faces the
+/// rider's target and shows its FIRING_A muzzle flash for MUZZLE_FLASH_LIFETIME
+/// frames after the rider fires.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GarrisonGun {
+    pub point: usize,
+    pub position: [f32; 3],
+    /// `setOrientation`, toward the target (0 until first oriented).
+    pub angle: f32,
+    /// `lastEffectFrame`: the frame the flash turned on, 0 when off.
+    pub flash_frame: u32,
+}
+/// MUZZLE_FLASH_LIFETIME: LOGICFRAMES_PER_SECOND / 7.
+const MUZZLE_FLASH_LIFETIME: u32 = 30 / 7;
 /// MAX_GARRISON_POINTS.
 const MAX_GARRISON_POINTS: usize = 40;
 
@@ -194,6 +208,10 @@ pub struct ContainState {
     /// the next frame's.
     #[serde(default)]
     pub entered: Option<(u32, u32)>,
+    /// GarrisonContain's GarrisonGun effect drawables of an enclosing garrison, one
+    /// per occupied point (`m_garrisonPointData[].effect`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guns: Vec<GarrisonGun>,
     /// OpenContain's m_conditionState for a watched carrier: the weapon, ATTACKING,
     /// damage and fire point state it last placed its riders under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2279,6 +2297,8 @@ impl World {
             return;
         };
         state.points[i] = None;
+        // Destroy the point's gun barrel drawable.
+        state.guns.retain(|g| g.point != i);
         if let Some(ri) = self.index(rider) {
             self.objects[ri].as_mut().unwrap().position = position;
             self.trigger_moved(ri);
@@ -2332,6 +2352,21 @@ impl World {
             state.points.resize(MAX_GARRISON_POINTS, None);
         }
         state.points[i] = Some((rider, target));
+        // The GarrisonGun drawable, for an enclosing garrison only.
+        let enclosing = self
+            .transport_data(ci)
+            .and_then(|d| d.garrison.as_ref().map(|g| g.enclosing))
+            .unwrap_or(false);
+        if enclosing {
+            let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+            state.guns.retain(|g| g.point != i);
+            state.guns.push(GarrisonGun {
+                point: i,
+                position: at,
+                angle: 0.0,
+                flash_frame: 0,
+            });
+        }
         if let Some(ri) = self.index(rider) {
             self.objects[ri].as_mut().unwrap().position = at;
             self.trigger_moved(ri);
@@ -2394,6 +2429,7 @@ impl World {
                 self.put_at_garrison_point(ci, rider, victim, i);
             }
         }
+        self.update_garrison_guns(ci);
         // trackTargets.
         for rider in self.riders(container) {
             let state = self.objects[ci].as_ref().unwrap().contain.as_ref().unwrap();
@@ -2422,10 +2458,62 @@ impl World {
             };
             if d2(new_point) < d2(current) {
                 self.remove_from_garrison_point(ci, rider);
-                let _ = ours;
                 self.put_at_garrison_point(ci, rider, victim, new);
             }
+            // Orient the effect at the rider's former point toward the target (none
+            // after a move: that drawable was destroyed).
+            let at = self.object(rider).unwrap().position;
+            let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+            if let Some(gun) = state.guns.iter_mut().find(|g| g.point == ours) {
+                gun.angle = rgenerals_compat::numeric::atan2(target[1] - at[1], target[0] - at[0]);
+            }
         }
+    }
+    /// `GarrisonContain::updateEffects`: a rider that fired last frame from a point
+    /// flashes its gun (not with a poison weapon); flashes end after
+    /// MUZZLE_FLASH_LIFETIME frames.
+    fn update_garrison_guns(&mut self, ci: usize) {
+        let now = self.tick;
+        let container = self.objects[ci].as_ref().unwrap().actor.id;
+        for rider in self.riders(container) {
+            let Some(o) = self.object(rider) else {
+                continue;
+            };
+            if o.last_shot() != Some(now.wrapping_sub(1)) {
+                continue;
+            }
+            let poison = o
+                .weapons(&self.templates)
+                .and_then(|d| d.slot(o.current_slot()))
+                .is_none_or(|w| w.damage_type == crate::damage_types::DamageType::Poison);
+            let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+            let Some(point) = state
+                .points
+                .iter()
+                .position(|p| p.is_some_and(|(r, _)| r == rider))
+            else {
+                continue;
+            };
+            if let Some(gun) = state.guns.iter_mut().find(|g| g.point == point)
+                && !poison
+            {
+                gun.flash_frame = now;
+            }
+        }
+        let Some(state) = self.objects[ci].as_mut().unwrap().contain.as_mut() else {
+            return;
+        };
+        for gun in &mut state.guns {
+            if gun.flash_frame != 0 && now - gun.flash_frame > MUZZLE_FLASH_LIFETIME {
+                gun.flash_frame = 0;
+            }
+        }
+    }
+    /// The GarrisonGun drawables of an enclosing garrison.
+    pub fn garrison_guns(&self, id: u32) -> &[GarrisonGun] {
+        self.object(id)
+            .and_then(|o| o.contain.as_ref())
+            .map_or(&[], |s| s.guns.as_slice())
     }
     /// `positionObjectsAtStationGarrisonPoints`: each rider stays at its station; one
     /// without a station takes the first vacancy and moves there on the next call.

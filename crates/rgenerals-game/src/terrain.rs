@@ -586,6 +586,15 @@ pub const BIB_TEXTURE: &str = "TBRedBib.tga";
 const MAX_BIBS: usize = 2;
 /// The waypoint node marker model (`W3DWaypointBuffer`'s SCMNode).
 pub const WAYPOINT_NODE: &str = "SCMNode";
+/// The static model key prefix of the GarrisonGun drawable's models.
+pub const GARRISON_GUN: &str = "GarrisonGun";
+/// A GarrisonGun draw module's model for its FIRING_A state or default.
+pub fn garrison_gun_model(draw: &rgenerals_sim::objects::DrawData, firing: bool) -> Option<String> {
+    let flags: &[&str] = if firing { &["FIRING_A"] } else { &[] };
+    let model = condition_model(draw, flags).unwrap_or(&draw.model);
+    (!model.is_empty() && !model.eq_ignore_ascii_case("None"))
+        .then(|| format!("{GARRISON_GUN}:{}", model.to_ascii_lowercase()))
+}
 /// `W3DWaypointBuffer::drawWaypoints`: in waypoint mode (Alt held) each selected
 /// object's goal path ahead of it, from its position, with a node at every waypoint;
 /// otherwise its rally path.
@@ -3255,6 +3264,45 @@ impl View {
                         rotation: view_rotation(rgenerals_sim::matrix::IDENTITY),
                         color: [1.0; 3],
                         effect_visible: 0.0,
+                        house: crate::ghost::NO_HOUSE,
+                        hidden: 0,
+                        params: [1.0, 1.0, 0.0, 0.0],
+                        environment: [[0.0; 4]; 13],
+                        look: [0.0; 4],
+                        occlusion: [0; 4],
+                    });
+                }
+            }
+        }
+        // GarrisonContain's GarrisonGun drawables: a gun barrel at each occupied point
+        // of an enclosing garrison, facing its rider's target, with a muzzle flash
+        // while FIRING_A.
+        for actor in crate::presentation::actors(player).iter() {
+            let guns = core.garrison_guns(actor.id);
+            if guns.is_empty() {
+                continue;
+            }
+            let Some(o) = core.object(actor.id) else {
+                continue;
+            };
+            let ghost = self.ghosts.snapshot(actor.id).is_some() && !self.reveal;
+            if ghost || !crate::presentation::visible(player, self, o) {
+                continue;
+            }
+            for gun in guns {
+                for draw in &player.control_bar.garrison_gun {
+                    let Some(&slot) = garrison_gun_model(draw, gun.flash_frame != 0)
+                        .and_then(|key| index.get(key.as_str()))
+                    else {
+                        continue;
+                    };
+                    let p = gun.position;
+                    let rotation = rgenerals_sim::matrix::Matrix::from_yaw([0.0; 3], gun.angle);
+                    extra[slot].push(Instance {
+                        position: [p[0], FOOT + p[2], p[1]],
+                        rotation: view_rotation(rotation),
+                        color: [1.0; 3],
+                        effect_visible: 1.0,
                         house: crate::ghost::NO_HOUSE,
                         hidden: 0,
                         params: [1.0, 1.0, 0.0, 0.0],

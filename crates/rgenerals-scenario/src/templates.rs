@@ -101,6 +101,9 @@ pub struct ControlBar {
     pub scaffolds: BTreeMap<String, DrawData>,
     /// Plain auxiliary draw modules other than scaffolds.
     pub additional_draws: BTreeMap<String, Vec<DrawData>>,
+    /// The `GarrisonGun` template's draw modules (gun barrel, muzzle flash), drawn
+    /// at an enclosing garrison's occupied points.
+    pub garrison_gun: Vec<DrawData>,
     /// Template name -> translated `DisplayName`.
     pub names: BTreeMap<String, String>,
     /// Template name -> `SelectPortrait`, `ButtonImage` and its `UpgradeCameo1..5` (slot, upgrade).
@@ -2194,6 +2197,15 @@ impl Store {
                     },
                 );
             }
+        }
+        // GarrisonContain::putObjectAtGarrisonPoint's findTemplate("GarrisonGun").
+        if let Ok(thing) = self.thing("GarrisonGun") {
+            bar.garrison_gun = thing
+                .draws
+                .iter()
+                .filter(|m| m.module.name == "W3DModelDraw")
+                .filter_map(|m| condition_draw(&m.module.fields).ok())
+                .collect();
         }
         for t in templates {
             let Ok(thing) = self.thing(&t.name) else {
@@ -4884,6 +4896,38 @@ mod tests {
             let bone = store.state_bone(vfs, plane, "", "WeaponA01").unwrap();
             assert!(bone.is_some_and(|b| b != [0.0; 3]), "{plane}: {bone:?}");
         }
+    }
+    /// Local integration: the GarrisonGun drawable draws its EXGunBrrl barrel always
+    /// and its EXMzlFlash muzzle flash only in FIRING_A (its default state has none).
+    #[test]
+    fn garrison_gun_draws_a_barrel_and_a_firing_flash() {
+        let Some(install) = install::local() else {
+            return;
+        };
+        let mut session = crate::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let store = Store::new(vfs).unwrap();
+        let bar = store.control_bar(vfs, &[]);
+        let models: Vec<(&str, Vec<&str>)> = bar
+            .garrison_gun
+            .iter()
+            .map(|d| {
+                let states = d
+                    .condition_models
+                    .iter()
+                    .map(|c| c.model.as_str())
+                    .collect();
+                (d.model.as_str(), states)
+            })
+            .collect();
+        assert_eq!(
+            models,
+            [
+                ("EXGunBrrl", vec!["EXGunBrrl", "EXGunBrrl"]),
+                ("EXMzlFlash", vec!["", "EXMzlFlash"])
+            ],
+            "{models:?}"
+        );
     }
     /// Local integration: the Overlord's PassengersInTurret fire point sits 15 behind
     /// its TURRET01 bone, about which it turns with the turret.

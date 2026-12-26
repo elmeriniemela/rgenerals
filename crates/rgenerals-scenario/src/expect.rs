@@ -66,6 +66,10 @@ pub struct Expectation {
     /// `DOCKING`, `CARRYING` or `EXPLODED_FLAILING`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flags: Option<Vec<String>>,
+    /// [GarrisonGun drawables, those showing their FIRING_A muzzle flash] of an
+    /// enclosing garrison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garrison_guns: Option<[usize; 2]>,
     /// Exactly the model conditions the weapon set flags mirror
     /// (`weapon_set::model_conditions`), for example `WEAPONSET_CRATEUPGRADE_ONE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -393,6 +397,11 @@ impl Checker {
                     && e.flags
                         .as_ref()
                         .is_none_or(|f| world.core().model_flags(e.object) == *f)
+                    && e.garrison_guns.is_none_or(|[n, flashing]| {
+                        let guns = world.core().garrison_guns(e.object);
+                        guns.len() == n
+                            && guns.iter().filter(|g| g.flash_frame != 0).count() == flashing
+                    })
                     && e.ammo_pips.is_none_or(|[total, full]| {
                         world.core().ammo_pips(e.object) == Some((total, full))
                     })
@@ -470,6 +479,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.charge.is_some()
                 || e.button.is_some()
                 || e.flags.is_some()
+                || e.garrison_guns.is_some()
                 || e.weapon_sets.is_some()
                 || e.dead.is_some()
                 || e.post_collapse.is_some()

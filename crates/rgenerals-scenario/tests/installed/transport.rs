@@ -128,7 +128,8 @@ fn cleanup_area_loss_and_replacement() {
     }));
 }
 
-/// A selected bunker forwards ground attacks and stop to the Rangers inside it.
+/// A selected bunker forwards ground attacks and stop to the Rangers inside it; each
+/// firing Ranger shows a GarrisonGun barrel at its garrison point.
 #[test]
 fn garrison_force_fire_and_stop() {
     play(json!({
@@ -148,10 +149,12 @@ fn garrison_force_fire_and_stop() {
         "allowed_boundaries": [],
         "expect": [
             {"tick": 400, "object": 2, "see": "The first Ranger shoots the position from the bunker", "inside": 1, "state": "AI_ATTACK_POSITION", "min_shots": 3},
+            {"tick": 400, "object": 1, "see": "A gun barrel pokes out at each Ranger's firing point", "garrison_guns": [2, 0]},
             {"tick": 400, "object": 3, "see": "The second Ranger received the bunker order too", "inside": 1, "state": "AI_ATTACK_POSITION", "min_shots": 3},
             {"tick": 440, "object": 2, "see": "An out-of-range bunker order leaves its occupant's existing attack alone", "state": "AI_ATTACK_POSITION", "inside": 1},
             {"tick": 500, "object": 2, "see": "Stopping the bunker stops its first occupant", "state": "AI_IDLE", "inside": 1},
             {"tick": 500, "object": 3, "see": "and its second occupant", "state": "AI_IDLE", "inside": 1},
+            {"tick": 500, "object": 1, "see": "Back in the bunker's middle, they show no guns", "garrison_guns": [0, 0]},
         ],
     }));
 }

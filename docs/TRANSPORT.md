@@ -45,7 +45,9 @@ Its `AnimationSteeringUpdate` leans into turns.
 ## Garrisons: occupying civilian buildings
 
 `GarrisonContain` takes over a neutral building, fires from garrison points with the
-GARRISONED bonus and reverts to neutral when emptied. `MobileGarrison` carries its
+GARRISONED bonus and reverts to neutral when emptied. An enclosing garrison shows a
+GarrisonGun barrel at each occupied point, facing its rider's target, with a muzzle
+flash for four frames after each non-poison shot. `MobileGarrison` carries its
 riders along; `InitialRoster` fills a garrison on creation.
 
 ## Healing: Ambulance, AutoHealBehavior and heal pads
