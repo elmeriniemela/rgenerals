@@ -50,5 +50,5 @@ dead after SpawnReplaceDelay; slaves follow through `SlavedUpdate`
   ProductionVeterancyLevel and map handicaps (no stock faction or map sets them).
 - Captured or destroyed supply centers' manager cleanup (undefined in the original),
   `findClosestByKindOf` order ties.
-- The derrick's floating cash text; the repair dock's cached drone ID.
+- The repair dock's cached drone ID.
 - Orphan reclaiming (CanReclaimOrphans; every stock spawner sets No).

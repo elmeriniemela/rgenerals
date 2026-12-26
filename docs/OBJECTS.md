@@ -126,7 +126,7 @@ minor radius.
 - `PutInContainer` with a container other than a parachute, OCL `EffectRange` above 0
   and the defector check of player attack orders.
 - HLOD level switching (draw cost only).
-- Status damage other than subdual, and status damage from projectiles and blasts.
+- Status damage other than FAERIE_FIRE (no stock weapon sets another).
 - FireWeaponCollide status filters other than aflame, and FireOnce.
 - Rubble geometry height (no stock reader); TransitionDamageFX that creates an OCL.
 - The dam flood's water grid push and spray (client side).

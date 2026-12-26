@@ -111,8 +111,7 @@ maximum pathfind extents and line of sight; a schema-2 `terrain` names `map` and
 
 - View-frustum culling of props and shared-instance models, the terrain's view-window
   culling, non-mesh HLOD bounding subobjects (draw cost only).
-- doFXObj's RadiusAsPercentOfObjectSize for light pulses; 8-bit quantization of the
-  static diffuse.
+- 8-bit quantization of the static diffuse.
 - Skipping hidden drawables in tree sway; tree camera-distance sort order, logic-side
   topple forces (`W3D_TOPPLE_OPTIONS`) and HLOD bone Z offsets under non-unit Scale.
 - Dynamically lit road retessellation (compiled out) and road view culling.

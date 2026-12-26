@@ -137,5 +137,4 @@ outside the ported subset records a `weapon set:` boundary.
 - Flying-only acquisition prefilters beyond the AIRCRAFT kind.
 - Footprint-filling minefields (a boundary; no stock generator fills its footprint),
   mines on bridge layers and the original's own water test.
-- The academy's mines-cleared count (the original reads the wrong player).
 - A plain SlowDeathBehavior picked by an UndeadBody's first death is a boundary.

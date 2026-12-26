@@ -4500,7 +4500,7 @@ impl Shell {
                 true
             }
             _ if scene::gadget_draw(w) == Some(scene::Gadget::ListBox) => {
-                // An empty list (the War School advice is not ported).
+                // An empty list box (the War School advice draws on its own).
                 scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
                 true
             }
