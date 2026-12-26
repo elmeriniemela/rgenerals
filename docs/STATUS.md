@@ -5,8 +5,8 @@ to 6 for USA; 7a's backlogs and stock AI landmarks, 7b's empty map backlogs
 ([TERRAIN](TERRAIN.md)), 7c's empty [inventory](GAME.md#presentation-gaps), 8's campaigns and Generals' Challenge
 opponents in [SCRIPTS](SCRIPTS.md#players-and-teams), 9's saves, replays, LAN games
 ([NETWORK](NETWORK.md)) and AI suites ([SCRIPTS](SCRIPTS.md#ai-suites))); 3 is folded
-into 7c. 10 is active: its depth inventories are empty; the feature docs' "Not ported"
-boundaries remain.
+into 7c. 10 is active: its depth inventories are empty and stock play reaches no unported
+boundary; presentation boundaries remain.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
