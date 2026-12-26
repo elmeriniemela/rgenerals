@@ -2159,12 +2159,12 @@ pub fn options_hit_test(
     }
     Action::Panel
 }
-/// The options menu's windows rgenerals shows: none of the network panel, version label,
-/// radio buttons, entries or unported check boxes; the advanced display options only
-/// while shown.
+/// The options menu's windows rgenerals shows: none of the network panel, radio
+/// buttons, entries or unported check boxes; the advanced display options only while
+/// shown.
 pub fn options_shown(name: &str, w: &Window, values: &Options) -> bool {
     let check = CHECKS.iter().position(|c| *c == name);
-    !(matches!(name, "NetworkParent" | "LabelVersion")
+    !(name == "NetworkParent"
         || (name == ADVANCED && !values.advanced_shown)
         || matches!(w.kind.as_str(), "RADIOBUTTON" | "ENTRYFIELD")
         || (w.kind == "COMBOBOX" && !COMBOS.contains(&name))
@@ -2241,6 +2241,7 @@ pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
                     .position(|c| *c == name)
                     .is_some_and(|i| values.checked(i)),
                 disabled: values.advanced_shown && !is_advanced(skin.bar, w),
+                text: (name == "LabelVersion").then(|| options_version(skin.bar)),
                 ..Look::default()
             };
             if !w.has("SEE_THRU") {
@@ -2254,6 +2255,15 @@ pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
     {
         options_combo_list(c, skin, w, values, i);
     }
+}
+/// OptionsMenuInit's LabelVersion: Version:Format2 of GetRegistryVersion's high and
+/// low words, Zero Hour 1.04's registry Version 0x10004 (showFullVersion is off in
+/// release builds).
+pub fn options_version(bar: &rgenerals_scenario::templates::ControlBar) -> String {
+    crate::ingame::format(
+        bar_label(bar, "Version:Format2"),
+        &[crate::ingame::Arg::Num(1.0), crate::ingame::Arg::Num(4.0)],
+    )
 }
 /// Whether a window is the advanced display options window or inside it.
 fn is_advanced(bar: &rgenerals_scenario::templates::ControlBar, w: &Window) -> bool {

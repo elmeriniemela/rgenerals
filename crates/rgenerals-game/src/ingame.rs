@@ -236,7 +236,20 @@ pub fn format(text: &str, args: &[Arg]) -> String {
             }
             Some('d' | 'i' | 'u' | 'f') => {
                 if let Some(Arg::Num(v)) = args.next() {
-                    out += &format!("{:.0}", v.trunc());
+                    // A `%02d`-style width pads with zeros (or spaces without the 0).
+                    let digits = spec.trim_start_matches(['-', '+', ' ', '#']);
+                    let width: usize = digits
+                        .trim_start_matches('0')
+                        .split(|c: char| !c.is_ascii_digit())
+                        .next()
+                        .and_then(|w| w.parse().ok())
+                        .unwrap_or(0);
+                    let text = format!("{:.0}", v.trunc());
+                    let pad = if digits.starts_with('0') { '0' } else { ' ' };
+                    for _ in text.len()..width {
+                        out.push(pad);
+                    }
+                    out += &text;
                 }
             }
             _ => {}
@@ -1337,5 +1350,12 @@ mod tests {
             "Requires: Barracks"
         );
         assert_eq!(format("%S 100%%", &[Arg::Str("x")]), "x 100%");
+        // Version:Format2 and MapTransfer:Timeout pad with zeros.
+        assert_eq!(
+            format("Version %d.%02d", &[Arg::Num(1.0), Arg::Num(4.0)]),
+            "Version 1.04"
+        );
+        assert_eq!(format("%d:%02d", &[Arg::Num(1.0), Arg::Num(15.0)]), "1:15");
+        assert_eq!(format("[%3d]", &[Arg::Num(7.0)]), "[  7]");
     }
 }
