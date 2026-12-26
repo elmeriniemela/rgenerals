@@ -9,8 +9,7 @@ detail.
 
 ## Outcome
 
-- The presentation entries a player can see, ported in this order: PROJECTILE's
-  launch pose from the drawable's current state (MOVING, FIRING_*), TRANSPORT's
+- The presentation entries a player can see, ported in this order: TRANSPORT's
   model-condition fire points, GAME's radius cursor over the radar window and the
   options menu's LAN IP choice, then TERRAIN and MODELS drawing details.
 - Each entry left unported keeps the stock reason it changes nothing for the player.
@@ -18,7 +17,7 @@ detail.
 ## First reads
 
 - The owning feature doc's "Not ported" section and the original classes it names
-  (`W3DModelDraw::getProjectileLaunchOffset`, `TransportContain`'s fire points,
+  (`TransportContain`'s fire points,
   `InGameUI::handleRadiusCursor`, `OptionsMenuInit`).
 
 ## Acceptance

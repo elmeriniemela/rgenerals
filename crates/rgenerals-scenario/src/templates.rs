@@ -3911,7 +3911,13 @@ impl Store {
             // their own model's bone at its MANUAL animation's start frame; infantry
             // aim from their USING_WEAPON animation's pose, not the skeleton's base
             // pose with its arms out.
-            if let Some((firing, clip, last)) = firing_model(&module.module.fields, slot) {
+            // A condition state matched at the shot (`variant`) poses its own model
+            // at its own first animation.
+            let pose = match variant {
+                Some(fields) => Some((None, first_animation(fields), start_frame_last(fields))),
+                None => firing_model(&module.module.fields, slot),
+            };
+            if let Some((firing, clip, last)) = pose {
                 let own = firing.as_ref().filter(|f| !f.eq_ignore_ascii_case(&model));
                 let posed = clip.as_deref().and_then(|c| c.split_once('.'));
                 if own.is_some() || posed.is_some() {
@@ -5061,15 +5067,7 @@ fn logic_states(thing: &rgenerals_assets::data::ThingTemplate) -> Vec<(Vec<Strin
     }) else {
         return vec![];
     };
-    let keyed = |args: &[String]| {
-        !args.is_empty()
-            && args.iter().all(|a| {
-                a.starts_with("WEAPONSET_")
-                    || a.starts_with("RIDER")
-                    || a == "DAMAGED"
-                    || a == "REALLYDAMAGED"
-            })
-    };
+    let keyed = |args: &[String]| !args.is_empty() && !(args.len() == 1 && args[0] == "NONE");
     let (mut default, mut previous, mut out) = (None::<&[Entry]>, None::<Vec<Entry>>, vec![]);
     for e in &module.module.fields {
         match (&e.token[..], &e.value) {
@@ -5106,6 +5104,22 @@ fn state_model(fields: &[Entry]) -> Option<String> {
         })
 }
 
+/// validateCachedBones poses the state's first animation (m_animations holds
+/// Animation and IdleAnimation entries in INI order).
+fn first_animation(state: &[Entry]) -> Option<String> {
+    state.iter().find_map(|e| match &e.value {
+        Value::Tokens(t) if matches!(&e.token[..], "Animation" | "IdleAnimation") => {
+            t.first().cloned()
+        }
+        _ => None,
+    })
+}
+fn start_frame_last(state: &[Entry]) -> bool {
+    state.iter().any(|e| {
+        e.token == "Flags"
+            && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "START_FRAME_LAST"))
+    })
+}
 /// The model (None: the default state's), first animation and START_FRAME_LAST flag
 /// of the W3DModelDraw condition state the drawable shows while the slot fires: the
 /// state of its FIRING_<A|B|C> condition, else of USING_WEAPON_<A|B|C> (rebels and
@@ -5136,18 +5150,11 @@ fn firing_model(fields: &[Entry], slot: usize) -> Option<(Option<String>, Option
                     _ => None,
                 })
             };
-            // validateCachedBones poses the state's first animation (m_animations
-            // holds Animation and IdleAnimation entries in INI order).
-            let animation = state.iter().find_map(|e| match &e.value {
-                Value::Tokens(t) if matches!(&e.token[..], "Animation" | "IdleAnimation") => {
-                    t.first().cloned()
-                }
-                _ => None,
-            });
-            let end = state.iter().any(|e| {
-                e.token == "Flags" && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "START_FRAME_LAST"))
-            });
-            return Some((token("Model"), animation, end));
+            return Some((
+                token("Model"),
+                first_animation(state),
+                start_frame_last(state),
+            ));
         }
         None
     })

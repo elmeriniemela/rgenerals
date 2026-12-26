@@ -11319,7 +11319,7 @@ impl World {
         };
         // Weapon::privateFireWeapon: past the drawable's barrel count, back to the first.
         let barrels = self.projectiles.as_ref().map_or(Default::default(), |p| {
-            let held = self.logic_conditions(self.objects[index].as_ref().unwrap());
+            let held = self.logic_conditions(self.objects[index].as_ref().unwrap(), slot);
             p.specs[template].for_state(slot, &held).1
         });
         {

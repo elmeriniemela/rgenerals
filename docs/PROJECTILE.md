@@ -3,9 +3,10 @@
 Shells (`DumbProjectileBehavior`: Bezier flight path, terrain-extreme walk) and
 missiles (`MissileAIUpdate` with the THRUST locomotor) are created like objects and
 launched from the barrel's numbered launch bone. Barrels advance after ShotsPerBarrel
-shots; the launch bone comes from the slot's firing condition state, and condition
-states keyed by weapon-set or damage conditions carry their own model, turret and
-bones (`findBestInfo`). Damage uses the weapon's DeathType. Evidence: source-derived
+shots. Each shot launches from the condition state `findBestInfo` picks for the
+weapon set, damage, ATTACKING and MOVING conditions plus the slot's USING_WEAPON and
+FIRING flags: that state's model, turret and bones, posed at its first animation's
+start frame. Damage uses the weapon's DeathType. Evidence: source-derived
 ports with stock-data `combat::` tests (local); weapon detonations feed the client's
 FX ([GAME](GAME.md#particles)).
 
@@ -38,8 +39,7 @@ construction (`isAbleToAttack`).
 
 ## Not ported
 
-- The original reads the drawable's current state at each shot; rgenerals fixes the
-  firing state's pose, and states keyed by other model conditions (MOVING, FIRING_*)
-  are not matched.
+- The launch pose is the state's first animation frame, not the animation's current
+  frame; client-only conditions (NIGHT, SNOW, GARRISONED) are not held at the shot.
 - Temp weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate.
 - Shell animation.

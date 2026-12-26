@@ -24,8 +24,8 @@ pub struct ProjectileSpec {
     /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missile_locomotor: Option<crate::locomotor::Definition>,
-    /// The condition states keyed by weapon set, rider and damage model conditions,
-    /// in file order (none when all launch as the default state).
+    /// Every condition state and alias in file order, each with its own model posed
+    /// at its first animation (none when all launch as the default state).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<LaunchVariant>,
 }
@@ -33,8 +33,8 @@ pub struct ProjectileSpec {
 /// One condition state's launch data (`findBestInfo` at each shot).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct LaunchVariant {
-    /// The state's model condition names (`weapon_set::model_conditions`, DAMAGED,
-    /// REALLYDAMAGED).
+    /// The state's model condition names, matched against
+    /// `World::logic_conditions`.
     pub conditions: Vec<String>,
     pub launch: [Option<LaunchSpec>; 3],
     pub barrels: [Barrels; 3],
@@ -372,7 +372,7 @@ impl World {
             let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
             let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
             let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0 as usize;
-            let held = self.logic_conditions(self.objects[index].as_ref().unwrap());
+            let held = self.logic_conditions(self.objects[index].as_ref().unwrap(), slot);
             let specs = &self.projectiles.as_ref().unwrap().specs[template];
             let spec = specs
                 .for_state(slot, &held)
@@ -1150,8 +1150,22 @@ impl World {
 impl World {
     /// The model conditions the logic-side bone reads match condition states on: the
     /// weapon set flags' (`weapon_set::model_conditions`) and the body damage state's.
-    pub(super) fn logic_conditions(&self, o: &Object) -> Vec<&'static str> {
+    /// The model conditions the drawable holds when `slot` fires: the weapon set,
+    /// damage, ATTACKING and MOVING ones plus `setFiringConditionForCurrentWeapon`'s
+    /// USING_WEAPON and FIRING flags, set before `fireCurrentWeapon`.
+    pub(super) fn logic_conditions(&self, o: &Object, slot: usize) -> Vec<&'static str> {
         let mut held: Vec<&str> = crate::weapon_set::model_conditions(o.weapon_set_flags).collect();
+        held.push(["USING_WEAPON_A", "USING_WEAPON_B", "USING_WEAPON_C"][slot]);
+        held.push(["FIRING_A", "FIRING_B", "FIRING_C"][slot]);
+        if o.conditions.attacking {
+            held.push("ATTACKING");
+        }
+        if o.ai()
+            .and_then(|ai| ai.motion())
+            .is_some_and(|m| m.snapshot().model_moving)
+        {
+            held.push("MOVING");
+        }
         held.extend(match self.damage_state(o) {
             body::BodyDamage::Pristine => None,
             body::BodyDamage::Damaged => Some("DAMAGED"),
