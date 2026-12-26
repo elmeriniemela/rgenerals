@@ -813,8 +813,10 @@ radius of its UseCallersRadius particles (`abilities::charges`). A charge list
 holds at most MaxSpecialObjects, one per target and none on a target of the other charge kind;
 remote charges vanish with Burton. Laser-guided missiles (enemy vehicles only, aborted on a
 structure or hidden target and beyond AbilityAbortRange) lock the SECONDARY weapon temporarily and
-attack the target on every 500 ms pulse; leaving the ability locks PRIMARY. Move, attack, guard,
-enter and stop orders release temporary locks first. LoseStealthOnTrigger and PreTriggerUnstealthTime reveal the unit
+attack the target on every 500 ms pulse; leaving the ability locks PRIMARY. Move, attack-move,
+attack, enter, evacuate and hack orders release temporary locks first; guard and stop orders
+keep them, so a stopped or guarding Jarmen Kell still snipes drivers
+(`abilities::guarding_jarmen_kell_keeps_his_vehicle_snipe`). Leaving AI_HUNT releases them too. LoseStealthOnTrigger and PreTriggerUnstealthTime reveal the unit
 for its StealthDelay.
 
 The Helix's napalm bomb (a position or a structure/vehicle) flies the Helix over the spot, and its

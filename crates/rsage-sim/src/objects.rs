@@ -7929,19 +7929,29 @@ impl World {
     fn dispatch(&mut self, record: MessageRecord) {
         let player = record.player;
         let group = self.selected_group(player);
-        // GameLogicDispatch: orders release any temporary weapon locks first.
-        if matches!(
-            record.message,
-            Message::DoAttackObject { .. }
-                | Message::DoForceAttackObject { .. }
-                | Message::DoMoveTo { .. }
-                | Message::DoSalvage { .. }
-                | Message::AddWaypoint { .. }
-                | Message::DoGuardPosition { .. }
-                | Message::DoGuardObject { .. }
-                | Message::Enter { .. }
-                | Message::DoStop
-        ) {
+        // GameLogicDispatch: these orders release the group's temporary weapon locks
+        // first (releaseWeaponLockForGroup); guard and stop orders keep them, and an
+        // attack or enter order on an object already gone is dropped before it.
+        let target_gone = match record.message {
+            Message::DoAttackObject { target }
+            | Message::DoForceAttackObject { target }
+            | Message::Enter { target } => self.object(target).is_none(),
+            _ => false,
+        };
+        if !target_gone
+            && matches!(
+                record.message,
+                Message::DoAttackObject { .. }
+                    | Message::DoForceAttackObject { .. }
+                    | Message::DoAttackMoveTo { .. }
+                    | Message::DoMoveTo { .. }
+                    | Message::DoSalvage { .. }
+                    | Message::AddWaypoint { .. }
+                    | Message::Enter { .. }
+                    | Message::Evacuate
+                    | Message::InternetHack
+            )
+        {
             for &id in group.iter().flatten() {
                 if let Some(i) = self.index(id) {
                     self.release_weapon_lock(i, false);

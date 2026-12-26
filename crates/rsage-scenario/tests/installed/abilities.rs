@@ -1072,6 +1072,32 @@ fn script_jarmen_kell_hunts_with_his_vehicle_snipe() {
     }));
 }
 
+/// Stop and guard orders keep a weapon button's temporary lock (GameLogicDispatch
+/// releases locks only for move, attack, enter, evacuate and hack orders): Jarmen
+/// Kell, sent to snipe a far Humvee, stopped and set to guard, still holds his vehicle
+/// snipe, so the guard takes the driver of a Humvee that drives up to him.
+#[test]
+fn guarding_jarmen_kell_keeps_his_vehicle_snipe() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryJarmenKell", [1000.0, 1000.0, 0.0]],
+            [2, 2, "AmericaVehicleHumvee", [1800.0, 1000.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 2, "max_shots": 2147483647}],
+            [10, 1, {"type": "do_stop"}],
+            [12, 1, {"type": "do_guard_position", "position": [1000.0, 1000.0, 0.0], "mode": 0}],
+            [20, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [21, 2, {"type": "do_move_to", "position": [1150.0, 1000.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 1, "see": "Kell heads for the Humvee with the snipe slot", "state": "AI_ATTACK_OBJECT", "slot": 1},
+            {"tick": 400, "object": 2, "see": "The Humvee that drove up lost its driver", "player": 1000, "health": 240.0},
+        ],
+    }));
+}
+
 /// `Object::setDisabledUntil(DISABLED_UNMANNED)` after Jarmen Kell's vehicle snipe: the
 /// veteran Crusader, whose pilot made it a veteran, goes neutral back at REGULAR
 /// (`setExperienceAndLevel(0)`). The civilian sedan has a CARBOMB weapon set, so its
