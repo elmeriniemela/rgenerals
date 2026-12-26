@@ -1477,11 +1477,25 @@ fn quit_menu(c: &mut Canvas, hud: &Hud) {
                 .unwrap_or_else(|| w.has("HIDDEN"))
         },
         |c, name, w| {
-            // A multiplayer game's Restart reads Surrender (InitQuitMenu).
-            let surrender = name == "ButtonRestart" && hud.player.network.is_some();
+            // A multiplayer game's Restart reads Surrender (InitQuitMenu); a
+            // mission's (neither skirmish nor replay) Restart and Exit read
+            // RestartMission and ExitMission.
+            let mission = hud.quit_prefix == QUIT
+                && hud
+                    .player
+                    .world
+                    .core()
+                    .players()
+                    .is_some_and(|r| r.single_player);
+            let text = match name {
+                "ButtonRestart" if hud.player.network.is_some() => Some("GUI:Surrender"),
+                "ButtonRestart" if mission => Some("GUI:RestartMission"),
+                "ButtonExit" if mission => Some("GUI:ExitMission"),
+                _ => None,
+            };
             let look = Look {
                 disabled: matches!(name, "ButtonSaveLoad" | "ButtonOptions") && !hud.save_enabled,
-                text: surrender.then(|| label(hud.player, "GUI:Surrender").to_owned()),
+                text: text.map(|t| label(hud.player, t).to_owned()),
                 ..Look::default()
             };
             if !w.has("SEE_THRU") {
@@ -1526,6 +1540,9 @@ pub struct DiplomacyRow {
     pub color: [f32; 3],
     pub alive: bool,
     pub observer: bool,
+    /// The slot's player is still connected (`isPlayerConnected`; always for a
+    /// skirmish or an AI); a gone player reads GUI:PlayerGone/PlayerObserverGone.
+    pub in_game: bool,
     /// The slot's ButtonMute/ButtonUnMute: Some(muted) for another connected human
     /// of a network game.
     pub mute: Option<(usize, bool)>,
@@ -1554,6 +1571,13 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
             // GUI:PlayerObserver.
             let observer = p.is_observer();
             let alive = !core.player_defeated(p.id) && !observer;
+            // A network human slot is in the game while its connection lasts; a
+            // skirmish's human and every AI always are.
+            let in_game = ai
+                || player
+                    .network
+                    .as_ref()
+                    .is_none_or(|n| n.peer.connected(p.id as usize - 1));
             // The slot's `Team:%d` (team + 1), Team:AI for a teamless AI.
             let seat = player.seats.iter().find(|s| s.player == p.id);
             // A LAN game's slot `i` plays as player `i + 1`.
@@ -1582,18 +1606,19 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
                 team: label(player, &team).to_owned(),
                 status: label(
                     player,
-                    if alive {
-                        "GUI:PlayerAlive"
-                    } else if observer {
-                        "GUI:PlayerObserver"
-                    } else {
-                        "GUI:PlayerDead"
+                    match (in_game, alive, observer) {
+                        (false, _, true) => "GUI:PlayerObserverGone",
+                        (false, _, false) => "GUI:PlayerGone",
+                        (true, true, _) => "GUI:PlayerAlive",
+                        (true, false, true) => "GUI:PlayerObserver",
+                        (true, false, false) => "GUI:PlayerDead",
                     },
                 )
                 .to_owned(),
                 color: crate::presentation::house(player, p.id),
                 alive,
                 observer,
+                in_game,
                 mute,
             }
         })
@@ -1701,6 +1726,8 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
                 };
                 let row = rows.get(i)?;
                 let color = match column {
+                    "Status" if !row.in_game && row.observer => [196, 196, 196, 255],
+                    "Status" if !row.in_game => [196, 0, 0, 255],
                     "Status" if row.alive => [0, 255, 0, 255],
                     "Status" if row.observer => [255; 4],
                     "Status" => [255, 0, 0, 255],

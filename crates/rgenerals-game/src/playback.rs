@@ -1443,6 +1443,17 @@ mod installed_network {
         let mut ui = crate::netui::NetUi::default();
         ui.notices(&mut players[0], notices, 0);
         assert!(players[0].in_game.lines.iter().all(Option::is_none));
+        // P1 quits: P0's Diplomacy row reads GUI:PlayerGone and loses its mute.
+        let alive = diplomacy_rows(&players[0])[1].status.clone();
+        players[1].quit_network();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while diplomacy_rows(&players[0])[1].in_game && std::time::Instant::now() < deadline {
+            players[0].tick();
+        }
+        let row = &diplomacy_rows(&players[0])[1];
+        assert!(!row.in_game && row.mute.is_none());
+        assert_ne!(row.status, alive);
+        assert!(diplomacy_rows(&players[0])[0].in_game);
     }
     /// Source-derived/local integration: MSG_DO_CHEER from one LAN peer runs
     /// AIGroup::groupCheer on both: SPECIAL_CHEERING for three seconds.
