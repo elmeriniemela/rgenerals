@@ -130,4 +130,3 @@ minor radius.
 - FireWeaponCollide status filters other than aflame, and FireOnce.
 - Rubble geometry height (no stock reader); TransitionDamageFX that creates an OCL.
 - The dam flood's water grid push and spray (client side).
-- Player stats on start objects' `onBuildComplete`.

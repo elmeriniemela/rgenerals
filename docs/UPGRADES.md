@@ -61,4 +61,3 @@ browned out.
 ## Not ported
 
 - Upgrade module types not listed above record a boundary note when they would act.
-- The Strategy Center's SpecialAbility recharge.

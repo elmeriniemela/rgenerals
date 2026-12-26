@@ -40,6 +40,6 @@ be attacked.
 
 ## Not ported
 
-- Science prerequisites and sphere footprints are rejected; non-neutral
-  handicap/faction modifiers.
-- Other dozer types' tasks beyond construction and repair.
+- Non-neutral handicap and faction build-time modifiers (no stock faction or map
+  sets one).
+- DOZER_TASK_FORTIFY (nothing issues it).

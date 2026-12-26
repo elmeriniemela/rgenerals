@@ -42,4 +42,4 @@ construction (`isAbleToAttack`).
   firing state's pose, and states keyed by other model conditions (MOVING, FIRING_*)
   are not matched.
 - Temp weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate.
-- Water surface heights for missiles; shell animation.
+- Shell animation.
