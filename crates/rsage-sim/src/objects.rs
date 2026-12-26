@@ -1477,6 +1477,11 @@ pub struct ThingTemplate {
     /// FenceXOffset.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_x_offset: f32,
+    /// EnterGuard and HijackGuard: guarding enters (or hijacks) instead of attacking.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enter_guard: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hijack_guard: bool,
     pub draw: Option<DrawData>,
     /// A parachutist's PARA_MAN bone (pristine, default model), else the geometry's
     /// height above its position (`ParachuteContain::updateBonePositions`).
@@ -3774,6 +3779,11 @@ impl ai::World for View<'_> {
     fn path_radius(&self, id: u32) -> Option<(i32, bool)> {
         let mover = self.0.mover(self.0.index(id)?)?;
         Some(Pathfinder::radius_and_center(&mover))
+    }
+    fn enter_guard(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .is_some_and(|o| self.0.templates[o.template].enter_guard)
     }
     fn can_enter(&self, id: u32, target: u32, check_capacity: bool, source: CommandSource) -> bool {
         self.0.can_enter_object(id, target, check_capacity, source)

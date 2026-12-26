@@ -548,9 +548,13 @@ command except being moved off a build site (`isAllowedToRespondToAiCommands`,
 `aiMoveToPositionEvenIfSleeping`). The machine lock of `AIGuardState::update` has no
 effect here: no guard state commands its own unit.
 
-EnterGuard and HijackGuard (only the stock Hijackers set them) are never reached: the
-guard scan and the aggressor condition first need `Object::isAbleToAttack`, which a
-weaponless Hijacker never is. The crate states (guard, hunt, attack-move,
+`Object::isAbleToAttack` is true for an EnterGuard template, so a guarding Hijacker
+(EnterGuard and HijackGuard, the only stock templates setting them) scans for enemy
+vehicles that canEnterObject and canHijackVehicle accept instead of targets, and its
+inner state is an AIEnterState that walks over and steals one
+(`abilities::guarding_hijacker_steals_a_nearby_enemy_vehicle`). A Stinger Site can
+attack while one of its soldiers can; a Strategy Center outside Bombardment cannot. The
+crate states (guard, hunt, attack-move,
 attack-follow, attack-squad) never pick a crate up: `checkForCrateToPickup` clears
 `m_crateCreated` before looking it up, so it always finds nothing and each crate
 state ends at once, as in the port. Not ported: flying-only prefilters beyond the

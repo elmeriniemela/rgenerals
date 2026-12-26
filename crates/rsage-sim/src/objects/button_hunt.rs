@@ -239,11 +239,23 @@ impl World {
     /// ground vehicle (no aircraft or drone) and a sabotage an enemy; then a collide
     /// module of that kind would like to collide with it.
     pub fn can_do_enter_action(&self, id: u32, target: u32, kind: &str) -> bool {
+        self.can_do_enter_action_from(id, target, kind, CommandSource::Player)
+    }
+    /// `ActionManager::canHijackVehicle`.
+    pub(super) fn can_hijack_vehicle(&self, id: u32, target: u32, source: CommandSource) -> bool {
+        self.can_do_enter_action_from(id, target, "HIJACK_VEHICLE", source)
+    }
+    fn can_do_enter_action_from(
+        &self,
+        id: u32,
+        target: u32,
+        kind: &str,
+        source: CommandSource,
+    ) -> bool {
         let (Some(me), Some(o)) = (self.object(id), self.object(target)) else {
             return false;
         };
-        if Self::effectively_dead(o) || self.shrouded_for_action(id, target, CommandSource::Player)
-        {
+        if Self::effectively_dead(o) || self.shrouded_for_action(id, target, source) {
             return false;
         }
         let t = &self.templates[o.template];

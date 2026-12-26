@@ -240,6 +240,10 @@ pub trait World {
     fn area_target(&self, _id: u32, _area: usize, _ctx: Option<&motion::Ctx>) -> Option<u32> {
         None
     }
+    /// ThingTemplate::isEnterGuard.
+    fn enter_guard(&self, _id: u32) -> bool {
+        false
+    }
     /// The object's team template sets m_attackCommonTarget.
     fn team_attacks_common_target(&self, _id: u32) -> bool {
         false

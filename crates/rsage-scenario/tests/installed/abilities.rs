@@ -1531,3 +1531,30 @@ fn demo_rebel_suicide_attack_after_the_upgrade() {
         ],
     }));
 }
+
+/// Source-derived (Object::isAbleToAttack's EnterGuard case, AIGuardMachine's
+/// HijackGuard scan and AIGuardInnerState's AIEnterState): a guarding Hijacker walks
+/// to an enemy vehicle that comes within his guard range and steals it; he is spent
+/// on a vehicle without a HijackerUpdate.
+#[test]
+fn guarding_hijacker_steals_a_nearby_enemy_vehicle() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryHijacker", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaVehicleDozer", [1600.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_guard_position", "position": [1000.0, 1000.0, 40.0], "mode": 0}],
+            [200, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [201, 2, {"type": "do_move_to", "position": [1100.0, 1000.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 199, "object": 2, "see": "Far off, the dozer is left alone", "player": 2},
+            {"tick": 199, "object": 1, "see": "The Hijacker guards", "state": "AI_GUARD"},
+            {"tick": 1300, "object": 2, "see": "The Hijacker stole the dozer", "player": 1},
+            {"tick": 1300, "object": 1, "see": "The Hijacker is spent", "removed": true},
+        ],
+    }));
+}

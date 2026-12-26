@@ -60,28 +60,61 @@ impl World {
     pub(super) fn is_mobile(&self, o: &Object) -> bool {
         !self.templates[o.template].is_kind_of("IMMOBILE") && !o.held && !o.disabled(self.tick)
     }
-    /// `Object::isAbleToAttack` for the statuses the world models.
+    /// `Object::isAbleToAttack`.
     pub(super) fn is_able_to_attack(&self, o: &Object) -> bool {
         let t = &self.templates[o.template];
+        // OBJECT_STATUS_NO_ATTACK (a carrier without aircraft); a rider fires only
+        // where isPassengerAllowedToFire; never under construction, sold or subdued.
+        if o.no_attack
+            || !self.passenger_may_fire(o.actor.id)
+            || self.under_construction_site(o.actor.id)
+            || o.sold
+            || o.subdued
+        {
+            return false;
+        }
         // A portable structure (the Avenger's turret) or the weapon spawns are
         // disabled by hacking or EMP; an infantry one also by its subdued slaver.
-        let portable = t.is_kind_of("PORTABLE_STRUCTURE") || t.is_kind_of("SPAWNS_ARE_THE_WEAPONS");
-        let portable_disabled = portable
+        if (t.is_kind_of("PORTABLE_STRUCTURE") || t.is_kind_of("SPAWNS_ARE_THE_WEAPONS"))
             && (o.hacked
                 || o.emp_until > self.tick
                 || (t.is_kind_of("INFANTRY")
                     && o.slaver
                         .and_then(|s| self.object(s))
-                        .is_some_and(|s| s.subdued)));
-        o.weapons(&self.templates).is_some_and(|d| d.lead().range.is_some())
-            // A rider fires only where isPassengerAllowedToFire.
-            && self.passenger_may_fire(o.actor.id)
-            && !self.under_construction_site(o.actor.id)
-            && !o.sold
-            && !o.subdued
-            && !portable_disabled
-            // OBJECT_STATUS_NO_ATTACK: a carrier without aircraft.
-            && !o.no_attack
+                        .is_some_and(|s| s.subdued)))
+        {
+            return false;
+        }
+        let has_ai = t
+            .modules
+            .iter()
+            .any(|m| matches!(m.data, ModuleData::AiUpdate { .. }));
+        let has_weapon = o
+            .weapons(&self.templates)
+            .is_some_and(|d| d.lead().range.is_some());
+        // Every weapon on a disabled turret (a Strategy Center outside Bombardment;
+        // CAN_ATTACK spares the deploying Nuke Cannon and Sentry Drone).
+        if has_ai && has_weapon && o.turret_disabled && !t.is_kind_of("CAN_ATTACK") {
+            return false;
+        }
+        // CAN_ATTACK; OBJECT_STATUS_CAN_ATTACK, a garrison with soldiers inside; a
+        // container whose passengers may fire with riders inside (asked with the
+        // container's own ID); AI with a weapon; a slave able to attack; EnterGuard.
+        let riders = o.contain.as_ref().is_some_and(|c| !c.riders.is_empty());
+        let data = Self::transport_data_of(o);
+        t.is_kind_of("CAN_ATTACK")
+            || (riders && data.is_some_and(|d| d.garrison.is_some()))
+            || (riders
+                && data.is_some()
+                && o.contained_by.is_none()
+                && self.passenger_may_fire_in(o.actor.id, o.actor.id))
+            || (has_ai && has_weapon)
+            || self.spawn_slaves(o).is_some_and(|slaves| {
+                slaves
+                    .iter()
+                    .any(|&s| self.object(s).is_some_and(|s| self.is_able_to_attack(s)))
+            })
+            || t.enter_guard
     }
     /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container or
     /// special-power cases).
@@ -375,6 +408,10 @@ impl World {
         if !self.is_able_to_attack(me) {
             return None;
         }
+        // EnterGuard: PartitionFilterPossibleToEnter (no capacity check), then for a
+        // HijackGuard enemies canHijackVehicle accepts, otherwise neutrals.
+        let template = &self.templates[me.template];
+        let (enter, hijack) = (template.enter_guard, template.hijack_guard);
         self.partition.as_ref()?.closest(
             id,
             center,
@@ -397,11 +434,22 @@ impl World {
                     && area.is_none_or(|a| {
                         a.contains([target.position[0] as i32, target.position[1] as i32])
                     })
-                    && self.hostile(me, target)
-                    && self
-                        .able_to_attack(me, target, false, CommandSource::Ai)
-                        .possible()
-                    && !(reject_buildings && self.rejected_building(me, target, computer))
+                    && if enter {
+                        self.can_enter_object(id, other, false, CommandSource::Ai)
+                            && if hijack {
+                                self.hostile(me, target)
+                                    && self.can_hijack_vehicle(id, other, CommandSource::Ai)
+                            } else {
+                                self.object_relationship(me, target)
+                                    == crate::players::Relationship::Neutral
+                            }
+                    } else {
+                        self.hostile(me, target)
+                            && self
+                                .able_to_attack(me, target, false, CommandSource::Ai)
+                                .possible()
+                            && !(reject_buildings && self.rejected_building(me, target, computer))
+                    }
             },
         )
     }

@@ -14,9 +14,9 @@
 //! never pursues past the standard guard range and leaves the machine once its idle
 //! scan finds nothing.
 //!
-//! The EnterGuard/HijackGuard scan is unreachable: `lookForInnerTarget` and
-//! `hasAttackedMeAndICanReturnFire` first need `isAbleToAttack`, which the weaponless
-//! stock Hijackers (the only templates setting them) never are.
+//! An EnterGuard object (the stock Hijackers, which are also HijackGuard) scans for
+//! enemy vehicles it can hijack instead of targets, and its inner state is an
+//! AIEnterState against the nemesis.
 //!
 //! The guard crate state ends at once: `checkForCrateToPickup` clears
 //! `m_crateCreated` before looking it up, so it never finds a crate.
@@ -128,6 +128,9 @@ pub(super) struct Guard {
     /// initializes it; a fresh machine is taken to allow the scan.
     #[serde(default)]
     scan_for_enemy: bool,
+    /// The inner state runs an AIEnterState (EnterGuard) rather than an attack.
+    #[serde(default)]
+    enter_live: bool,
 }
 impl Guard {
     pub(super) fn new() -> Self {
@@ -153,6 +156,7 @@ impl Guard {
             retaliate: false,
             tunnel: false,
             scan_for_enemy: false,
+            enter_live: false,
         }
     }
     pub(super) fn set_target(&mut self, kind: u8) {
@@ -450,6 +454,21 @@ impl<W: World> Bound<'_, '_, W> {
         let now = self.world.now();
         let (inner, data) = (self.adjusted_vision_range(true), self.guard_data());
         let position = self.guard_center();
+        // AIGuardInnerState / AIGuardRetaliateInnerState::onEnter: an EnterGuard
+        // object enters (a HijackGuard hijacks) its nemesis.
+        if state == INNER && self.world.enter_guard(self.id) {
+            let Some(nemesis) = self.nemesis() else {
+                return sm::SUCCESS; // unexpected NULL nemesis
+            };
+            self.ai.goal_object = Some(nemesis);
+            self.ai.guard.goal = Some(nemesis);
+            self.ai.guard.enter_live = true;
+            return if self.enter_container() == sm::CONTINUE {
+                sm::CONTINUE
+            } else {
+                sm::SUCCESS
+            };
+        }
         if self.ai.guard.retaliate && matches!(state, INNER | OUTER | AGGRESSOR) {
             return self.retaliate_attack_enter(state, position, inner, data.chase_frames);
         }
@@ -575,9 +594,21 @@ impl<W: World> Bound<'_, '_, W> {
         let now = self.world.now();
         let (inner, data) = (self.adjusted_vision_range(true), self.guard_data());
         match state {
+            INNER if self.ai.guard.enter_live => self.update_enter(),
             INNER | AGGRESSOR => {
                 if !self.ai.guard.attack_live {
                     return sm::SUCCESS;
+                }
+                // AIGuardInnerState::update: the exit center follows a guarded object.
+                if state == INNER
+                    && !self.ai.guard.retaliate
+                    && let Some(f) = self
+                        .ai
+                        .guard
+                        .machine_object
+                        .and_then(|o| self.world.facts(o))
+                {
+                    self.ai.guard.exit.center = f.position;
                 }
                 let exit = self.ai.guard.exit.clone();
                 self.attack_update(Some(&exit))
@@ -655,6 +686,14 @@ impl<W: World> Bound<'_, '_, W> {
                 if self.ai.guard.attack_live {
                     self.attack_exit();
                     self.ai.guard.attack_live = false;
+                }
+                if state == INNER && self.ai.guard.enter_live {
+                    self.ai.guard.enter_live = false;
+                    self.ai.guard.goal = None;
+                    if let Some(m) = self.motion.as_deref_mut() {
+                        self.ai.enter.on_exit(m);
+                        m.mover.ignored_obstacle = 0;
+                    }
                 }
                 // The inner and aggressor states clear the team's target (the tunnel
                 // machine's aggressor state only).

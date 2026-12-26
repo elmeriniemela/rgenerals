@@ -3211,6 +3211,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported FenceWidth".into())),
         },
+        enter_guard: matches!(thing.field("EnterGuard"), Some(Value::Bool(true))),
+        hijack_guard: matches!(thing.field("HijackGuard"), Some(Value::Bool(true))),
         fence_x_offset: match thing.field("FenceXOffset") {
             None => 0.0,
             Some(Value::Real(v)) => *v,

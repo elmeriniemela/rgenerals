@@ -1682,7 +1682,7 @@ impl World {
         container.is_none_or(|c| self.passenger_may_fire_in(c, rider))
     }
     /// `isPassengerAllowedToFire(rider)` of `container`'s contain.
-    fn passenger_may_fire_in(&self, container: u32, rider: u32) -> bool {
+    pub(super) fn passenger_may_fire_in(&self, container: u32, rider: u32) -> bool {
         let Some(r) = self.object(rider) else {
             return false;
         };
