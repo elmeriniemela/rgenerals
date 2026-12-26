@@ -369,14 +369,14 @@ fn an_allys_booby_trap_spares_a_garrisoning_ranger() {
     }));
 }
 
-/// Two stock AIs on Tournament Desert play 48,000 frames at a lobby difficulty (the
-/// Hard scripts add, for example, the GLA's GPS Scrambler and Sneak Attack) without
+/// Two Hard stock AIs on Tournament Desert play 48,000 frames (the Hard scripts add,
+/// for example, the GLA's GPS Scrambler and Sneak Attack) without
 /// reaching an unported boundary, and both build up and fight: each side's
 /// ScoreKeeper passes 10,000, even a side overrun early (an idle player keeps 200).
 /// Who wins, and by how much, moves with any change to combat, so it is not pinned.
-fn ai_match(difficulty: &str, players: [&str; 2]) {
+fn hard_ai_match(players: [&str; 2]) {
     let Some(vfs) = vfs() else { return };
-    let ai = |player: u32, template: &str| json!({"player": player, "template": template, "start": player, "ai": true, "difficulty": difficulty});
+    let ai = |player: u32, template: &str| json!({"player": player, "template": template, "start": player, "ai": true, "difficulty": "hard"});
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
         "seed": 1, "tick_limit": 48000,
@@ -402,104 +402,18 @@ fn ai_match(difficulty: &str, players: [&str; 2]) {
 }
 
 #[test]
-fn usa_ai_fights_the_usa_ai() {
-    ai_match("medium", ["FactionAmerica", "FactionAmerica"]);
-}
-
-#[test]
-fn gla_ai_fights_the_gla_ai() {
-    ai_match("medium", ["FactionGLA", "FactionGLA"]);
-}
-
-#[test]
-fn china_ai_fights_the_china_ai() {
-    ai_match("medium", ["FactionChina", "FactionChina"]);
-}
-
-#[test]
-fn china_ai_fights_the_gla_ai() {
-    ai_match("medium", ["FactionChina", "FactionGLA"]);
-}
-
-#[test]
 fn hard_gla_plays_the_hard_usa_ai() {
-    ai_match("hard", ["FactionGLA", "FactionAmerica"]);
+    hard_ai_match(["FactionGLA", "FactionAmerica"]);
 }
 
 #[test]
 fn hard_china_tank_general_plays_the_hard_usa_ai() {
-    ai_match("hard", ["FactionChinaTankGeneral", "FactionAmerica"]);
+    hard_ai_match(["FactionChinaTankGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn hard_gla_stealth_general_plays_the_hard_usa_ai() {
-    ai_match("hard", ["FactionGLAStealthGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn america_plays_the_usa_ai() {
-    ai_match("medium", ["FactionAmerica", "FactionAmerica"]);
-}
-
-#[test]
-fn america_superweapon_general_plays_the_usa_ai() {
-    ai_match(
-        "medium",
-        ["FactionAmericaSuperWeaponGeneral", "FactionAmerica"],
-    );
-}
-
-#[test]
-fn america_laser_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionAmericaLaserGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn america_air_force_general_plays_the_usa_ai() {
-    ai_match(
-        "medium",
-        ["FactionAmericaAirForceGeneral", "FactionAmerica"],
-    );
-}
-
-#[test]
-fn china_plays_the_usa_ai() {
-    ai_match("medium", ["FactionChina", "FactionAmerica"]);
-}
-
-#[test]
-fn china_tank_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionChinaTankGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn china_infantry_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionChinaInfantryGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn china_nuke_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionChinaNukeGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn gla_plays_the_usa_ai() {
-    ai_match("medium", ["FactionGLA", "FactionAmerica"]);
-}
-
-#[test]
-fn gla_toxin_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionGLAToxinGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn gla_demolition_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionGLADemolitionGeneral", "FactionAmerica"]);
-}
-
-#[test]
-fn gla_stealth_general_plays_the_usa_ai() {
-    ai_match("medium", ["FactionGLAStealthGeneral", "FactionAmerica"]);
+    hard_ai_match(["FactionGLAStealthGeneral", "FactionAmerica"]);
 }
 
 /// Loss of the stock build-list's supply and production buildings triggers rebuilds:

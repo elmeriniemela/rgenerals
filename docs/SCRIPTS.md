@@ -589,10 +589,12 @@ losing its dozer, the AI runs `SELL_EVERYTHING`; removal of its last structure
 defeats it and makes player 1 the winner. This early base
 assault complements the later recovery coverage below.
 
-The AI-against-AI matches supply local integration evidence under sustained
-opposition: the USA, China and GLA mirrors, China against the GLA, and each faction
-and general against the USA AI (`skirmish::*_fights_*`, `*_plays_the_usa_ai`, Hard
-matches as `skirmish::hard_*`) play 48,000 frames. Each rejects every unsupported
+The Hard AI-against-AI matches supply local integration evidence under sustained
+opposition: the GLA, the China Tank General and the GLA Stealth General against the
+Hard USA AI (`skirmish::hard_*_plays_the_hard_usa_ai`) play 48,000 frames on
+Tournament Desert; `skirmish::map_match_backlogs` plays every faction and general at
+Medium across the stock maps, and the `*_ai_landmarks` tests time each general's
+opening. Each match rejects every unsupported
 boundary, and each side's score passes 10,000, so both AIs built and fought. Who wins
 moves with any change to combat, so no outcome is pinned.
 `usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
