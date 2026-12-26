@@ -463,8 +463,8 @@ fn missile_defender_squad() {
             {"tick": 450, "object": 6, "see": "The first Missile Defender waits at the rally point", "state": "AI_IDLE"},
             {"tick": 800, "object": 3, "see": "The tracking missiles destroyed the Humvee", "removed": true},
             {"tick": 2100, "object": 4, "see": "The first Ranger died under scattered missiles", "removed": true},
-            {"tick": 2100, "object": 5, "see": "The second Ranger died too", "removed": true},
-            {"tick": 2100, "object": 6, "see": "The squad goes idle", "state": "AI_IDLE"},
+            {"tick": 2400, "object": 5, "see": "The second Ranger died too", "removed": true},
+            {"tick": 2400, "object": 6, "see": "The squad goes idle", "state": "AI_IDLE"},
         ],
     }));
 }
@@ -2286,7 +2286,7 @@ fn chem_rebel_sprays_toxin_at_its_target() {
         "expect": [
             {"tick": 4, "object": 3, "see": "The stream leaves the rebel's muzzle", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1015, 1000], "within": 1},
             {"tick": 10, "object": 3, "see": "and flies at the Ranger", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1064, 1001]},
-            {"tick": 30, "object": 2, "see": "The toxin killed the Ranger", "removed": true},
+            {"tick": 42, "object": 2, "see": "The toxin killed the Ranger", "removed": true},
         ],
         "allowed_boundaries": [],
     }));
@@ -2611,6 +2611,35 @@ fn really_damaged_crusader_fires_from_its_damaged_model() {
         "expect": [
             {"tick": 5, "object": 3, "see": "The pristine Crusader's shell leaves AVLeopard's TurretMS01", "unit": "GenericTankShell", "near": [1033.9, 1003.9], "within": 0.5, "min_altitude": 9.5},
             {"tick": 7, "object": 4, "see": "the really damaged one's leaves AVLeopard_D's, lower", "unit": "GenericTankShell", "near": [1033.9, 1103.9], "within": 0.5, "max_altitude": 9.3},
+        ],
+    }));
+}
+
+/// The Scud Launcher's Anthrax Warhead button (SWITCH_WEAPON, SECONDARY) arms its toxin
+/// missile. After the per-shot PreAttackDelay it lobs one missile, which strikes the power
+/// plant (ProjectileCollidesWith STRUCTURES): 200 damage, and its ProjectileDetonationOCL
+/// leaves a poison field. Detonating sets OBJECT_STATUS_NO_COLLISIONS, so the hidden
+/// missile does not explode again when it reaches the ground before its KillSelfDelay
+/// ends. A second missile follows the 10 second clip reload.
+#[test]
+fn scud_launcher_toxin_warhead_poisons_its_target() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleScudLauncher", [800, 1000, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1100, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "switch_weapons", "slot": 1}],
+            [3, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 171, "object": 2, "see": "The plant is untouched before the missile lands", "health": 800},
+            {"tick": 172, "object": 2, "see": "The missile hit the plant once", "health": 600},
+            {"tick": 175, "object": 4, "see": "Its poison field lies by the plant", "unit": "PoisonFieldMedium", "near": [1077, 1000], "within": 2},
+            {"tick": 176, "object": 5, "see": "and no second detonation made another", "removed": true},
+            {"tick": 500, "object": 1, "see": "The reloaded launcher fired its second missile", "shots": 2, "slot": 1},
         ],
     }));
 }

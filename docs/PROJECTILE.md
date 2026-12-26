@@ -84,7 +84,9 @@ status, `Object::onCollide` in contact order and the original re-dirtying of mob
 survivors. A shell collides with its intended victim always and otherwise only with
 objects its `ProjectileCollidesWith` mask selects (stock tank guns: enemy structures and
 walls; not the launcher, units or its own structures). A destroyed shell no longer
-reaches the second object's `onCollide`.
+reaches the second object's `onCollide`. A detonation sets NO_COLLISIONS, which also
+stops the ground contact (`onCollide(NULL)`) of a missile still falling out its
+KillSelfDelay from detonating it a second time.
 
 A shell or missile with `GarrisonHitKillCount` that collides with an occupied garrison
 (not `ImmuneToClearBuildingAttacks`) kills up to that many living riders of

@@ -9202,10 +9202,14 @@ impl World {
             self.parachute_landed(id);
         }
         if result.landed && projectile {
-            // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
-            if self.missile(id).is_some() {
-                self.missile_collide(id, None, emit);
-            } else {
+            // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL), skipped once
+            // a detonation set OBJECT_STATUS_NO_COLLISIONS.
+            let system = self.projectiles.as_ref().unwrap();
+            if let Some(m) = system.missiles.get(&id) {
+                if !m.no_collisions {
+                    self.missile_collide(id, None, emit);
+                }
+            } else if system.flights.get(&id).is_some_and(|f| !f.no_collisions) {
                 self.projectile_collide(id, None, emit);
             }
         }

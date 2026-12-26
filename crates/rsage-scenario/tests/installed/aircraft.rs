@@ -390,7 +390,7 @@ fn script_raptor_hunt_reloads_and_returns() {
             {"tick": 1300, "object": 909, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
             {"tick": 1600, "object": 909, "see": "It flew home and is reloading", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
             {"tick": 1900, "object": 909, "see": "It took off again to keep hunting", "state": "AI_HUNT"},
-            {"tick": 2000, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
+            {"tick": 2080, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
         ],
     }));
 }
@@ -1656,8 +1656,8 @@ fn raptor_ordered_onto_its_airfield_lands() {
 }
 
 /// Source-derived (AIAttackAimAtTargetState, m_canTurnInPlace): a Raptor cannot turn in
-/// place, so between shots it steers at its victim, a Crusader off its takeoff line, and
-/// all four missiles hit.
+/// place, so between shots it steers at its victim, a Crusader off its takeoff line. The
+/// first missile, launched before the jet lines up, lands short; the other three hit.
 #[test]
 fn raptor_steers_at_its_victim_between_missiles() {
     play(json!({
@@ -1676,7 +1676,7 @@ fn raptor_steers_at_its_victim_between_missiles() {
         ],
         "expect": [
             {"tick": 1150, "object": 4, "see": "The Raptor fired its whole clip", "ammo_pips": [4, 0]},
-            {"tick": 1150, "object": 3, "see": "All four missiles hit the Crusader (100 each)", "health": 80},
+            {"tick": 1150, "object": 3, "see": "Three missiles hit the Crusader (100 each)", "health": 180},
         ],
     }));
 }
