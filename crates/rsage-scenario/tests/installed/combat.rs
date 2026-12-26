@@ -3115,3 +3115,29 @@ fn autoloader_speeds_up_battlemaster_fire() {
         ],
     }));
 }
+
+/// Source-derived (WeaponSetUpgrade on Chem_GLAInfantryTunnelDefender): the Toxin
+/// General's Anthrax Gamma swaps the Tunnel Defender to
+/// Chem_TunnelDefenderRocketWeaponGamma, 52 a rocket instead of Beta's 40: 260 to a
+/// power plant in 300 frames where the Beta rockets do 200.
+#[test]
+fn anthrax_gamma_upgrades_toxin_tunnel_defenders() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "Chem_GLAPalace", [700, 700, 40.0]],
+            [3, 1, "Chem_GLAInfantryTunnelDefender", [1200, 1000, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1300, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Chem_Upgrade_GLAAnthraxGamma"}],
+            [1850, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1851, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 2150, "object": 3, "see": "The defender fired ten Gamma rockets", "shots": 10, "money": 7500},
+            {"tick": 2150, "object": 4, "see": "five hit for 52 each", "health": 540},
+        ],
+    }));
+}
