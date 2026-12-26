@@ -2874,3 +2874,43 @@ fn weapon_and_locomotor_upgrades_change_vehicles() {
         ],
     }));
 }
+
+/// Source-derived (KINDOF_POWERED, Player::onPowerBrownOutChange): the Laser General's
+/// Crusader draws 1 power and is DISABLED_UNDERPOWERED in a brown-out. It fires only
+/// while its player's power suffices; selling the only power plant silences it.
+#[test]
+fn laser_crusader_stops_firing_without_power() {
+    play(json!({
+        "objects": [
+            [3, 1, "Lazr_AmericaTankCrusader", [1200, 1000, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1400, 1000, 40.0]],
+            [1, 1, "AmericaPowerPlant", [700, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [2, 1, {"type": "do_attack_object", "target": 4}],
+            [300, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [301, 1, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 4, "see": "Powered, the laser Crusader fires", "health": 1100},
+            {"tick": 480, "object": 4, "see": "until its sold plant is gone", "health": 860},
+            {"tick": 600, "object": 4, "see": "then the browned-out tank stays silent", "health": 860},
+            {"tick": 600, "object": 3, "see": "still ordered to attack", "state": "AI_ATTACK_OBJECT", "money": 400},
+        ],
+    }));
+    play(json!({
+        "objects": [
+            [3, 1, "Lazr_AmericaTankCrusader", [1200, 1000, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1400, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [2, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 3, "see": "Without any power plant it never fires", "shots": 0},
+            {"tick": 600, "object": 4, "see": "and the target is untouched", "health": 1500},
+        ],
+    }));
+}
