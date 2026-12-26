@@ -5,7 +5,7 @@ D35), or set one up in the original [game shell](#game-shell). The viewer render
 scenario's map and units over the same authoritative `World` that `rsage sim run` steps
 (D29). Scenarios without a map are headless-only.
 
-## User visual verification
+## Running the viewer
 
 From the repository root (the game data is read from `assets/ZeroHour` and
 `assets/Generals`):

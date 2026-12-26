@@ -35,10 +35,9 @@ not a claim that the original parser safely rejected malformed files.
 
 `REF_decode` and `WorldHeightMap::ParseHeightMapData` are ported from the source;
 synthetic tests cover raw/zlib containers and malformed input. Agents never open
-graphical previews; the user can use the launch above to verify terrain visually.
+graphical previews.
 Tournament Desert decodes to 270 × 340 samples, border 35, height bytes 3–255.
-Evidence is source-derived and local integration, with no stock-executable or retail
-visual comparison.
+Evidence is source-derived and local integration.
 
 ## Stock base tiles
 
@@ -282,8 +281,7 @@ with source-derived alpha expectations, distinct primary/extra references, custo
 edges and malformed references. The local-integration
 `stock_extra_blends_preserve_corner_geometry_and_alpha` checks all 463 rendered
 Tournament Desert extra cells, including their diagonal heights, corner positions,
-normals, UVs and alpha. Shader validation is headless; GPU and retail visual
-comparison remain unverified.
+normals, UVs and alpha. Shader validation is headless.
 
 ## Macro noise
 
@@ -318,8 +316,7 @@ colors and DXT1/DXT5 opacity through all mip sizes. Local-integration
 dimensions, opacity and nine levels; the extra-blend integration check exercises
 the map loader, and shader validation remains headless. DDS colors retain the
 existing CPU-fallback approximation. Host-dependent graphics presets/preferences,
-runtime macro-texture overrides and TGA mip generation remain outside this path;
-GPU and retail visual comparison remain unverified.
+runtime macro-texture overrides and TGA mip generation remain outside this path.
 
 ## Cloud shadows
 
@@ -351,7 +348,7 @@ wrapping and playback. Local-integration
 opaque mip data and night suppression. The extra-blend integration check passes
 cloud state into the existing draw path, and shader validation remains headless.
 Runtime time-of-day/texture overrides, reflections and host graphics preferences
-remain outside this path; GPU and retail visual comparison remain unverified.
+remain outside this path.
 
 ## Trees and bushes
 

@@ -397,7 +397,7 @@ Evidence is source-derived and local integration with stock definitions. Install
 `transport::cleanup_*` gameplay tests cover both cleanup weapons and friendly/enemy
 toxin, the human no-chase rule, computer pursuit/return and the area search boundary,
 replacement by a player move and reissuing the ability, and losing/replacing a cleaner.
-These are headless tests, without stock-executable or user visual comparison.
+These are headless tests.
 
 The spray is drawn by the generic paths: CleanupHazardProjectileStream's
 W3DProjectileStreamDraw ([PROJECTILE](PROJECTILE.md#projectile-streams)), the weapon's

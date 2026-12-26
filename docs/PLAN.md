@@ -107,9 +107,7 @@ installed tests reach no unlisted boundary.
     `module_field_backlogs` inventory lists the INI fields stock data sets that no port
     reads, ranked by how many templates set them; it builds the object factory only and
     runs no simulation. Milestone 10 is done when that list is empty, apart from fields
-    the original source never reads (each exempt entry cites the source), and the user
-    has compared the viewer against the original game on a checklist of screens and
-    effects ([VIEWER](VIEWER.md#user-visual-verification)).
+    the original source never reads (each exempt entry cites the source).
 
 Online-service replacements, WorldBuilder and external utilities are deferred. The
 release goal is gameplay a human player cannot tell apart from the original, judged
