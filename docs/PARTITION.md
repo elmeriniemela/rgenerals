@@ -24,4 +24,3 @@ fogged drawing belong to the [game client](GAME.md#playing).
 ## Not ported
 
 - Object shrouders (`ActiveShroudUpgrade`); no stock object has a shroud range.
-- Iterator and priority sorting for closest-object searches.
