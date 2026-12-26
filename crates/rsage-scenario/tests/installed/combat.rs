@@ -2698,3 +2698,54 @@ fn overlord_propaganda_tower_heals_nearby_tanks() {
         ],
     }));
 }
+
+/// Source-derived (AutoHealBehavior TriggeredBy): Junk Repair from the Black Market
+/// makes GLA vehicles such as the Scorpion heal 2 health a second once researched.
+#[test]
+fn gla_junk_repair_heals_vehicles() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "GLABlackMarket", [700, 1000, 40.0]],
+            [2, 1, "GLATankScorpion", [1100, 1000, 40.0]],
+        ],
+        "initial_health": [[2, 50]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAJunkRepair"}],
+        ],
+        "expect": [
+            {"tick": 1700, "object": 2, "see": "Before the research the Scorpion stays at half", "health": 185},
+            {"tick": 1830, "object": 2, "see": "Junk Repair heals it", "health": 187},
+            {"tick": 1860, "object": 2, "see": "by 2 a second", "health": 189},
+        ],
+    }));
+}
+
+/// Source-derived (GrantUpgradeCreate, evaluateMoraleBonus): the Infantry General's
+/// barracks grants Nationalism, and the Fanaticism researched at its Propaganda Center
+/// adds FANATICISM to its hordes.
+#[test]
+fn infantry_general_fanaticism_inflames_hordes() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "Infa_ChinaPropagandaCenter", [700, 700, 40.0]],
+            [2, 1, "Infa_ChinaPowerPlant", [700, 1000, 40.0]],
+            [3, 1, "Infa_ChinaBarracks", [1000, 700, 40.0]],
+            [5, 1, "Infa_ChinaInfantryMiniGunner", [1300, 1300, 40.0]],
+            [6, 1, "Infa_ChinaInfantryMiniGunner", [1310, 1300, 40.0]],
+            [7, 1, "Infa_ChinaInfantryMiniGunner", [1320, 1300, 40.0]],
+            [8, 1, "Infa_ChinaInfantryMiniGunner", [1300, 1310, 40.0]],
+            [9, 1, "Infa_ChinaInfantryMiniGunner", [1310, 1310, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_Fanaticism"}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 5, "see": "The barracks' Nationalism already rouses the horde", "bonuses": ["HORDE", "NATIONALISM", "VETERAN"]},
+            {"tick": 1900, "object": 5, "see": "Fanaticism adds its own bonus", "bonuses": ["HORDE", "NATIONALISM", "VETERAN", "FANATICISM"], "money": 7000},
+        ],
+    }));
+}
