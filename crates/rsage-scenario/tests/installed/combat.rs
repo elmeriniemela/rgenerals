@@ -2643,3 +2643,30 @@ fn scud_launcher_toxin_warhead_poisons_its_target() {
         ],
     }));
 }
+
+/// Source-derived (RiderChangeContain::onContaining, FireWeaponWhenDeadBehavior): the
+/// Combat Bike's InitialPayload Terrorist switches it to its SET_SLUGGISH locomotor (90
+/// instead of 120 a second). Riding into the plant it suicides, and since a dead bike
+/// keeps its rider's STATUS_RIDER5 its SuicideBikeBomb (700 within 20) goes off, its
+/// rider death leaving the full bike debris.
+#[test]
+fn terrorist_combat_bike_rides_slower_and_blows_up_its_target() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAVehicleCombatBikeTerrorist", [700, 1000, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1100, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [3, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 2, "object": 3, "see": "The bike carries its Terrorist", "unit": "GLAInfantryTerrorist", "inside": 1},
+            {"tick": 120, "object": 1, "see": "It rides at the Terrorist's sluggish 90 a second", "near": [990, 1000], "within": 2},
+            {"tick": 150, "object": 1, "see": "It blew itself up at the plant", "removed": true},
+            {"tick": 150, "object": 3, "see": "with its rider", "removed": true},
+            {"tick": 150, "object": 2, "see": "Its bomb took 700 off the plant", "health": 100},
+            {"tick": 150, "object": 5, "see": "leaving the ridden bike's debris", "unit": "GLACombatBikeFullDebris"},
+        ],
+    }));
+}

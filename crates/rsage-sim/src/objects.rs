@@ -7675,6 +7675,30 @@ impl World {
         if self.pending_destroy.contains(&id) {
             status.push("DESTROYED");
         }
+        let Some(o) = self.object(id) else {
+            return status;
+        };
+        // ConvertToHijackedVehicleCrateCollide claims the vehicle for good.
+        if o.hijacked {
+            status.push("HIJACKED");
+        }
+        // RiderChangeContain sets STATUS_RIDERn with WEAPON_RIDERn and clears both
+        // together, except for a dead bike's rider (destroyed, its status kept).
+        const RIDERS: [&str; 8] = [
+            "STATUS_RIDER1",
+            "STATUS_RIDER2",
+            "STATUS_RIDER3",
+            "STATUS_RIDER4",
+            "STATUS_RIDER5",
+            "STATUS_RIDER6",
+            "STATUS_RIDER7",
+            "STATUS_RIDER8",
+        ];
+        for (n, name) in RIDERS.into_iter().enumerate() {
+            if o.weapon_set_flags & (1 << (crate::weapon_set::WEAPONSET_RIDER1 + n as u32)) != 0 {
+                status.push(name);
+            }
+        }
         status
     }
     fn queue_destroy(&mut self, id: u32) {

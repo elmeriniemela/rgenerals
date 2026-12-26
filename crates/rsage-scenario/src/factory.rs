@@ -2509,7 +2509,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             .filter_map(|i| match last(fields, &format!("Rider{i}")) {
                                 Some(Value::Tokens(t) | Value::Strings(t)) if t.len() >= 5 => {
                                     let n = t[2].strip_prefix("WEAPON_RIDER")?.parse().ok()?;
-                                    Some((t[0].clone(), n, t[4].clone()))
+                                    // TheLocomotorSetNames index (SET_NORMAL without one).
+                                    let set = t.get(5).map_or(Some(0), |s| {
+                                        let names = table::names("TheLocomotorSetNames").unwrap();
+                                        names.iter().position(|n| n == s)
+                                    })?;
+                                    Some((t[0].clone(), n, t[4].clone(), set as u8))
                                 }
                                 _ => None,
                             })

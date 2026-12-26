@@ -85,10 +85,10 @@ pub struct TransportData {
     /// InternetHackContain: a Hacker that enters starts hacking.
     #[serde(default)]
     pub internet_hack: bool,
-    /// RiderChangeContain: each allowed rider's template, WEAPON_RIDERn (1-8) and
-    /// command set, and the ScuttleDelay once the rider leaves.
+    /// RiderChangeContain: each allowed rider's template, WEAPON_RIDERn (1-8), command
+    /// set and LocomotorSetType, and the ScuttleDelay once the rider leaves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rider_change: Vec<(String, u32, String)>,
+    pub rider_change: Vec<(String, u32, String, u8)>,
     #[serde(default)]
     pub scuttle_delay: u32,
     /// InitialPayload: riders created on the transport's first update.
@@ -2561,7 +2561,7 @@ impl World {
         };
         // isEquivalentTo, as RiderChangeContain matches its riders.
         let template = self.objects[ri].as_ref().unwrap().template;
-        let Some((_, n, commands)) = data
+        let Some((_, n, commands, locomotor_set)) = data
             .rider_change
             .iter()
             .find(|r| {
@@ -2589,6 +2589,8 @@ impl World {
             // TransportContain::onContaining, after the bike takes the rider's set.
             self.transfer_snipe_timer(ri, ri, ci);
             self.objects[ci].as_mut().unwrap().command_set_override = Some(commands);
+            // chooseLocomotorSet: a Terrorist slows the bike to its SET_SLUGGISH.
+            let _ = self.choose_set(ci, locomotor_set);
             // A stealthed bike is revealed for its StealthDelay as the rider mounts.
             if self.objects[ci].as_ref().unwrap().stealthed {
                 self.mark_detected(ci);

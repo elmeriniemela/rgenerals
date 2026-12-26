@@ -2078,3 +2078,32 @@ fn script_granted_napalm_strike_burns_the_target() {
         "allowed_boundaries": [],
     }));
 }
+
+/// Source-derived (StealthUpgrade, StealthUpdate::allowedToStealth): the Air Force
+/// General's Comanche stealth upgrade hides an idle Comanche once its StealthDelay
+/// passes. It stays hidden while it flies to attack, as only OBJECT_STATUS_IS_FIRING_WEAPON
+/// forbids stealth, and is revealed once its missiles fly.
+#[test]
+fn stealth_comanche_hides_until_it_fires() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "AirF_AmericaAirfield", [300, 1000, 40.0]],
+            [2, 1, "AirF_AmericaVehicleComanche", [500, 1000, 40.0]],
+            [3, 2, "AmericaTankCrusader", [1500, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "AirF_Upgrade_StealthComanche"}],
+            [1000, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1001, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 900, "object": 2, "see": "Before the upgrade the Comanche is in plain sight", "stealthed": false},
+            {"tick": 940, "object": 2, "see": "Upgraded, the idle Comanche hides", "stealthed": true},
+            {"tick": 1210, "object": 2, "see": "It stays hidden flying in to attack", "state": "AI_ATTACK_OBJECT", "shots": 0, "stealthed": true},
+            {"tick": 1250, "object": 2, "see": "Firing reveals it", "shots": 8, "stealthed": false},
+            {"tick": 1500, "object": 3, "see": "Its missiles and cannon wear the Crusader down", "health": 176.5},
+        ],
+    }));
+}

@@ -263,8 +263,10 @@ rider reveals a stealthed bike for its StealthDelay and hands it its veterancy l
 level-gain feedback), resetting its own experience; a rider getting off takes the bike's level
 back and the bike's experience resets (`setExperienceAndLevel(0)`), so kills made riding stay with
 the rider (`transport::combat_bike_rider_takes_its_veterancy_off`). A rider removed from a dead
-bike is deleted rather than left as a corpse. The rider's STATUS_RIDERn bit and SET_NORMAL
-locomotor set change nothing in stock data (only STATUS_RIDER8 has readers, for Chinooks). A bike
+bike is deleted rather than left as a corpse, and the dead bike keeps its STATUS_RIDERn bit
+(mirrored by the WEAPON_RIDERn flag), which selects its die modules: the Terrorist's
+SuicideBikeBomb and each rider's debris (`combat::terrorist_combat_bike_rides_slower_and_blows_up_its_target`).
+Each rider chooses its locomotor set as it mounts: the Terrorist's SET_SLUGGISH bike is 25% slower. A bike
 that scuttles while stopped is IMMOBILE: every later move fails (`AIInternalMoveToState::onEnter`).
 Its `AnimationSteeringUpdate` leans the bike into turns: once MinTransitionTime has
 passed since its last change, PhysicsBehavior's turning sets CENTER_TO_LEFT or
