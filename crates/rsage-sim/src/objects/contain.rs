@@ -1659,22 +1659,13 @@ impl World {
             finder.update_goal(&m, end, layer);
         }
     }
+    /// PartitionFilterRejectBuildings' `getContain() && isAbleToAttack()` for a
+    /// structure (a garrison with soldiers inside, a Tunnel Network's gun).
+    pub(super) fn garrison_can_attack(&self, o: &Object) -> bool {
+        Self::transport_data_of(o).is_some() && self.is_able_to_attack(o)
+    }
     /// `TransportContain::isPassengerAllowedToFire(id)`: infantry riders of an
     /// uncontained container that lets passengers fire.
-    /// PartitionFilterRejectBuildings' `getContain() && isAbleToAttack()` for a
-    /// structure: OBJECT_STATUS_CAN_ATTACK (garrisoned) or a container whose
-    /// passengers may fire, with riders inside.
-    pub(super) fn garrison_can_attack(&self, o: &Object) -> bool {
-        let Some(data) = Self::transport_data_of(o) else {
-            return false;
-        };
-        let occupied = o.contain.as_ref().is_some_and(|c| !c.riders.is_empty());
-        (occupied
-            && (data.garrison.is_some()
-                || ((data.passengers_fire || o.passengers_fire_upgrade)
-                    && o.contained_by.is_none())))
-            || self.is_able_to_attack(o)
-    }
     pub(super) fn passenger_may_fire(&self, rider: u32) -> bool {
         let Some(container) = self.object(rider).map(|r| r.contained_by) else {
             return false;
