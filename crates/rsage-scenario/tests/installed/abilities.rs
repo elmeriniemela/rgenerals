@@ -1584,3 +1584,36 @@ fn guarding_hijacker_steals_a_nearby_enemy_vehicle() {
         ],
     }));
 }
+
+/// A GLA Radar Van grants its player a radar (GrantUpgradeCreate Upgrade_GLARadar). Once
+/// the Black Market researches Radar Scan (UnpauseSpecialPowerUpgrade), its
+/// SpecialPowerRadarVanScan button, ready a full ReloadTime after the unpause, drops a
+/// RadarVanPing (OCLSpecialPower) on a far spot. Its 150 vision reveals an enemy Ranger
+/// there; the vision shrinks away (DynamicShroudClearingRangeUpdate) and the ping goes
+/// after 10 seconds (DeletionUpdate).
+#[test]
+fn radar_van_scan_reveals_a_distant_enemy() {
+    play(json!({
+        "money": [[1, 1000], [2, 0]],
+        "objects": [
+            [1, 1, "GLABlackMarket", [600, 1000, 40.0]],
+            [2, 1, "GLAVehicleRadarVan", [800, 1000, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [1700, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLARadarVanScan"}],
+            [1600, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1601, 1, {"type": "do_special_power_at_location", "power": "SpecialPowerRadarVanScan", "position": [1700.0, 1000.0, 40.0], "angle": 0.0, "source": 2}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 2, "see": "The van gives player 1 a radar", "radar": true},
+            {"tick": 1590, "object": 3, "see": "The distant Ranger is out of sight", "unseen_by": 1},
+            {"tick": 1610, "object": 4, "see": "The scan drops its ping on the spot", "unit": "RadarVanPing", "near": [1700, 1000], "within": 5},
+            {"tick": 1610, "object": 3, "see": "and the ping reveals the Ranger", "clear_to": 1},
+            {"tick": 1950, "object": 4, "see": "The ping is gone after 10 seconds", "removed": true},
+            {"tick": 1950, "object": 3, "see": "The Ranger stays in view while the fog takes UnlookPersistDuration to regrow", "clear_to": 1},
+            {"tick": 2100, "object": 3, "see": "and then it fades into the fog again", "fogged_to": 1},
+        ],
+    }));
+}

@@ -1083,3 +1083,59 @@ fn jarmen_kell_carries_his_snipe_reload_onto_a_combat_bike() {
         ],
     }));
 }
+
+/// A Listening Outpost comes with two Tank Hunters aboard and turns stealthy while it
+/// stands still (InnateStealth after StealthDelay). An enemy Crusader drives up unaware.
+/// Once the riders open fire from inside (PassengersAllowedToFire), RIDERS_ATTACKING
+/// reveals the outpost, and the Crusader, now idle, attacks it.
+#[test]
+fn listening_outpost_riders_give_it_away() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaVehicleListeningOutpost", [1000, 1000, 40.0]],
+            [2, 2, "AmericaTankCrusader", [1400, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [100, 2, {"type": "do_move_to", "position": [1150, 1000, 40]}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 3, "see": "A Tank Hunter rides inside", "unit": "ChinaInfantryTankHunter", "inside": 1},
+            {"tick": 90, "object": 1, "see": "The parked outpost is stealthed", "stealthed": true},
+            {"tick": 368, "object": 1, "see": "and stays hidden while the Crusader drives up", "stealthed": true, "health": 240},
+            {"tick": 380, "object": 3, "see": "The riders attack it from inside", "state": "AI_ATTACK_OBJECT", "inside": 1},
+            {"tick": 380, "object": 1, "see": "which reveals the outpost", "stealthed": false},
+            {"tick": 392, "object": 2, "see": "The Crusader, idle at its destination, attacks it", "state": "AI_ATTACK_OBJECT", "shots": 1},
+        ],
+    }));
+}
+
+/// A Helix carrying a Tank Hunter lifts off and guns at an enemy Crusader below with its
+/// minigun, while the rider inside holds fire (HelixContain PassengersAllowedToFire =
+/// No). The Helix's own ProductionUpdate builds Upgrade_ChinaHelixBattleBunker
+/// (ObjectCreationUpgrade attaches the ChinaHelixBattleBunker), and PassengersFireUpgrade
+/// lets the rider fire its missiles from the air.
+#[test]
+fn helix_battle_bunker_lets_its_rider_fire() {
+    play(json!({
+        "money": [[1, 1000], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaVehicleHelix", [1000, 1000, 40.0]],
+            [2, 1, "ChinaInfantryTankHunter", [1040, 1000, 40.0]],
+            [3, 2, "AmericaTankCrusader", [1080, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [4, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaHelixBattleBunker"}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 1, "see": "The airborne Helix guns at the Crusader", "state": "AI_ATTACK_OBJECT", "min_altitude": 90, "queued": 1},
+            {"tick": 440, "object": 2, "see": "Its rider holds fire inside", "state": "AI_IDLE", "inside": 1, "shots": 0},
+            {"tick": 470, "object": 5, "see": "The finished upgrade attached the battle bunker", "unit": "ChinaHelixBattleBunker", "near": [976, 1024], "within": 1},
+            {"tick": 510, "object": 2, "see": "Now the rider fires from the Helix", "state": "AI_ATTACK_OBJECT", "inside": 1, "shots": 1},
+        ],
+    }));
+}

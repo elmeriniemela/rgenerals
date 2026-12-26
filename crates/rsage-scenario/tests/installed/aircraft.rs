@@ -2040,3 +2040,41 @@ fn flying_only_guard_ignores_parked_jets() {
         ],
     }));
 }
+
+/// SuperweaponNapalmStrike, which only a script grants (SCIENCE_NapalmStrike is not
+/// purchasable), from a China Command Center: DeliverPayload sends five MiG Napalm
+/// Strikers from the map edge, each firing its NapalmMissileWeapon (FireWeapon) at the
+/// spot. The missiles burn the Crusader there and leave fire fields; a Ranger 40 away is
+/// spared. The target position carries the terrain height there, as the GUI gives it.
+#[test]
+fn script_granted_napalm_strike_burns_the_target() {
+    let grant = json!({
+        "name": "Grant", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "grant_science", "player": "<This Player>", "science": "SCIENCE_NapalmStrike"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "ChinaCommandCenter", [1250, 700, 0.0]],
+            [901, 2, "AmericaTankCrusader", [1600, 1000, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1640, 1000, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [grant], "groups": []}],
+        "messages": [
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponNapalmStrike", "position": [1600.0, 1000.0, 69.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 908, "see": "A MiG flies in from the map edge", "unit": "ChinaJetMIGNapalmStriker", "min_altitude": 90},
+            {"tick": 250, "object": 923, "see": "The first missile left a fire field at the spot", "unit": "FireFieldSmall", "near": [1594, 982], "within": 2},
+            {"tick": 300, "object": 901, "see": "The missiles burned the Crusader", "health": 175},
+            {"tick": 300, "object": 902, "see": "The Ranger 40 away is unhurt", "health": 180},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
