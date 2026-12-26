@@ -1598,3 +1598,32 @@ fn pathfinder_cannot_snipe_a_stinger_site_under_construction() {
         ],
     }));
 }
+
+/// GLA fake buildings. Become Real (OBJECT_UPGRADE Upgrade_BecomeRealGLABarracks, 10
+/// seconds) swaps a fake barracks for a real GLABarracks at full health in its place
+/// (ReplaceObjectUpgrade). Detonate Fake Building fires the fake's SuicideWeapon: it
+/// dies, and its FINAL FakeStructureDetonationWeapon hurts a Ranger beside it.
+#[test]
+fn fake_barracks_becomes_real_or_detonates() {
+    play(json!({
+        "money": [[1, 1000], [2, 0]],
+        "objects": [
+            [1, 1, "FakeGLABarracks", [800, 1000, 40.0]],
+            [2, 1, "FakeGLABarracks", [1200, 1000, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [1200, 1070, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_BecomeRealGLABarracks"}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [4, 1, {"type": "do_weapon", "slot": 0, "max_shots": 1}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 2, "see": "The detonated fake is gone", "removed": true},
+            {"tick": 10, "object": 3, "see": "and its blast hurt the Ranger", "health": 130},
+            {"tick": 299, "object": 1, "see": "The other fake is still upgrading", "unit": "FakeGLABarracks", "queued": 1},
+            {"tick": 302, "object": 1, "see": "It is replaced", "removed": true},
+            {"tick": 302, "object": 43, "see": "by a real barracks in its place", "unit": "GLABarracks", "near": [800, 1000], "within": 1, "health": 1000},
+        ],
+    }));
+}
