@@ -1813,3 +1813,55 @@ fn training_sciences_raise_starting_rank() {
         "allowed_boundaries": [],
     }));
 }
+
+/// Source-derived (AutoHealBehavior AffectsWholePlayer, ArtilleryPlatformGun): a
+/// player's Hospital heals all its infantry and its Repair Bay all its non-aircraft
+/// vehicles by 2 every second, wherever they are; a Comanche is not healed. The
+/// Artillery Platform shells an enemy tank in range, 100 every 7 seconds.
+#[test]
+fn tech_hospital_repair_bay_and_artillery_platform() {
+    play(json!({
+        "objects": [
+            [1, 1, "TechHospital", [700, 700, 40.0]],
+            [2, 1, "TechRepairbay", [700, 1100, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [1600, 1600, 40.0]],
+            [4, 1, "AmericaTankCrusader", [1600, 1700, 40.0]],
+            [5, 1, "AmericaVehicleComanche", [1700, 1600, 40.0]],
+            [6, 1, "TechArtilleryPlatform", [1000, 500, 40.0]],
+            [7, 2, "ChinaTankBattleMaster", [1300, 500, 40.0]],
+        ],
+        "initial_health": [[3, 50], [4, 50], [5, 50]],
+        "expect": [
+            {"tick": 30, "object": 3, "see": "The hospital heals the far Ranger", "health": 92},
+            {"tick": 300, "object": 3, "see": "2 every second", "health": 110},
+            {"tick": 30, "object": 4, "see": "The repair bay heals the Crusader", "health": 242},
+            {"tick": 300, "object": 4, "see": "at the same rate", "health": 260},
+            {"tick": 300, "object": 5, "see": "but not the Comanche", "health": 110},
+            {"tick": 90, "object": 7, "see": "The artillery platform shells the enemy tank", "health": 300},
+            {"tick": 300, "object": 7, "see": "again seven seconds later", "health": 200},
+        ],
+    }));
+}
+
+/// Source-derived (RepairDockUpdate TimeForFullHeal 5 s, MSG_GET_REPAIRED): a damaged
+/// Crusader ordered onto a captured repair pad docks and regains its missing 336
+/// health over 150 frames, 2.24 a frame, then leaves the dock.
+#[test]
+fn tech_repair_pad_heals_a_docked_vehicle() {
+    play(json!({
+        "objects": [
+            [1, 1, "TechRepairPad", [1000, 1000, 40.0]],
+            [2, 1, "AmericaTankCrusader", [1200, 1000, 40.0]],
+        ],
+        "initial_health": [[2, 30]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "get_repaired", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 2, "see": "The Crusader drives onto the pad", "state": "AI_DOCK", "health": 144},
+            {"tick": 400, "object": 2, "see": "and is repaired 2.24 a frame", "min_health": 466.0, "max_health": 467.0},
+            {"tick": 500, "object": 2, "see": "then leaves fully repaired", "state": "AI_IDLE", "health": 480},
+        ],
+    }));
+}
