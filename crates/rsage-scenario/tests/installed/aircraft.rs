@@ -2107,3 +2107,42 @@ fn stealth_comanche_hides_until_it_fires() {
         ],
     }));
 }
+
+/// Source-derived (OCLSpecialPower UpgradeOCL, DeliverPayloadAIUpdate,
+/// ParachuteContain): with SCIENCE_TankParadrop2 the Tank General's paradrop uses
+/// Tank_SUPERWEAPON_TankParadrop2. A cargo plane from the map edge drops two
+/// Battlemasters on large parachutes once it is within PreOpenDistance of the target.
+/// They come down short of it, veteran from their VeterancyGainCreate.
+#[test]
+fn script_granted_tank_paradrop_drops_two_battlemasters() {
+    let grant = json!({
+        "name": "Grant", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "grant_science", "player": "<This Player>", "science": "SCIENCE_TankParadrop1"},
+            {"type": "grant_science", "player": "<This Player>", "science": "SCIENCE_TankParadrop2"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionChinaTankGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "Tank_ChinaCommandCenter", [1250, 700, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [grant], "groups": []}],
+        "messages": [
+            [11, 1, {"type": "do_special_power_at_location", "power": "Tank_SuperweaponTankParadrop", "position": [1000.0, 1300.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 905, "see": "A cargo plane carries the two parachuted tanks", "unit": "ChinaJetCargoPlane", "min_altitude": 90},
+            {"tick": 150, "object": 907, "see": "one in each large parachute", "unit": "LargeParachute", "inside": 905},
+            {"tick": 400, "object": 906, "see": "The first Battlemaster landed short of the target", "unit": "Tank_ChinaTankBattleMaster", "near": [1025, 1175], "within": 3, "level": 1},
+            {"tick": 400, "object": 908, "see": "and so did the second", "unit": "Tank_ChinaTankBattleMaster", "near": [1061, 1194], "within": 3},
+            {"tick": 400, "object": 907, "see": "Its spent parachute lies dead on the ground", "health": 0},
+        ],
+        "allowed_boundaries": [],
+    }));
+}

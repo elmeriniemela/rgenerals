@@ -1139,3 +1139,27 @@ fn helix_battle_bunker_lets_its_rider_fire() {
         ],
     }));
 }
+
+/// Stock garrison: two Rebels garrison a GLA Palace (GarrisonContain) and fire from
+/// its garrison points at a Ranger that comes within their range.
+#[test]
+fn rebels_garrisoned_in_a_palace_fire_from_it() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAPalace", [700, 1000, 40.0]],
+            [2, 1, "GLAInfantryRebel", [700, 1150, 40.0]],
+            [3, 1, "GLAInfantryRebel", [720, 1150, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [1000, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [4, 2, {"type": "do_move_to", "position": [820, 1000, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 2, "see": "The garrisoned Rebel fires from a garrison point", "inside": 1, "state": "AI_ATTACK_OBJECT", "near": [738, 1044], "within": 2},
+            {"tick": 300, "object": 4, "see": "The Ranger is hit", "health": 161.25},
+        ],
+    }));
+}

@@ -1627,3 +1627,57 @@ fn fake_barracks_becomes_real_or_detonates() {
         ],
     }));
 }
+
+/// Source-derived (ArmorUpgrade, Upgrade_GLAFortifiedStructure): researched at the
+/// Palace, Fortified Structure gives GLA buildings GLAUpgradedStructureArmor. A
+/// Crusader's 60 ARMOR_PIERCING shell then does 45 (DEFAULT 75%) to a supply stash.
+#[test]
+fn gla_fortified_structure_hardens_buildings() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "GLAPalace", [700, 1000, 40.0]],
+            [2, 1, "GLASupplyStash", [1100, 1000, 40.0]],
+            [3, 2, "AmericaTankCrusader", [1300, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLAFortifiedStructure"}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [4, 2, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 2, "see": "Each shell takes 60 off the stash", "health": 1940},
+            {"tick": 160, "object": 2, "see": "a second one", "health": 1880},
+            {"tick": 940, "object": 2, "see": "Up to the upgrade's completion", "health": 1100},
+            {"tick": 1000, "object": 2, "see": "Fortified, a shell takes only 45", "health": 1055},
+            {"tick": 1060, "object": 2, "see": "and the next one too", "health": 1010},
+        ],
+    }));
+}
+
+/// Stock production: a GLA Arms Dealer builds a Technical (one of its
+/// BuildVariations) and a China War Factory a Battlemaster. Each comes out by its
+/// exit path for its price.
+#[test]
+fn arms_dealer_and_china_war_factory_build_their_units() {
+    play(json!({
+        "money": [[1, 5000], [2, 5000]],
+        "objects": [
+            [1, 1, "GLAArmsDealer", [700, 1000, 40.0]],
+            [2, 2, "ChinaWarFactory", [1300, 1000, 40.0]],
+            [3, 2, "ChinaPowerPlant", [1300, 1300, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_unit_create", "unit": "GLAVehicleTechnical", "production_id": 1}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [4, 2, {"type": "queue_unit_create", "unit": "ChinaTankBattleMaster", "production_id": 1}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 2, "see": "The Battlemaster costs $800", "money": 4200},
+            {"tick": 600, "object": 4, "see": "The Arms Dealer built a Technical", "unit": "GLAVehicleTechnicalChassisThree", "state": "AI_IDLE", "money": 4500},
+            {"tick": 600, "object": 5, "see": "The War Factory built a Battlemaster", "unit": "ChinaTankBattleMaster", "state": "AI_IDLE", "near": [1375, 965], "within": 2},
+        ],
+    }));
+}
