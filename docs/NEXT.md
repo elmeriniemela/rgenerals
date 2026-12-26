@@ -9,14 +9,14 @@ detail.
 
 ## Outcome
 
-- The presentation entries a player can see, ported in this order: GAME's options
-  menu LAN IP choice, then TERRAIN and MODELS drawing details.
+- The presentation entries a player can see: TERRAIN and MODELS drawing details,
+  and GAME's camera field of view and edge constraint.
 - Each entry left unported keeps the stock reason it changes nothing for the player.
 
 ## First reads
 
 - The owning feature doc's "Not ported" section and the original classes it names
-  (`OptionsMenuInit`).
+  (`W3DView`).
 
 ## Acceptance
 

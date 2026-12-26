@@ -7,6 +7,7 @@
 use crate::credits::{Credits, Style as CreditStyle};
 #[path = "shell_lan.rs"]
 mod lan;
+pub use lan::saved_lan_ip;
 #[path = "shell_transfer.rs"]
 mod transfer;
 use crate::listbox::{Geometry, Press, Scroll};
@@ -954,6 +955,10 @@ pub struct Shell {
 }
 
 impl Shell {
+    /// The saved LAN address (Options.ini `IPAddress`).
+    pub fn saved_lan_ip(&self) -> String {
+        saved_lan_ip(&self.dir)
+    }
     pub fn load(vfs: &VirtualFileSystem, dir: PathBuf) -> Result<Self, String> {
         let store = rgenerals_scenario::templates::Store::new(vfs).map_err(|e| e.to_string())?;
         let bar = store.shell_bar(vfs);
@@ -5357,6 +5362,9 @@ impl Shell {
             Action::AcceptOptions => {
                 self.sound("GUIClick");
                 if let Some(values) = self.options.take() {
+                    if let Some(ip) = values.accepted_lan_ip() {
+                        lan::save_lan_ip(&self.dir, ip);
+                    }
                     self.requests.push(Request::ApplyOptions(values));
                 }
                 self.main.dont_allow = false;

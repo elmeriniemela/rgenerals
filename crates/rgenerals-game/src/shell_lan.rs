@@ -65,6 +65,16 @@ pub struct Prefs {
     /// LANPreferences' UseSystemMapDir "no": the map select lists the user's maps.
     pub user_maps: bool,
 }
+/// Options.ini's `IPAddress` (OptionPreferences::getLANIPAddress) in `dir`.
+pub fn saved_lan_ip(dir: &std::path::Path) -> String {
+    read_json::<Prefs>(&dir.join(LAN_PREFS)).ip
+}
+/// OptionPreferences::setLANIPAddress: the options menu's accepted LAN address.
+pub(super) fn save_lan_ip(dir: &std::path::Path, ip: std::net::Ipv4Addr) {
+    let mut prefs: Prefs = read_json(&dir.join(LAN_PREFS));
+    prefs.ip = ip.to_string();
+    write_json(dir, LAN_PREFS, &prefs);
+}
 impl Default for Prefs {
     fn default() -> Self {
         Self {

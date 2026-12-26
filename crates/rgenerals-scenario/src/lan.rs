@@ -2190,6 +2190,31 @@ pub fn default_ip() -> std::net::Ipv4Addr {
         .unwrap_or(Ipv4Addr::LOCALHOST)
 }
 
+/// `IPEnumeration::getAddresses`: the IPv4 addresses `gethostbyname` gives the
+/// machine's host name, with the default route's interface, in ascending order.
+pub fn local_ips() -> Vec<std::net::Ipv4Addr> {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .map(|h| h.trim().to_owned())
+        .unwrap_or_default();
+    let mut ips: Vec<_> = (host.as_str(), 0)
+        .to_socket_addrs()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| match a.ip() {
+            IpAddr::V4(v) => Some(v),
+            IpAddr::V6(_) => None,
+        })
+        .chain([default_ip()])
+        .collect();
+    ips.sort();
+    ips.dedup();
+    ips
+}
+
 /// The addresses a broadcast reaches. A loopback client (several on one machine,
 /// each on its own 127.0.0.x) reaches the first eight loopback addresses, which have
 /// no broadcast; others use INADDR_BROADCAST.
@@ -2282,6 +2307,15 @@ mod tests {
         templates: 16,
     };
     const MAP: &str = "maps/tournament desert/tournament desert.map";
+
+    /// Local integration: IPEnumeration's list holds the default route's address,
+    /// ascending without repeats.
+    #[test]
+    fn local_ips_ascend_and_hold_the_default_address() {
+        let ips = local_ips();
+        assert!(ips.contains(&default_ip()));
+        assert!(ips.windows(2).all(|w| w[0] < w[1]));
+    }
 
     fn lan(name: &str, ip: u32) -> Lan {
         let mut lan = Lan::new(name, ip, LIMITS);

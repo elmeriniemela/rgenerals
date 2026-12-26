@@ -170,8 +170,8 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
 
 - Diplomacy's buddy page; finer load-screen steps inside the map and object load.
 - Online play.
-- Camera-aligned and oriented meshes in picking; the options menu's network panel (LAN
-  and online IP choices, firewall refresh).
+- Camera-aligned and oriented meshes in picking; the options menu's online network
+  options (online IP, firewall refresh, port override, HTTP proxy, send delay).
 - JetAIUpdate's LockonTickSound (no stock jet sets it); force-move mode and its
   VoiceCrush (stock CommandMap comments the binding out).
 - Camera culling of off-screen emitters and the predictive particle LOD.

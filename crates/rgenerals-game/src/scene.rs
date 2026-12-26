@@ -505,7 +505,7 @@ pub struct Hud<'a> {
     pub held: Option<[f32; 2]>,
     /// The promotions window is open.
     pub generals: bool,
-    pub options: Option<Options>,
+    pub options: Option<&'a Options>,
     /// `Radar::m_event`.
     pub radar_events: &'a [crate::sounds::RadarEvent],
     /// WinUAttack is disabled by the radar attack glow.
@@ -710,7 +710,7 @@ pub fn draw(hud: &Hud) -> Canvas {
     if hud.quit {
         quit_menu(&mut c, hud);
     }
-    if let Some(values) = &hud.options {
+    if let Some(values) = hud.options {
         options(&mut c, &hud.skin(), values);
         let bar = &hud.player.control_bar;
         let under = window_under(
@@ -1815,11 +1815,21 @@ const ADVANCED_SLIDERS: usize = 5;
 const ADVANCED_CHECKS: usize = 3;
 /// OptionsMenu.wnd's WinAdvancedDisplayOptions (`showAdvancedOptions`).
 const ADVANCED: &str = "WinAdvancedDisplayOptions";
-/// The video panel's combo boxes.
-const COMBOS: [&str; 3] = [
+/// The video panel's combo boxes and the network panel's LAN address.
+const COMBOS: [&str; 4] = [
     "ComboBoxDetail",
     "ComboBoxResolution",
     "ComboBoxAntiAliasing",
+    "ComboBoxIP",
+];
+/// The network panel's online-only windows (GameSpy's address, NAT and proxy).
+const ONLINE_OPTIONS: [&str; 6] = [
+    "StaticTextOnlineIpAddresses",
+    "ButtonFirewallRefresh",
+    "StaticTextHTTPProxy",
+    "StaticTextFirewallPortOverride",
+    "CheckSendDelay",
+    "ComboBoxOnlineIP",
 ];
 /// SliderScrollSpeed's SLIDERDATA MINVALUE and MAXVALUE: the scroll factor in percent.
 const SCROLL_RANGE: [f32; 2] = [10.0, 145.0];
@@ -1892,7 +1902,7 @@ impl Controls {
 /// The options menu's values while it is open: SFX, voice and music volume, the
 /// mouse check boxes and scroll speed, and the video panel with its advanced display
 /// options.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Options {
     pub volumes: [f32; 3],
     pub controls: Controls,
@@ -1911,6 +1921,9 @@ pub struct Options {
     pub in_game: bool,
     /// ComboBoxResolution's one mode: the window's size.
     pub resolution: [u32; 2],
+    /// ComboBoxIP's entries (`IPEnumeration`) and selected row.
+    pub lan_ips: Vec<std::net::Ipv4Addr>,
+    pub lan_ip: usize,
     /// GlobalData's `m_useFpsLimit`: saveOptions leaves the unlock-FPS box unread,
     /// and setDefaults shows this again.
     fps_limit: bool,
@@ -1935,8 +1948,23 @@ impl Options {
             dropped: None,
             in_game,
             resolution,
+            lan_ips: vec![],
+            lan_ip: 0,
             fps_limit: display.settings(presets).fps_limit,
         }
+    }
+    /// `OptionsMenuInit`'s ComboBoxIP: the saved LAN address's row, else the first.
+    pub fn with_lan_ips(mut self, ips: Vec<std::net::Ipv4Addr>, saved: &str) -> Self {
+        self.lan_ip = ips
+            .iter()
+            .position(|ip| ip.to_string() == saved)
+            .unwrap_or(0);
+        self.lan_ips = ips;
+        self
+    }
+    /// `saveOptions`' LAN address (`setLANIPAddress`): the selected row, if any.
+    pub fn accepted_lan_ip(&self) -> Option<std::net::Ipv4Addr> {
+        self.lan_ips.get(self.lan_ip).copied()
     }
     /// `setDefaults`: the volumes and mouse options; outside a game also the
     /// recommended detail level (High) and its settings; gamma to the middle.
@@ -2053,15 +2081,20 @@ impl Options {
                 vec![format!("{} x {}", self.resolution[0], self.resolution[1])],
                 0,
             ),
-            _ => (
+            2 => (
                 (0..crate::display::ALIASING_MODES)
                     .map(|i| bar_label(bar, &format!("GUI:AntiAliasing{i}")).to_owned())
                     .collect(),
                 self.display.anti_aliasing.max(0) as usize,
             ),
+            _ => (
+                self.lan_ips.iter().map(|ip| ip.to_string()).collect(),
+                self.lan_ip,
+            ),
         }
     }
-    /// Whether a combo box takes clicks (`winEnable`).
+    /// Whether a combo box takes clicks (`winEnable`): in a game only the
+    /// anti-aliasing one does.
     fn combo_enabled(&self, index: usize) -> bool {
         index == 2 || !self.in_game
     }
@@ -2086,7 +2119,7 @@ impl Options {
                         }
                     }
                     2 => self.display.anti_aliasing = row as i32,
-                    _ => {}
+                    _ => self.lan_ip = row,
                 }
             }
             Action::AdvancedAccept => self.advanced_shown = false,
@@ -2189,12 +2222,12 @@ pub fn options_hit_test(
     }
     Action::Panel
 }
-/// The options menu's windows rgenerals shows: none of the network panel, radio
-/// buttons, entries or unported check boxes; the advanced display options only while
-/// shown.
+/// The options menu's windows rgenerals shows: none of the network panel's online
+/// windows, radio buttons, entries or unported check boxes; the advanced display
+/// options only while shown.
 pub fn options_shown(name: &str, w: &Window, values: &Options) -> bool {
     let check = CHECKS.iter().position(|c| *c == name);
-    !(name == "NetworkParent"
+    !(ONLINE_OPTIONS.contains(&name)
         || (name == ADVANCED && !values.advanced_shown)
         || matches!(w.kind.as_str(), "RADIOBUTTON" | "ENTRYFIELD")
         || (w.kind == "COMBOBOX" && !COMBOS.contains(&name))
@@ -5577,6 +5610,7 @@ mod tests {
             ("ComboBoxDetail", [100, 100, 300, 120]),
             ("ComboBoxResolution", [100, 140, 300, 160]),
             ("ComboBoxAntiAliasing", [100, 180, 300, 200]),
+            ("ComboBoxIP", [100, 220, 300, 240]),
             ("Check3DShadows", [400, 100, 420, 120]),
             ("ParticleCapSlider", [400, 140, 600, 160]),
             ("ButtonAdvanceAccept", [400, 300, 450, 320]),
@@ -5597,6 +5631,10 @@ mod tests {
             &presets,
             false,
             [1024, 768],
+        )
+        .with_lan_ips(
+            vec![[10, 0, 0, 2].into(), [192, 168, 1, 5].into()],
+            "192.168.1.5",
         );
         let click = |values: &mut Options, at: [f32; 2]| {
             let action = options_hit_test(&bar, values, at);
@@ -5640,8 +5678,21 @@ mod tests {
         values.toggle(10);
         assert!(values.accepted_display().settings(&presets).fps_limit);
         assert_eq!(values.combo(&bar, 1).0, ["1024 x 768"]);
+        // ComboBoxIP lists the addresses with the saved one selected; a pick is the
+        // LAN address saveOptions keeps.
+        assert_eq!(
+            values.combo(&bar, 3),
+            (vec!["10.0.0.2".to_owned(), "192.168.1.5".to_owned()], 1)
+        );
+        assert_eq!(click(&mut values, [200.0, 230.0]), Action::Combo(3));
+        let ip = bar_window(&bar, &format!("{OPTIONS}ComboBoxIP")).unwrap();
+        let (list, line) = combo_list_rect(&bar, ip, 2);
+        let first = [200.0, list[1] + 2.0 + 0.5 * line];
+        assert_eq!(click(&mut values, first), Action::Pick(3, 0));
+        assert_eq!(values.accepted_lan_ip(), Some([10, 0, 0, 2].into()));
         // In a game only anti-aliasing drops.
         values.in_game = true;
+        assert_eq!(click(&mut values, [200.0, 230.0]), Action::Panel);
         assert_eq!(click(&mut values, [200.0, 110.0]), Action::Panel);
         assert_eq!(click(&mut values, [200.0, 190.0]), Action::Combo(2));
     }

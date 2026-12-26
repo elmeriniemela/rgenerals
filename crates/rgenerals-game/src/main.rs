@@ -625,14 +625,20 @@ impl App<'_> {
                     .renderer
                     .as_ref()
                     .map_or([800, 600], |r| r.size().map(|v| v as u32));
-                self.options = Some(scene::Options::new(
-                    self.audio.preferences(),
-                    self.controls,
-                    self.display,
-                    &presets,
-                    true,
-                    size,
-                ));
+                self.options = Some(
+                    scene::Options::new(
+                        self.audio.preferences(),
+                        self.controls,
+                        self.display,
+                        &presets,
+                        true,
+                        size,
+                    )
+                    .with_lan_ips(
+                        rgenerals_scenario::lan::local_ips(),
+                        &shell::saved_lan_ip(std::path::Path::new("artifacts")),
+                    ),
+                );
                 self.terrain.camera.clear_keys();
                 self.dragging = [false; 3];
                 self.shift = false;
@@ -2406,7 +2412,7 @@ impl ApplicationHandler for App<'_> {
                             as u32,
                         drag,
                         generals: self.generals,
-                        options: self.options,
+                        options: self.options.as_ref(),
                         radar_events: &self.triggers.radar.events,
                         attack_glow: self.triggers.radar.glowing(),
                         radar_movie: self.radar_movie.as_ref().map(|m| &m.frame),
@@ -4643,14 +4649,20 @@ impl<'a> Host<'a> {
                             .renderer
                             .as_ref()
                             .map_or([800, 600], |r| r.size().map(|v| v as u32));
-                        shell.options = Some(scene::Options::new(
-                            audio.preferences(),
-                            self.controls,
-                            self.display,
-                            &presets,
-                            false,
-                            size,
-                        ));
+                        shell.options = Some(
+                            scene::Options::new(
+                                audio.preferences(),
+                                self.controls,
+                                self.display,
+                                &presets,
+                                false,
+                                size,
+                            )
+                            .with_lan_ips(
+                                rgenerals_scenario::lan::local_ips(),
+                                &shell.saved_lan_ip(),
+                            ),
+                        );
                     }
                 }
                 shell::Request::ApplyOptions(values) => {
