@@ -44,6 +44,5 @@ held riders skipping physics. Without logical terrain the module stays a stub.
 
 ## Not ported
 
-- A TWO_LEGS turn pivot; locomotor-set creation timing outside the current spawn path.
-- Deck and layer handling and general landing callbacks in physics; overlaps are never
-  treated as collisions here ([MOVEMENT](MOVEMENT.md#collisions) owns collisions).
+- A TWO_LEGS turn pivot (no stock legs locomotor sets one); locomotor-set creation
+  timing outside the current spawn path.

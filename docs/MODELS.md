@@ -63,7 +63,5 @@ behind-building occluder markers.
   anisotropy and complete render-object/LOD semantics.
 - External subobject models, morph animations and multiple embedded clips (rejected).
 - `prg01.w3d` has no supported visible mesh.
-- Condition-specific and alternate turret bones; cliff-climbing and rappelling clips;
-  physical freefall after canopy destruction.
 - Occluder view-frustum culling, translucent occludees' stencil-only pass, more than 7
   marked players and bridge layers.
