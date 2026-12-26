@@ -88,9 +88,11 @@ added to MinHeight. Weapons with
 
 An attack order takes off, closes and fires; a jet too close flies to the opposite side
 (`computeApproachTarget`'s retreat). When every RETURN_TO_BASE weapon is empty the attack
-state fails (`isOutOfAmmo`) and an idle jet runs RETURNING_FOR_LANDING to the runway approach,
+state fails (`isOutOfAmmo`: every weapon spent) and an idle jet runs RETURNING_FOR_LANDING to the runway approach,
 LANDING_AWAIT_CLEARANCE, LANDING (approach, runway end, runway start at reduced speed),
-TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTime`.
+TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTime`, and a
+victim lost from the attack state sends it home on its next idle frame
+(`notifyVictimIsDead`, `raptor_heads_home_once_its_victim_dies`).
 `aircraft::raptor_sortie` covers it. The landing caps the NORMAL locomotor's speed at
 MinSpeed (`setMaxSpeed(getMinSpeed())`) until the next locomotor set change, so the jet
 brakes down the runway and parks later (`raptor_guard_reloads_and_returns`,

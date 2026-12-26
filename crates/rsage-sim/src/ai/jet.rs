@@ -367,7 +367,7 @@ impl<W: World> Bound<'_, '_, W> {
     /// JetOrHeliCirclingDeadAirfieldState::onEnter: a placed jet without an airfield
     /// that only came back from idling goes idle; otherwise it circles where it is.
     pub(super) fn jet_circling_enter(&mut self) -> i32 {
-        if !self.world.out_of_ammo(self.id) && self.world.producer(self.id) == 0 {
+        if !self.world.out_of_special_reload_ammo(self.id) && self.world.producer(self.id) == 0 {
             return sm::FAILURE;
         }
         if let Some(m) = self.motion.as_deref_mut() {

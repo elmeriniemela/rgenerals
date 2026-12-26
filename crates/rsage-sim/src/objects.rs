@@ -4032,6 +4032,11 @@ impl ai::World for View<'_> {
     fn out_of_ammo(&self, id: u32) -> bool {
         self.0
             .index(id)
+            .is_some_and(|index| self.0.out_of_ammo(index))
+    }
+    fn out_of_special_reload_ammo(&self, id: u32) -> bool {
+        self.0
+            .index(id)
             .is_some_and(|index| self.0.out_of_special_reload_ammo(index))
     }
     fn reload_data(&self, id: u32) -> Vec<ai::jet::ReloadData> {
@@ -5990,6 +5995,23 @@ impl World {
                 source,
             )
         });
+    }
+    /// `Object::isOutOfAmmo` (`WeaponSet::isOutOfAmmo`) of a non-PROJECTILE: every
+    /// weapon is empty; an auto-reloading clip refills as it empties.
+    fn out_of_ammo(&self, index: usize) -> bool {
+        let o = self.objects[index].as_ref().unwrap();
+        if self.templates[o.template].is_kind_of("PROJECTILE") {
+            return false;
+        }
+        o.weapons(&self.templates).is_none_or(|d| {
+            (0..3).filter(|&slot| d.slot(slot).is_some()).all(|slot| {
+                if slot == 0 {
+                    o.actor.ammo == 0
+                } else {
+                    o.slots[slot - 1].ammo == 0
+                }
+            })
+        })
     }
     /// `JetAIUpdate::isOutOfSpecialReloadAmmo`.
     fn out_of_special_reload_ammo(&self, index: usize) -> bool {
@@ -10776,6 +10798,14 @@ impl World {
             if effects.deck_promote {
                 self.deck_promote(producer, id);
             }
+        }
+        if effects.return_to_base_now
+            && let Some(j) = self.objects[index].as_mut().unwrap().jet.as_mut()
+        {
+            j.return_to_base = self.tick;
+        }
+        if effects.release_temporary_lock {
+            self.release_weapon_lock(index, false);
         }
         if effects.clear_reassign {
             self.objects[index].as_mut().unwrap().reassign_parking = false;

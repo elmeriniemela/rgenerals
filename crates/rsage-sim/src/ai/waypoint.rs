@@ -629,13 +629,17 @@ impl<W: World> Bound<'_, '_, W> {
         self.ai.hunt.next_scan = now + sleep;
         self.run_nest(Nest::Hunt, |m, b| m.initialize(now, b))
     }
-    /// `AIHuntState::update` (the player's all-units hunt flag is never set).
+    /// `AIHuntState::update`.
     pub(super) fn hunt_update(&mut self) -> i32 {
         let now = self.world.now();
         if self.ai.hunt.machine.is_none() {
             return sm::FAILURE;
         }
         if now >= self.ai.hunt.next_scan {
+            // "units which never auto-reload, like the Raptor" cannot hunt.
+            if self.world.out_of_ammo(self.id) {
+                return sm::FAILURE;
+            }
             self.ai.hunt.next_scan = now + ENEMY_SCAN_RATE;
             // Check if the team auto-targets the same victim.
             let common = self.world.team_attacks_common_target(self.id);
@@ -721,7 +725,6 @@ impl<W: World> Bound<'_, '_, W> {
         let ret = self.run_nest(Nest::Hunt, |m, b| m.update(now, b));
         if ret > 0 { sm::CONTINUE } else { ret }
     }
-    /// `AIHuntState::onExit`: the machine is deleted, exiting its current state.
     /// `AIAttackSquadState::onEnter`: the attack-then-idle machine on the chosen victim.
     pub(super) fn attack_squad_enter(&mut self) -> i32 {
         let now = self.world.now();
@@ -789,6 +792,7 @@ impl<W: World> Bound<'_, '_, W> {
             _ => self.world.squad_live(&self.ai.squad).first().copied(),
         }
     }
+    /// `AIHuntState::onExit`: the machine is deleted, exiting its current state.
     pub(super) fn hunt_exit(&mut self) {
         if self.ai.hunt.machine.is_some() {
             self.run_nest(Nest::Hunt, |m, b| m.clear(b));

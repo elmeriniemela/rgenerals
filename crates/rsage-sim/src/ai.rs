@@ -574,8 +574,13 @@ pub trait World {
     fn stealth_holds_fire(&self, _id: u32) -> bool {
         false
     }
-    /// `Object::isOutOfAmmo` for weapons that only reload at base.
+    /// `Object::isOutOfAmmo` of a non-PROJECTILE: every weapon spent and never
+    /// auto-reloading.
     fn out_of_ammo(&self, _id: u32) -> bool {
+        false
+    }
+    /// `JetAIUpdate::isOutOfSpecialReloadAmmo`.
+    fn out_of_special_reload_ammo(&self, _id: u32) -> bool {
         false
     }
     /// What `reserveRunway(id, landing)` would answer now.
@@ -835,6 +840,11 @@ pub struct Effects {
     pub transfer_runway: bool,
     pub release_runway: bool,
     pub release_space: bool,
+    /// Object::releaseWeaponLock(LOCKED_TEMPORARILY).
+    pub release_temporary_lock: bool,
+    /// JetAIUpdate::notifyVictimIsDead: a runway jet heads home once idle
+    /// (m_returnToBaseFrame = now).
+    pub return_to_base_now: bool,
     /// Locomotor::setMaxLift.
     pub loco_max_lift: Option<f32>,
     /// Locomotor::setMaxSpeed (until the next locomotor set change).
@@ -1251,6 +1261,10 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     /// `AIAttackMoveToState::update`.
     fn update_attack_move(&mut self) -> i32 {
         let now = self.world.now();
+        if self.ai.jet.is_some() && self.world.out_of_special_reload_ammo(self.id) {
+            // "We need to return to base to reload!"
+            return sm::SUCCESS;
+        }
         let mut force_retarget = false;
         let mut repath = false;
         if !self.nested_idle() {
@@ -1335,7 +1349,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if !self.ai.position_attack
             && (!self.world.exists(victim) || self.world.effectively_dead(victim))
         {
-            return sm::FAILURE; // notifyVictimIsDead
+            self.notify_victim_is_dead();
+            return sm::FAILURE;
         }
         self.ai.victim_player = self.world.player(victim);
         // !isAbleToAttack (a passenger that may not fire, a sold or subdued unit, a
@@ -1441,6 +1456,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             });
         }
     }
+    /// `AIUpdateInterface::notifyVictimIsDead`: only JetAIUpdate's runway jets react.
+    fn notify_victim_is_dead(&mut self) {
+        if self.ai.jet.as_ref().is_some_and(|j| j.needs_runway) {
+            self.effects.return_to_base_now = true;
+        }
+    }
     /// `AIAttackState::update`.
     fn attack_update(&mut self, exit: Option<&guard::Exit>) -> i32 {
         let now = self.world.now();
@@ -1457,6 +1478,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if !self.ai.position_attack
             && (!self.world.exists(victim) || self.world.effectively_dead(victim))
         {
+            self.notify_victim_is_dead();
             return sm::SUCCESS; // "my, that was easy"
         }
         // "If obj is stealthed, can no longer approach."
@@ -1474,6 +1496,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             if team_target_object(self.world, self.effects, self.id) == Some(victim) {
                 set_team_target_object(self.world, self.effects, self.id, None);
             }
+            // "well, not "dead", but longer attackable"
+            self.notify_victim_is_dead();
             return sm::FAILURE;
         }
         // chooseWeapon fails (no weapon can target the victim, or it is outside every
@@ -2350,7 +2374,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
                 self.attack_follow_exit(waypoint::ATTACK_ALONE)
             }
-            AI_HUNT | AI_ATTACK_AREA | AI_ATTACK_SQUAD => self.hunt_exit(),
+            AI_HUNT => {
+                self.hunt_exit();
+                // AIHuntState::onExit: "release any temporary locks."
+                self.effects.release_temporary_lock = true;
+            }
+            AI_ATTACK_AREA | AI_ATTACK_SQUAD => self.hunt_exit(),
             _ => {}
         }
         if (guard::INNER..=guard::AGGRESSOR).contains(&state) {

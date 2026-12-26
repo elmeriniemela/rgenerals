@@ -300,6 +300,33 @@ fn raptor_sortie() {
     }));
 }
 
+/// A Raptor that kills its victim with missiles to spare heads home at once instead of
+/// circling for its ReturnToBaseIdleTime (JetAIUpdate::notifyVictimIsDead).
+#[test]
+fn raptor_heads_home_once_its_victim_dies() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "GLAInfantryRebel", [1100.0, 600.0, 10.0]],
+            [1, "AmericaVehicleHumvee", [1000.0, 900.0, 10.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [781, 1, {"type": "do_attack_object", "target": 3}],
+            [782, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [783, 1, {"type": "do_move_to", "position": [1050.0, 680.0, 10.0]}],
+        ],
+        "expect": [
+            {"tick": 1000, "object": 3, "see": "The Humvee kills the rebel first", "health": 0},
+            {"tick": 1000, "object": 5, "see": "Its missiles unfired, the Raptor heads home at once", "state": "RETURNING_FOR_LANDING", "shots": 0},
+        ],
+    }));
+}
+
 /// A Raptor ordered to guard takes off, fires its four missiles at the tanks near the
 /// guard point, flies home to reload when its clip is empty and then takes off again
 /// to resume the guard.
