@@ -198,6 +198,10 @@ impl World {
         if o.conditions.attacking {
             flags.push("ATTACKING");
         }
+        // SalvageCrateCollide's armor model conditions, set with the armor set flags.
+        for flag in Self::salvage_armor_flags(o) {
+            flags.push(flag);
+        }
         // WaveGuideUpdate::doDamage's MODELCONDITION_FLOODED on a wet victim.
         if o.wet {
             flags.push("FLOODED");

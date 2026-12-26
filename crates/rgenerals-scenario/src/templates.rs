@@ -3567,6 +3567,39 @@ impl Store {
             .find(|(b, _)| *b == bone)
             .map_or([0.0; 3], |(_, m)| [m[0][3], m[1][3], m[2][3]]))
     }
+    /// The condition states whose own model's FIREPOINTnn positions differ from
+    /// `default` (`OpenContain::putObjAtNextFirePoint` reads the current state).
+    pub fn fire_point_states(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+        default: &[[f32; 3]],
+    ) -> Result<Vec<rgenerals_sim::objects::FirePointState>> {
+        let mut out = vec![];
+        for (conditions, fields) in logic_states(self.thing(name)?) {
+            let Some(model) = state_model(&fields) else {
+                continue;
+            };
+            let bones = rgenerals_assets::w3d::pristine_bone_transforms(
+                vfs,
+                &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+            )?;
+            let points: Vec<[f32; 3]> = (1..)
+                .map_while(|i| {
+                    let bone = format!("firepoint{i:02}");
+                    bones
+                        .iter()
+                        .find(|(b, _)| *b == bone)
+                        .map(|(_, m)| [m[0][3], m[1][3], m[2][3]])
+                })
+                .collect();
+            out.push((conditions, points));
+        }
+        if out.iter().all(|(_, p)| p == default) {
+            out.clear();
+        }
+        Ok(out)
+    }
     /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
     /// (numbered 01.. when there are several paths), from the default model.
     /// Also returns the FIREPOINT01.. positions (`getMultiLogicalBonePosition`).

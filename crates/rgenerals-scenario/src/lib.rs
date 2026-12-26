@@ -940,6 +940,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     } else {
                         (data.exit_bones, data.fire_points) =
                             store.exit_bones(vfs, &template.name, data.exit_paths)?;
+                        if !data.fire_points.is_empty() {
+                            data.fire_point_states =
+                                store.fire_point_states(vfs, &template.name, &data.fire_points)?;
+                        }
                         if let Some(bone) = data.exit_bone.clone() {
                             data.exit_bone_offset =
                                 store.state_bone(vfs, &template.name, "", &bone)?;

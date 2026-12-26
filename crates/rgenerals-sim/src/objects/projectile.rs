@@ -1148,15 +1148,24 @@ impl World {
 }
 
 impl World {
-    /// The model conditions the logic-side bone reads match condition states on: the
-    /// weapon set flags' (`weapon_set::model_conditions`) and the body damage state's.
     /// The model conditions the drawable holds when `slot` fires: the weapon set,
     /// damage, ATTACKING and MOVING ones plus `setFiringConditionForCurrentWeapon`'s
     /// USING_WEAPON and FIRING flags, set before `fireCurrentWeapon`.
     pub(super) fn logic_conditions(&self, o: &Object, slot: usize) -> Vec<&'static str> {
-        let mut held: Vec<&str> = crate::weapon_set::model_conditions(o.weapon_set_flags).collect();
+        let mut held = self.held_conditions(o);
         held.push(["USING_WEAPON_A", "USING_WEAPON_B", "USING_WEAPON_C"][slot]);
         held.push(["FIRING_A", "FIRING_B", "FIRING_C"][slot]);
+        held
+    }
+    /// The logic-side model conditions a drawable holds: the weapon set, salvaged
+    /// armor crate (SalvageCrateCollide), damage, SECOND_LIFE, ATTACKING and MOVING
+    /// ones.
+    pub(super) fn held_conditions(&self, o: &Object) -> Vec<&'static str> {
+        let mut held: Vec<&str> = crate::weapon_set::model_conditions(o.weapon_set_flags).collect();
+        held.extend(Self::salvage_armor_flags(o));
+        if o.conditions.second_life {
+            held.push("SECOND_LIFE");
+        }
         if o.conditions.attacking {
             held.push("ATTACKING");
         }
@@ -1173,5 +1182,17 @@ impl World {
             body::BodyDamage::Rubble => Some("RUBBLE"),
         });
         held
+    }
+    /// SalvageCrateCollide's MODELCONDITION_ARMORSET_CRATEUPGRADE_ONE/TWO, set with
+    /// ARMORSET_CRATE_UPGRADE_ONE/TWO.
+    pub(super) fn salvage_armor_flags(o: &Object) -> impl Iterator<Item = &'static str> + use<> {
+        let flags = o.armor_set_flags;
+        [
+            (6, "ARMORSET_CRATEUPGRADE_ONE"),
+            (7, "ARMORSET_CRATEUPGRADE_TWO"),
+        ]
+        .into_iter()
+        .filter(move |(bit, _)| flags & (1 << bit) != 0)
+        .map(|(_, flag)| flag)
     }
 }

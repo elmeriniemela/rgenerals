@@ -3,6 +3,9 @@
 //! docs/TRANSPORT.md.
 use super::*;
 
+/// A condition state's model conditions and its model's FIREPOINTnn positions.
+pub type FirePointState = (Vec<String>, Vec<[f32; 3]>);
+
 /// `TransportContainModuleData` with its `OpenContainModuleData` base.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +60,11 @@ pub struct TransportData {
     /// Pristine FIREPOINTnn bone positions, in order (host-prepared).
     #[serde(default)]
     pub fire_points: Vec<[f32; 3]>,
+    /// The condition states (model conditions, FIREPOINTnn) whose own model moves the
+    /// fire points, in file order (host-prepared; `getPristineBonePositions` of the
+    /// current state). The Battle Bus hulk's SECOND_LIFE bunker has 40.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fire_point_states: Vec<FirePointState>,
     /// `PassengersInTurret`: the pristine position of TURRET_MAIN's bone, about which
     /// the fire points turn with the turret (host-prepared).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,10 +194,10 @@ pub struct ContainState {
     /// the next frame's.
     #[serde(default)]
     pub entered: Option<(u32, u32)>,
-    /// OpenContain's m_conditionState for a PassengersInTurret carrier: the weapon,
-    /// ATTACKING and damage model conditions it last placed its riders under.
+    /// OpenContain's m_conditionState for a watched carrier: the weapon, ATTACKING,
+    /// damage and fire point state it last placed its riders under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub condition_state: Option<([WeaponCondition; 3], bool, body::BodyDamage)>,
+    pub condition_state: Option<([WeaponCondition; 3], bool, body::BodyDamage, Option<usize>)>,
 }
 
 impl World {
@@ -1410,21 +1418,26 @@ impl World {
             self.quiet_loads = false;
         }
         // OpenContain::monitorConditionChanges: new model conditions redeploy the
-        // riders. Only a carrier whose fire points turn with its turret is watched
-        // (elsewhere the same pose gives the same points), on the conditions that change
-        // while it stands: its weapons' firing states, ATTACKING and damage state.
-        if data.turret_pivot.is_some() {
+        // riders. Only a carrier whose fire points turn with its turret or move with
+        // its condition state's model is watched (elsewhere the same pose gives the
+        // same points), on the conditions that change while it stands: its weapons'
+        // firing states, ATTACKING, damage state and fire point state.
+        if data.turret_pivot.is_some() || !data.fire_point_states.is_empty() {
             let o = self.objects[index].as_ref().unwrap();
             let key = (
                 o.conditions.weapons,
                 o.conditions.attacking,
                 self.damage_state(o),
+                self.fire_point_state(o, &data),
             );
             let state = self.objects[index]
                 .as_mut()
                 .unwrap()
                 .contain
-                .get_or_insert_default();
+                .get_or_insert_with(|| ContainState {
+                    which_exit: 1,
+                    ..Default::default()
+                });
             if state.condition_state != Some(key) {
                 state.condition_state = Some(key);
                 self.redeploy_occupants(id);
@@ -1791,10 +1804,13 @@ impl World {
             self.match_garrison_points(ci);
             return;
         }
-        let points = self
-            .transport_data(ci)
-            .map_or(vec![], |d| d.fire_points.clone());
         let c = self.objects[ci].as_ref().unwrap();
+        let points =
+            self.transport_data(ci)
+                .map_or(vec![], |d| match self.fire_point_state(c, &d) {
+                    Some(i) => d.fire_point_states[i].1.clone(),
+                    None => d.fire_points.clone(),
+                });
         let position = c.position;
         let angle = self
             .partition
@@ -1838,6 +1854,18 @@ impl World {
                 self.trigger_moved(ri);
             }
         }
+    }
+    /// The fire point state `findBestInfo` picks for the carrier's held model
+    /// conditions (None: the default state's fire points).
+    fn fire_point_state(&self, o: &Object, data: &TransportData) -> Option<usize> {
+        if data.fire_point_states.is_empty() {
+            return None;
+        }
+        let held = self.held_conditions(o);
+        crate::weapon_set::best_state(
+            data.fire_point_states.iter().map(|(c, _)| c.as_slice()),
+            &held,
+        )
     }
     /// `ContainModule::isEnclosingContainerFor`: an Overlord's first rider (its
     /// portable structure) rides outside, in the world; every other rider is enclosed.

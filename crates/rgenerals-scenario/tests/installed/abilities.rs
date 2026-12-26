@@ -436,7 +436,8 @@ fn gla_camo_netting_stealths_the_stinger_site_soldiers() {
 
 /// A Battle Bus "killed" the first time is thrown into the air with its passengers
 /// hurt, lands as a held hulk with its second life's health, and dies once it has
-/// been empty for a second (BattleBusSlowDeathBehavior through UndeadBody).
+/// been empty for a second (BattleBusSlowDeathBehavior through UndeadBody). Its riders
+/// move to the hulk model's fire points (OpenContain::monitorConditionChanges).
 #[test]
 fn gla_battle_bus_second_life() {
     play(json!({
@@ -458,11 +459,14 @@ fn gla_battle_bus_second_life() {
             [600, 1, {"type": "evacuate"}],
         ],
         "expect": [
+            {"tick": 300, "object": 3, "see": "A rider sits at the bus's roof fire point", "altitude": 12.2},
             {"tick": 405, "object": 1, "see": "The bus is down to its last hit points", "max_health": 50, "near": [1000, 1000], "within": 1},
             {"tick": 420, "object": 1, "see": "then flies up on its second life", "health": 650, "min_altitude": 5},
             {"tick": 420, "object": 2, "see": "and its passengers lost half their health", "health": 60, "inside": 1},
             {"tick": 480, "object": 1, "see": "It lands, taking a little fall damage", "min_health": 600, "max_health": 649, "altitude": 0},
             {"tick": 590, "object": 1, "see": "The hulk is held where it landed", "near": [1000, 1000], "within": 1, "dead": false},
+            {"tick": 590, "object": 2, "see": "Its riders sit lower, at the SECOND_LIFE bunker model's fire points", "max_altitude": 10},
+            {"tick": 590, "object": 3, "see": "both of them", "max_altitude": 10},
             {"tick": 654, "object": 1, "see": "Empty, it holds out briefly", "dead": false},
             {"tick": 660, "object": 1, "see": "then dies", "dead": true},
         ],

@@ -2,7 +2,8 @@
 
 Units enter a container through MSG_ENTER and `AIEnterState`, board on a real contact
 (`OpenContain::onCollide`), ride out of the world (TransportContain regenerates them,
-fire points carry riders who may fire out) and leave through the exit paths on
+fire points of the current condition state's model carry riders who may fire out,
+the Battle Bus hulk's SECOND_LIFE bunker included) and leave through the exit paths on
 evacuation. On capture a TransportContain orders its riders out; on death riders not
 free to exit die. Evidence: source-derived ports with stock-data `transport::`,
 `combat::` and `aircraft::` tests (local).
@@ -66,7 +67,5 @@ the last one.
 ## Not ported
 
 - Creating Overlord payloads during `onObjectCreated` rather than the first update.
-- Model-condition fire-point redeploys for carriers without turret fire points
-  (pristine default model bones are used).
 - Rappel ropes use pristine bones, not animated ones.
 - A heal pad's rally point is unreachable in stock data (the production exit wins).

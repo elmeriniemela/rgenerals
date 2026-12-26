@@ -9,16 +9,15 @@ detail.
 
 ## Outcome
 
-- The presentation entries a player can see, ported in this order: TRANSPORT's
-  model-condition fire points, GAME's radius cursor over the radar window and the
-  options menu's LAN IP choice, then TERRAIN and MODELS drawing details.
+- The presentation entries a player can see, ported in this order: GAME's radius
+  cursor over the radar window and the options menu's LAN IP choice, then TERRAIN
+  and MODELS drawing details.
 - Each entry left unported keeps the stock reason it changes nothing for the player.
 
 ## First reads
 
 - The owning feature doc's "Not ported" section and the original classes it names
-  (`TransportContain`'s fire points,
-  `InGameUI::handleRadiusCursor`, `OptionsMenuInit`).
+  (`InGameUI::handleRadiusCursor`, `OptionsMenuInit`).
 
 ## Acceptance
 
