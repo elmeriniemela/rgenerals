@@ -834,6 +834,9 @@ fn hellfire_drone_attacks_with_its_master() {
 /// conditions follow the repair states (setRepairModelConditionStates).
 #[test]
 fn battle_drone_repairs_its_master() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
     let mut welds = vec![];
     let observe = |_: u32, notices: &[rsage_sim::objects::Notice], _: &[_]| {
         welds.extend(notices.iter().filter_map(|n| match n {

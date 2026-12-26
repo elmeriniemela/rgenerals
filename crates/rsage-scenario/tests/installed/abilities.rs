@@ -10,6 +10,9 @@ use serde_json::json;
 /// BoobyTrapDetonationWeapon's secondary radius as the particles' callers radius.
 #[test]
 fn charges() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
     let fx = play_fx(json!({
         "money": [[1, 3000], [2, 5000]],
         "objects": [
@@ -768,6 +771,9 @@ fn a_disguise_does_not_fool_the_disguise_owners_enemies() {
 /// FX_BombTruckDisguiseReveal never plays.
 #[test]
 fn bomb_truck_keeps_its_disguise_look_while_closing_in() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
     let fx = play_fx(json!({
         "money": [[1, 0], [2, 0]],
         "objects": [
@@ -1355,6 +1361,9 @@ fn burton_flees_away_from_his_own_charge() {
 /// second from a second after planting.
 #[test]
 fn planted_charges_ping_their_countdown() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
     let sounds = crate::common::play_sounds(json!({
         "money": [[1, 3000], [2, 3000]],
         "objects": [

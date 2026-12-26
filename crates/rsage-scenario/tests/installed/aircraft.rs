@@ -1510,6 +1510,9 @@ fn stealth_fighter_busts_a_bunker() {
 /// the bunker when it busts it. (Observed frames are the step's completed frame + 1.)
 #[test]
 fn bunker_buster_plays_its_crash_and_detonation_fx() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
     let fx = play_fx(json!({
         "money": [[1, 5000], [2, 0]],
         "objects": [

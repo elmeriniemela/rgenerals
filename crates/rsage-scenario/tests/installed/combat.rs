@@ -419,6 +419,9 @@ fn humvee_bullets_take_time_to_land() {
 /// takes the missiles' own damage.
 #[test]
 fn emp_patriot_missiles_die_when_they_detonate() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
     let fx = play_fx(json!({
         "objects": [
             [1, 1, "SupW_AmericaPatriotBattery", [500.0, 500.0, 0.0]],
