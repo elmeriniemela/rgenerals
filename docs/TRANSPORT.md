@@ -96,7 +96,12 @@ own StealthUpdate then governs it, so the rule is source-derived only: no stock
 portable structure has a StealthUpdate. On capture (any `setTeam`, a hijack included)
 the front of the Overlord's own contain list, its portable structure, changes sides
 with it (`OverlordContain::onCapture`; evidence
-`transport::hijacked_overlord_takes_its_bunker_along`). Point-defense
+`transport::hijacked_overlord_takes_its_bunker_along`). Any other change of owner
+idles the object (`Object::onCapture`), and a TransportContain (RiderChange,
+InternetHack and RailedTransport included) orders its riders out with CMD_FROM_AI,
+or removes them all at once when the vehicle is DISABLED_UNMANNED
+(`TransportContain::onCapture`; evidence `abilities::sniped_transport_puts_its_riders_out`).
+A loaded transport cannot be hijacked at all. Point-defense
 lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense-lasers).
 
 ## Helix

@@ -1292,7 +1292,6 @@ impl World {
         for id in self.team_members(source) {
             if self.object(id).is_some_and(|o| o.actor.player != owner) {
                 self.set_object_team(id, owner);
-                self.score_captured(id, owner);
                 if let Some(index) = self.index(id) {
                     self.update_upgrade_modules(index);
                 }

@@ -457,6 +457,10 @@ impl World {
                 self.remove_from_contain(id, rider, false);
             }
         }
+        self.order_all_passengers_to_exit(id);
+    }
+    /// `OpenContain::orderAllPassengersToExit(CMD_FROM_AI, FALSE)`.
+    pub(super) fn order_all_passengers_to_exit(&mut self, id: u32) {
         for rider in self.riders(id) {
             self.command(
                 rider,
@@ -465,6 +469,32 @@ impl World {
                     ai.exit_object(view, rider, rng, effects, ctx, id, CommandSource::Ai)
                 },
             );
+        }
+    }
+    /// `TransportContain::onCapture` (also RiderChangeContain, InternetHackContain and
+    /// RailedTransportContain): on a change of owner the riders of a sniped
+    /// (DISABLED_UNMANNED) vehicle are all put out at once, so the next one out does
+    /// not recapture it; any other transport orders them all to exit.
+    pub(super) fn transport_on_capture(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(data) = Self::transport_data_of(o) else {
+            return;
+        };
+        if data.garrison.is_some()
+            || data.tunnel.is_some()
+            || data.heal.is_some()
+            || data.overlord.is_some()
+            || data.helix
+        {
+            return;
+        }
+        let (id, unmanned) = (o.actor.id, o.unmanned);
+        if unmanned {
+            for rider in self.riders(id) {
+                self.remove_from_contain(id, rider, false);
+            }
+        } else {
+            self.order_all_passengers_to_exit(id);
         }
     }
     /// `TunnelContain::onSelling`: riders leave a last tunnel, else move to another.

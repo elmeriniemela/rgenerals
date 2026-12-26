@@ -201,6 +201,35 @@ fn gla_car_bomb_and_hijacker() {
     }));
 }
 
+/// TransportContain::onCapture: when Jarmen Kell snipes the driver of a Humvee carrying
+/// two Rangers, the now unmanned and neutral Humvee puts its Rangers out at once (so
+/// the last one out cannot recapture it); they stay American.
+#[test]
+fn sniped_transport_puts_its_riders_out() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryJarmenKell", [200, 700, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [770, 700, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [810, 740, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [810, 660, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [3, 4]}],
+            [2, 2, {"type": "enter", "target": 2}],
+            [120, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [121, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 2, "max_shots": 1}],
+        ],
+        "expect": [
+            {"tick": 110, "object": 3, "see": "The Rangers boarded the Humvee", "inside": 2},
+            {"tick": 600, "object": 2, "see": "Kell sniped its driver", "player": 1000},
+            {"tick": 600, "object": 3, "see": "and its Rangers were put out", "inside": 0},
+            {"tick": 600, "object": 4, "see": "both of them", "inside": 0},
+            {"tick": 600, "object": 4, "see": "still American", "player": 2},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// An Angry Mob's nexus spawns its ten members; they follow it (MobMemberSlavedUpdate
 /// catches up to the nexus) and, told to attack, take the order on and kill an enemy
 /// Ranger. The nexus's health is the members' share of ten whole members.

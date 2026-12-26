@@ -1691,24 +1691,7 @@ impl World {
                 radar_data: true,
             });
         }
-        let old = self.object(target).map(|o| o.actor.player);
-        if self.set_object_team(target, player) {
-            // onCapture: the new owner's score keeper.
-            self.score_captured(target, player);
-            // "The skirmish ai doesn't know what to do with captured faction buildings
-            // except sell them."
-            let skirmish = self
-                .ai_index(player)
-                .is_some_and(|i| !self.ai_ref(i).mission);
-            if old != Some(player)
-                && skirmish
-                && self
-                    .object(target)
-                    .is_some_and(|o| self.faction_structure(o))
-            {
-                self.sell_object(target);
-            }
-        }
+        self.set_object_team(target, player);
         self.kick_out_on_capture(target);
         self.defect_all_parked_units(target, player, detection);
         let mines: Vec<u32> = self
@@ -1790,8 +1773,9 @@ impl World {
         self.parking_state(airfield);
     }
     /// `Object::setTeam` to `player`'s default team: power follows the owner
-    /// (becomingTeamMember), a derrick may pay its capture bonus, and the object looks
-    /// for its new owner. False when the object is gone.
+    /// (becomingTeamMember), a derrick may pay its capture bonus, the object looks
+    /// for its new owner and, on a change of owner, runs `Object::onCapture`. False
+    /// when the object is gone.
     pub(super) fn set_object_team(&mut self, target: u32, player: u32) -> bool {
         let Some(index) = self.index(target) else {
             return false;
@@ -1869,6 +1853,24 @@ impl World {
                 .and_then(|c| c.riders.first())
         {
             self.set_object_team(rider, player);
+        }
+        // Object::onCapture: "Everybody chills when they're captured", the new owner's
+        // score keeper, TransportContain::onCapture, and "the skirmish ai doesn't know
+        // what to do with captured faction buildings except sell them."
+        if old != player {
+            self.idle_object(target);
+            self.score_captured(target, player);
+            self.transport_on_capture(index);
+            let skirmish = self
+                .ai_index(player)
+                .is_some_and(|i| !self.ai_ref(i).mission);
+            if skirmish
+                && self
+                    .object(target)
+                    .is_some_and(|o| self.faction_structure(o))
+            {
+                self.sell_object(target);
+            }
         }
         true
     }
