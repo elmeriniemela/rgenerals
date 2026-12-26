@@ -3185,3 +3185,25 @@ fn laser_paladin_beams_a_battlemaster() {
         ],
     }));
 }
+
+/// Source-derived (MaxHealthUpgrade AddMaxHealth 25 ADD_CURRENT_HEALTH_TOO): the
+/// Air Force General's Drone Armor gives his Scout Drone 125 health instead of 100.
+#[test]
+fn drone_armor_toughens_air_force_drones() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "AirF_AmericaStrategyCenter", [700, 700, 40.0]],
+            [2, 1, "AmericaPowerPlant", [700, 1100, 40.0]],
+            [3, 1, "AirF_AmericaVehicleScoutDrone", [1200, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaDroneArmor"}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 3, "see": "The plain Scout Drone has 100 health", "health": 100},
+            {"tick": 1300, "object": 3, "see": "Drone Armor adds 25", "health": 125},
+        ],
+    }));
+}

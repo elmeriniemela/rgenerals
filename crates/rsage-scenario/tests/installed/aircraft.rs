@@ -2239,3 +2239,38 @@ fn tactical_nuke_mig_fires_nuclear_missiles() {
         ],
     }));
 }
+
+/// Source-derived (SharedSyncedTimer, Player::addNewSharedSpecialPowerTimer): a second
+/// Command Center shares the first one's Tank Paradrop countdown, so firing it right
+/// after the first drop is refused and only one cargo plane flies.
+#[test]
+fn command_centers_share_the_paradrop_timer() {
+    let grant = json!({
+        "name": "Grant", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "grant_science", "player": "<This Player>", "science": "SCIENCE_TankParadrop1"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionChinaTankGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "Tank_ChinaCommandCenter", [1250, 700, 0.0]],
+            [901, 1, "Tank_ChinaCommandCenter", [1600, 1100, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [grant], "groups": []}],
+        "messages": [
+            [11, 1, {"type": "do_special_power_at_location", "power": "Tank_SuperweaponTankParadrop", "position": [1000.0, 1300.0, 0.0], "angle": 0.0, "source": 900}],
+            [20, 1, {"type": "do_special_power_at_location", "power": "Tank_SuperweaponTankParadrop", "position": [1100.0, 1300.0, 0.0], "angle": 0.0, "source": 901}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 906, "see": "The first Command Center's cargo plane flies", "unit": "ChinaJetCargoPlane"},
+            {"tick": 150, "object": 909, "see": "but the second shares its countdown and sends none", "removed": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
