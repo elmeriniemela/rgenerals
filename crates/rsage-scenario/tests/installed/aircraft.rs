@@ -2182,3 +2182,30 @@ fn infantry_general_paradrops_five_mini_gunners() {
         "allowed_boundaries": [],
     }));
 }
+
+/// Source-derived (WeaponBonusUpgrade on RaptorJetMissile, Weapon::computeBonus):
+/// Laser Missiles upgrade the Raptor's missiles, whose detonations add their own
+/// PLAYER_UPGRADE bonus. The four missiles do 500 to the power plant where the plain
+/// sortie (`raptor_sortie`) does 400.
+#[test]
+fn laser_missiles_strengthen_raptor_missiles() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaPowerPlant", [1100.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaLaserMissiles"}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [2200, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [2201, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 2520, "object": 4, "see": "The Raptor spent its four missiles", "shots": 4, "money": 6100},
+            {"tick": 2520, "object": 3, "see": "and its laser-guided missiles did 500", "health": 300},
+        ],
+    }));
+}
