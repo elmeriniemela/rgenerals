@@ -3141,3 +3141,47 @@ fn anthrax_gamma_upgrades_toxin_tunnel_defenders() {
         ],
     }));
 }
+
+/// Source-derived (PropagandaTowerBehavior AffectsSelf on Tank_ChinaTankEmperor,
+/// attemptHealingFromSoleBenefactor): the Tank General's Emperor carries its own
+/// propaganda tower. Every frame it heals itself and allied tanks within 150 by 1% of
+/// their maximum health a second and makes them ENTHUSIASTIC; a tank farther away
+/// gets nothing.
+#[test]
+fn emperor_overlord_heals_itself_and_nearby_tanks() {
+    play(json!({
+        "objects": [
+            [1, 1, "Tank_ChinaTankEmperor", [1000, 1000, 40.0]],
+            [2, 1, "ChinaTankBattleMaster", [1080, 1000, 40.0]],
+            [3, 1, "ChinaTankBattleMaster", [1500, 1000, 40.0]],
+        ],
+        "initial_health": [[1, 50], [2, 50], [3, 50]],
+        "expect": [
+            {"tick": 160, "object": 1, "see": "The Emperor heals itself", "min_health": 586.0, "max_health": 587.0, "bonuses": ["ENTHUSIASTIC", "VETERAN"]},
+            {"tick": 400, "object": 1, "see": "by 11 a second", "min_health": 674.0, "max_health": 675.0},
+            {"tick": 160, "object": 2, "see": "and the Battlemaster beside it", "min_health": 213.0, "max_health": 214.0, "bonuses": ["ENTHUSIASTIC"]},
+            {"tick": 400, "object": 2, "see": "by 4 a second", "min_health": 245.0, "max_health": 246.0},
+            {"tick": 400, "object": 3, "see": "The far Battlemaster is out of its reach", "health": 200, "bonuses": []},
+        ],
+    }));
+}
+
+/// Source-derived (Lazr_PaladinTankGun, LaserName Lazr_PaladinLaserBeam): the Laser
+/// General's Paladin hits at once with a 70-damage beam every second and wins a duel
+/// with a Battlemaster, taking two of its shells.
+#[test]
+fn laser_paladin_beams_a_battlemaster() {
+    play(json!({
+        "objects": [
+            [1, 1, "Lazr_AmericaTankPaladin", [1000, 1000, 40.0]],
+            [2, 2, "ChinaTankBattleMaster", [1120, 1000, 40.0]],
+            [3, 1, "AmericaPowerPlant", [600, 600, 40.0]],
+        ],
+        "expect": [
+            {"tick": 100, "object": 1, "see": "The Paladin fired four beams", "shots": 4},
+            {"tick": 100, "object": 2, "see": "of 70 damage each", "health": 120},
+            {"tick": 400, "object": 2, "see": "and destroyed the Battlemaster", "removed": true},
+            {"tick": 400, "object": 1, "see": "after two of its shells", "health": 380, "state": "AI_IDLE"},
+        ],
+    }));
+}
