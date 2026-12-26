@@ -1,67 +1,70 @@
-# rsage
+<p align="center"><img src="logo.svg" alt="rgenerals" width="620"></p>
 
-A Rust reimplementation of Command & Conquer: Generals – Zero Hour 1.04 for Linux.
-It plays USA, China or GLA against the stock USA AI; see [STATUS](STATUS.md) for what
-works. You need your own **Generals** and **Zero Hour** installations; no game data is
-included.
+<p align="center"><b>Command & Conquer: Generals – Zero Hour, rebuilt from the original source in Rust.</b><br>
+Native on Linux. Your own game data. The same game you remember.</p>
 
-## Build
+---
 
-Install Rust (`rustup`), a C toolchain, Vulkan and ALSA. On Arch Linux
-(replace `vulkan-intel` with your GPU's driver):
+Zero Hour 1.04 is rebuilt here system by system, by reading the original source: the
+same rules, formulas, timings and AI decisions, so a match plays the way it did in 2003.
+There is no emulation layer and no Wine, just a native Vulkan client on top of a deterministic
+simulation core. Bring your own **Generals** and **Zero Hour** installations; no game
+data ships with the project.
+
+## What you can play today
+
+- **The original front end.** The main menu over the live shell map, skirmish lobby, score
+  screen and honors, campaigns and the Generals' Challenge.
+- **All three factions.** Full USA, China and GLA rosters against every faction's stock AI on
+  every official map.
+- **Base building and economy.** Dozers and Workers, supply, oil derricks, production and power.
+- **Combat ported from the source.** Weapons, armor, attack-move, guard, stealth, missiles and
+  base defenses.
+- **Air power and support.** Helicopters, runway jets, special powers, transports and garrisons.
+- **Generals and veterancy.** Upgrades, promotions and generals' sciences.
+- **The stock look and sound.** W3D models, terrain, water, weather, particles, audio, music and
+  Bink movies, all from your installation.
+- **LAN multiplayer.** Lockstep games with a LAN lobby, direct connect and chat.
+- **Saves and replays.** Save mid-match, restore, and replay recorded games.
+
+The game is playable but not complete; [STATUS](STATUS.md) lists what is ported so far.
+
+## Why it is built this way
+
+- **Faithful first.** Each behavior is ported from the original classes and INI fields before
+  anything is redesigned, including the quirks players notice.
+- **One authoritative core.** The headless simulation, the viewer and network peers all run the
+  same deterministic world, independent of graphics, audio and clocks.
+- **Proven by play.** Gameplay is checked by tests that play stock matches on the real game data
+  and assert what happens at given ticks.
+
+## Build and play
+
+On Arch Linux (use your GPU's Vulkan driver in place of `vulkan-intel`):
 
 ```bash
-sudo pacman -Syu --needed base-devel rustup \
-  vulkan-intel vulkan-icd-loader \
-  wayland libxkbcommon libx11 libxcursor libxi libxrandr \
-  alsa-lib
+sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader \
+  wayland libxkbcommon libx11 libxcursor libxi libxrandr alsa-lib
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
-cargo build --release --locked
-```
-
-Put your game data in `assets/ZeroHour` and `assets/Generals` (both git-ignored), or
-link them there; rsage only reads them:
-
-```bash
-ln -s /path/to/ZeroHour assets/ZeroHour
+ln -s /path/to/ZeroHour assets/ZeroHour   # your installations, only read
 ln -s /path/to/Generals assets/Generals
+cargo run --release --locked -p rsage-viewer
 ```
 
-rsage looks for `assets/ZeroHour` and `assets/Generals` from the current directory
-upwards.
+`cd assets && sha256sum -c --quiet Generals.sha256 ZeroHour.sha256` compares your files with
+the installations rsage is developed against. [VIEWER](VIEWER.md) lists the controls.
 
-`assets/Generals.sha256` and `assets/ZeroHour.sha256` catalog the expected game files:
-every file of the installations rsage is developed against, with its SHA-256. To compare
-yours, run `sha256sum -c` from a directory holding them as `Generals/` and `ZeroHour/`
-(for example `assets/`, where both are git-ignored):
+## Develop
 
 ```bash
-cd assets && sha256sum -c --quiet Generals.sha256 ZeroHour.sha256
-```
-
-## Play
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
-cargo run --release -p rsage-viewer    # the original main menu and skirmish lobby
-```
-
-`skirmish-play-china.json`, `skirmish-play-gla.json` and `skirmish-play-green-pastures.json`
-play the other factions and map. P pauses, the arrow keys pan and the mouse wheel zooms;
-[VIEWER](VIEWER.md) lists all controls.
-
-## Test
-
-```bash
+git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour   # original source
 cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exact
 ```
 
-Run only specific relevant tests; see [WORKFLOW](WORKFLOW.md#verification).
-Without `assets/ZeroHour` and `assets/Generals`, game-data tests warn and skip. Porting reads the
-original source, a pinned submodule:
+Start with [WORKFLOW](WORKFLOW.md).
 
-```bash
-git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
-```
+## License
 
-Every command-line tool: [CLI](CLI.md). Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).
+Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md). Command & Conquer,
+Generals and Zero Hour are trademarks of Electronic Arts; this project is not affiliated
+with or endorsed by EA.
