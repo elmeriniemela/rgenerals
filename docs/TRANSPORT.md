@@ -68,5 +68,5 @@ the last one.
 - Creating Overlord payloads during `onObjectCreated` rather than the first update.
 - Model-condition fire-point redeploys for carriers without turret fire points
   (pristine default model bones are used).
-- Chinook landing on bridge layers; rappel ropes use pristine bones, not animated ones.
+- Rappel ropes use pristine bones, not animated ones.
 - A heal pad's rally point is unreachable in stock data (the production exit wins).

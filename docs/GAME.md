@@ -125,7 +125,8 @@ CampaignManager's block.
 
 Each input becomes an original GameMessage queued on the current frame (D26). Picking
 follows `W3DView::pickDrawable` and `RTS3DScene::castRay` over the drawn render
-objects, else the logical terrain.
+objects, else the logical terrain. During a replay, ReplayControl.wnd's invisible
+(SEE_THRU) push buttons still take left presses with a GUIClick.
 
 ## Stock interface
 

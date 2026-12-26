@@ -306,8 +306,9 @@ impl Default for InGameUi {
 /// `MessageBoxYesNo`) and the end-of-game windows (`doVictory`, `doDefeat`,
 /// `doLocalDefeat`) load too, as do the quit menu's save/load popup, a replay's
 /// QuitNoSave.wnd and the scripts' InGamePopupMessage.wnd. A network game adds
-/// InGameChat.wnd, DisconnectScreen.wnd and CRCMismatch.wnd.
-const LAYOUTS: [&str; 18] = [
+/// InGameChat.wnd, DisconnectScreen.wnd and CRCMismatch.wnd. InGameUI::init's
+/// `createReplayControl` loads ReplayControl.wnd.
+const LAYOUTS: [&str; 19] = [
     "window/menus/quitmenu.wnd",
     "window/ingamechat.wnd",
     "window/menus/disconnectscreen.wnd",
@@ -326,6 +327,7 @@ const LAYOUTS: [&str; 18] = [
     "window/menus/defeat.wnd",
     "window/menus/localdefeat.wnd",
     "window/menus/observerquit.wnd",
+    "window/replaycontrol.wnd",
 ];
 /// The shell's layouts: Shell::showShellMap(FALSE)'s BlankWindow backdrop, the main
 /// menu, the skirmish lobby and map list, the LAN lobby, game options and map list,

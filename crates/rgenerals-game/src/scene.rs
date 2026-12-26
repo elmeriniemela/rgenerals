@@ -330,6 +330,23 @@ fn radar_look(player: &Playback, radar: Option<&Radar>, cursor: [f32; 2]) -> Opt
     radar?.local_pixel_to_world(pixel, [x1 - x0, y1 - y0])
 }
 
+/// ReplayControl.wnd during a replay (`showReplayControls`: isInReplayGame). The
+/// parent and every child are SEE_THRU, so nothing draws, but the four enabled push
+/// buttons still take a left press (GadgetPushButtonInput plays GUIClick and the
+/// window manager grabs it) and select nothing (ReplayControlSystem ignores
+/// GBM_SELECTED). The parent's ReplayControlInput ignores input, and the buttons
+/// ignore the right button, so those clicks reach the world.
+pub fn replay_button_hit(player: &Playback, cursor: [f32; 2]) -> bool {
+    [
+        "ButtonSlower",
+        "ButtonFaster",
+        "ButtonPause",
+        "ButtonNextFrame",
+    ]
+    .iter()
+    .filter_map(|name| window(player, &format!("ReplayControl.wnd:{name}")))
+    .any(|w| inside(cursor, rect(w)))
+}
 pub fn hit_test(
     player: &Playback,
     radar: Option<&Radar>,

@@ -1890,6 +1890,13 @@ impl ApplicationHandler for App<'_> {
                 // and DragToleranceMS of its press is a click.
                 let click = self.within_drag_tolerance(self.pressed[index]);
                 if down {
+                    if index == 0
+                        && matches!(self.recorder, Recorder::Playback(_))
+                        && scene::replay_button_hit(&self.player, self.cursor)
+                    {
+                        self.ui("GUIClick");
+                        return;
+                    }
                     if index < 2
                         && let Some(action) = scene::hit_test(
                             &self.player,
@@ -9140,6 +9147,10 @@ mod installed_team_preparation {
         ));
         assert_eq!(hit([700.0, 590.0]), Some(crate::scene::Action::Panel));
         assert_eq!(hit([400.0, 200.0]), None);
+        // ReplayControl.wnd's invisible ButtonSlower (420,392)-(484,416) takes a replay's
+        // left presses; the parent between the buttons does not.
+        assert!(crate::scene::replay_button_hit(&player, [450.0, 400.0]));
+        assert!(!crate::scene::replay_button_hit(&player, [500.0, 420.0]));
         // W3DRadar: the terrain image shades the map's tiles, the LeftHUD center looks at
         // the map center and stock RadarPriority puts units and structures on the radar.
         let radar = view.radar.as_ref().expect("radar terrain image");
