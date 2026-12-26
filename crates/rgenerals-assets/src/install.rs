@@ -40,8 +40,12 @@ pub struct Installation {
 }
 
 /// `assets/ZeroHour` and `assets/Generals` under the current directory or its nearest
-/// ancestor that has both. Warns on stderr and returns `None` when there is none.
+/// ancestor that has both. Warns on stderr and returns `None` when there is none, or
+/// when `RGENERALS_NO_ASSETS` is set (runs only the synthetic tests, as CI does).
 pub fn local() -> Option<Installation> {
+    if std::env::var_os("RGENERALS_NO_ASSETS").is_some() {
+        return None;
+    }
     let dir = std::env::current_dir().ok()?;
     let found = dir.ancestors().find_map(|d| {
         let install = Installation::new(&d.join("assets/ZeroHour"), &d.join("assets/Generals"));

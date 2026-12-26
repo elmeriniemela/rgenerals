@@ -58,7 +58,7 @@ the installations rgenerals is developed against. [GAME](GAME.md) lists the cont
 
 ```bash
 git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour   # original source
-cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exact
+RGENERALS_NO_ASSETS=1 cargo test --profile checked --locked -p <crate>   # synthetic tests
 ```
 
 Start with [WORKFLOW](WORKFLOW.md).

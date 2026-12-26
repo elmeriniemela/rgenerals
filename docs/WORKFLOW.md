@@ -5,15 +5,22 @@ and reference sources read-only.
 
 ## Verification
 
-Run only specific unit tests relevant to the change, selected by full name with
-`--exact`. For gameplay changes, also select individual stock-data gameplay tests.
-Never run full suites, whole-crate tests, workspace tests or broad module filters.
-Use the `checked` profile (optimized, with debug assertions and overflow checks).
+Before starting, check the latest CI run (`gh run list -L1`); a red master is the
+first task. Use the `checked` profile (optimized, with debug assertions and overflow
+checks).
+
+For each changed crate, run all of its synthetic tests, which is what CI runs; they
+take seconds. `RGENERALS_NO_ASSETS` makes every installed-content test skip:
 
 ```bash
-cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exact
+RGENERALS_NO_ASSETS=1 cargo test --profile checked --locked -p <crate>
+```
+
+For gameplay changes, also run the affected stock-data tests by full name. Never run
+the whole `installed` binary or broad filters over it:
+
+```bash
 cargo test --profile checked --locked -p rgenerals-scenario --test installed <full_test_path> -- --exact
-cargo test --profile checked --locked -p rgenerals-sim --test sim <full_test_path> -- --exact
 ```
 
 Confirm each command runs the intended test; zero selected tests is not validation.
@@ -23,21 +30,20 @@ not acceptance. Installed-content tests return early when `install::local()` ret
 mount failures must still fail the test.
 Before committing Rust changes, run `cargo fmt --all --check` and
 `cargo clippy --locked -p <crate> --all-targets -- -D warnings` for each changed
-crate; `--all-targets` also lints test modules, as CI does. Run these once per
-batch, before committing, not after each edit ([Work cadence](#work-cadence)).
+crate. Run these once per batch, before committing ([Work cadence](#work-cadence)).
 
-Agents never run the whole `installed` binary. Until CI runs with game data,
-the user runs it when reviewing a batch of commits:
+The user runs the whole `installed` binary when reviewing a batch of commits. The
+48,000-frame AI matches (`skirmish::map_match_backlogs`, `skirmish::hard_*`) are
+ignored by default; run them with `-- --ignored` when AI or script code changes:
 
 ```bash
 cargo test --profile checked --locked -p rgenerals-scenario --test installed
 ```
 
-For documentation-only edits, run these individual checks:
+For documentation-only edits, run the `docs` checks:
 
 ```bash
-cargo test --profile checked --locked -p rgenerals-compat --test reference docs::documents_live_in_docs_and_local_links_resolve -- --exact
-cargo test --profile checked --locked -p rgenerals-compat --test reference docs::status_and_next_stay_brief_and_linked -- --exact
+cargo test --profile checked --locked -p rgenerals-compat --test reference docs::
 ```
 
 ## Compact diagnostics and gameplay tests
@@ -82,12 +88,8 @@ through a whole mission: both move with every balance or AI change.
 
 ## Game client (user only)
 
-The playable skirmishes (`scenarios/skirmish-play*.json`) launch the game client; agents
-never run this launch. Controls: [GAME](GAME.md).
-
-```bash
-cargo run --release -p rgenerals-game -- scenarios/skirmish-play-usa.json
-```
+Agents never launch the game client; [GAME](GAME.md#running-the-game-client) has the
+commands to give the user.
 
 ## Work cadence
 
@@ -123,11 +125,11 @@ placement, local links and the STATUS/NEXT budgets.
 |---|---|---|
 | Commit message | Change log: what now plays differently, ported source, boundaries left | Every commit |
 | NEXT | The following task: outcome, first reads, acceptance; no finished work | Rewritten when the following task changes |
-| STATUS | One row per capability: status, evidence, owning doc | Only when a capability or its status changes |
-| Feature docs | Current behavior, boundaries, lifecycle tables, evidence | When that feature changes |
+| STATUS | Which milestones are done and active; one row per capability: status, evidence, owning doc | Only when a milestone, capability or its status changes |
+| PLAN | Milestone definitions and long-term requirements, not their state | When the roadmap changes |
+| Feature docs | A short summary of current behavior, its "Not ported" boundaries and evidence; never restate code | When a boundary or player-visible limit changes |
 | SOURCE_INDEX | One row per subsystem: original files, Rust modules, doc | When a subsystem is added |
 | DECISIONS | Durable choices and their tradeoffs | When a new choice is settled |
-| PLAN | Milestones and long-term requirements | When the roadmap changes |
 | README | Setup, build, play and test commands | When setup changes |
 | CLI | Every command-line tool: usage and purpose | When a command or flag changes |
 

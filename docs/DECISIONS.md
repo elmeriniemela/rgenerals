@@ -3,14 +3,12 @@
 - **D1 — Rust, stock Zero Hour 1.04, Linux x86_64 first.** The published original
   source guides implementation; the target is gameplay that plays the same (D32).
 
-- **D3 — Preserve source quirks.** RNG ADC aliasing, per-call XferCRC padding, endian
-  handling, and separate logic/client/audio streams are kept as ported. CRC here is
-  rotating-add, not CRC32. Keep a 30 Hz authoritative clock.
+- **D3 — Source quirks kept as ported.** RNG ADC aliasing, XferCRC padding, endian
+  handling, separate logic/client/audio random streams and the 30 Hz clock stay as
+  ported; not extended (D32).
 
-- **D4 — Scoped numeric evidence.** `rgenerals-compat`'s pinned primitive values cover
-  selected finite RNG ranges, scalar parsing and named conversions. Bit-based WWMath
-  shift behavior models x86 shift counts; it is not assumed to be portable C++
-  semantics. x87 extended precision and Windows CRT edge cases are not goals (D32).
+- **D4 — Pinned primitive values.** `rgenerals-compat` pins selected RNG ranges,
+  scalar parsing and named conversions; kept as ported, not extended (D32).
 
 - **D5 — Minimal dependencies and reproducible checks.** Serde/JSON for reports and
   profiles, SHA-256 for content identities, Clap for the CLI. Pinned toolchain and
@@ -21,12 +19,13 @@
   phase/frame ordering and wake quirks without adding stable-ID ties. Full
   Behavior registration and AI sleep providers remain open.
 
-- **D22 — Follow the active milestone priority.** Milestones 1 to 9 are done; new
-  tasks follow [PLAN](PLAN.md#milestones) milestone 10 in this order: the
-  `module_field_backlogs` depth inventory, then its entries most-reached first, ported
-  as whole subsystems, then the remaining "Not ported" boundaries of the feature docs.
-  New installed checks stay fast: no new long AI matches or whole-mission runs.
-  Stock-data loading and spot values are enough evidence for parse tables.
+- **D22 — Follow the active milestone priority.** New tasks follow the active
+  [PLAN](PLAN.md#milestones) milestone ([STATUS](STATUS.md) says which). For milestone 10
+  the order is: the `module_field_backlogs` depth inventory, then its entries
+  most-reached first, ported as whole subsystems, then the remaining "Not ported"
+  boundaries of the feature docs. New installed checks stay fast: no new long AI
+  matches or whole-mission runs. Stock-data loading and spot values are enough
+  evidence for parse tables.
 
 - **D23 — Generate repetitive tables; interpret them literally.** FieldParse, block,
   module-registry, name-list, script-template and damage-type tables are generated
@@ -38,13 +37,11 @@
   errors follow the original throws. ThingTemplate semantics live in `data::objects`.
   [DEFINITIONS](DEFINITIONS.md) owns scope and evidence.
 
-- **D24 — Construct every module; stub what is not ported.** The factory creates
-  each stock object's full original behavior array. Unported modules are inert
-  stubs, but their constructor effects on shared state (wake frames with the
-  constructor-time phase, logic/client random draws) are ported literally,
-  because skipping them would change RNG streams and heap order for everything.
-  A stub's update sleeps forever, and the stub records a boundary once it would
-  act, so an unported module is never silent. [OBJECTS](OBJECTS.md) owns the boundary.
+- **D24 — Construct every module; stub what is not ported.** The factory creates each
+  stock object's full original behavior array. Unported modules are inert stubs that
+  sleep forever and record a boundary once they would act, so an unported module is
+  never silent. Existing constructor-time effects stay as ported (D32).
+  [OBJECTS](OBJECTS.md) owns the boundary.
 
 - **D25 — Route object commands through the outer AI.** Recorded GameMessages
   dispatch before the update heap through player selections/AIGroups and private
@@ -56,22 +53,22 @@
 - **D26 — GameMessages are inputs, not identity.** The object-world configuration
   CRC hashes the scenario without its message list, so a game client session's
   interactive commands, exported as a scenario, replay under the same identity and
-  per-tick checksums. [GAME](GAME.md#sandbox-input) owns the input path.
+  per-tick checksums. [GAME](GAME.md#input-path) owns the input path.
 
-- **D27 — BaseType fast conversions are not ceil/floor.** `REAL_TO_INT_CEIL`/
-  `REAL_TO_INT_FLOOR`/`FAST_REAL_FLOOR` add or subtract `almost1` (1 − 2⁻²⁴) and
-  bit-truncate. Under setFPMode (PC_24, RC_NEAR) exact integers n ≥ 1 ceil to n + 1
-  and exact negative integers floor to n − 1. `rgenerals-compat::numeric` ports them;
-  ported code never substitutes `ceilf`/`floorf`. [FOUNDATION](DEFINITIONS.md#compatibility-foundation-evidence) owns the pinned values.
+- **D27 — BaseType fast conversions are not ceil/floor.** `rgenerals-compat::numeric`
+  ports `REAL_TO_INT_CEIL`/`REAL_TO_INT_FLOOR`/`FAST_REAL_FLOOR` (± `almost1`, then
+  truncate); ported code never substitutes `ceilf`/`floorf`. Kept as ported (D32).
 
 - **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
   oracle a pinned checksum proves only "nothing changed" and fails on harmless state
   additions. Checks compare checksums between runs (game client per tick, replay) and
   assert events, states, positions and outcomes.
 
-- **D29 — One game client; the scenario chooses the view.** The game client has a single world
+- **D29 — One game client; the scenario chooses the view.** The game client has a
+  single world
   view chosen only by the scenario: its own map, its units' model and
-  condition-driven clips, without standalone inspections or launch flags. [GAME](GAME.md) owns the controls.
+  condition-driven clips, without standalone inspections or launch flags other than
+  `--paused`. [GAME](GAME.md) owns the controls.
 
 - **D30 — `cargo test` is the only verification harness.** No wrapper scripts or host
   batch modes. Installed-content checks are Rust tests that call the libraries
@@ -93,7 +90,7 @@
   counts, x87 rounding, the original CRC/xfer format, original replay/save formats
   and mixed stock/rgenerals multiplayer are not goals, and no end-to-end executable
   oracle is built. rgenerals stays deterministic with itself for its own replays and
-  multiplayer. Existing exact ports (D3, D4, D24, D27) stay but need no extension.
+  multiplayer.
 
 - **D35 — Gameplay checks are installed tests.** The only scenario files are the
   playable skirmishes (`scenarios/skirmish-play*.json`). Gameplay is checked in

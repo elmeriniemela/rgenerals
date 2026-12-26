@@ -50,8 +50,7 @@ installed tests reach no unlisted boundary.
    and the `rgenerals` CLI.
 2. **Headless combat:** stock definitions, the object factory, the command path and
    combat between stock units.
-3. **Stock map terrain:** folded into 7c, whose presentation-gap inventory owns the
-   remaining terrain rendering.
+3. **Stock map terrain:** part of 7c's presentation-gap inventory.
 4. **Interactive combat sandbox:** select stock units, move them and fight.
 5. **Base-building sandbox:** a construction unit, supplies, a base, production and
    an opponent.
@@ -61,11 +60,6 @@ installed tests reach no unlisted boundary.
    (build, train, upgrade, science, power) to work without a stub-backed or boundary
    path; gameplay tests must also cover behavior and lifecycle limits recorded in the
    owning feature docs.
-   Closed. Gaps left for other maps and the shell move on:
-   bridge destruction and repair ([TERRAIN](TERRAIN.md#bridges)), other maps'
-   BoneFX ([GAME](GAME.md#particles)) and rendering
-   ([TERRAIN](TERRAIN.md#remaining-scope)) to 7b; the shell map, tooltips, chat and
-   user maps ([GAME](GAME.md#game-shell)) to 7c.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert. `skirmish::faction_tech_tree_backlogs`
@@ -93,10 +87,8 @@ installed tests reach no unlisted boundary.
    mission and Generals Challenge opponent. A mission is complete when its line in
    the installed `mission_backlogs` list is empty: loading it with its own sides
    reaches no unported script, module or boundary.
-9. **Persistence and multiplayer:** save/resume and rgenerals replays (done), and
-   LAN/direct-IP matches between rgenerals clients. The lockstep network core is done
-   ([NETWORK](NETWORK.md)): rgenerals peers exchange frame-delayed GameMessages and
-   compare per-frame checksums, checked headlessly by installed tests. Builds on 7a's state serialization and
+9. **Persistence and multiplayer:** save/resume and rgenerals replays, and
+   LAN/direct-IP matches between rgenerals clients ([NETWORK](NETWORK.md)). Builds on 7a's state serialization and
    cross-process replay check; requires a recorded setup and command stream that
    reproduces the same state across runs, builds and clients, and a deterministic
    controller interface for batch AI suites (seeds, seat swaps, aggregate results).

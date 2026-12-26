@@ -404,16 +404,19 @@ fn hard_ai_match(players: [&str; 2]) {
 }
 
 #[test]
+#[ignore = "48,000-frame AI match; run with --ignored when AI or script code changes"]
 fn hard_gla_plays_the_hard_usa_ai() {
     hard_ai_match(["FactionGLA", "FactionAmerica"]);
 }
 
 #[test]
+#[ignore = "48,000-frame AI match; run with --ignored when AI or script code changes"]
 fn hard_china_tank_general_plays_the_hard_usa_ai() {
     hard_ai_match(["FactionChinaTankGeneral", "FactionAmerica"]);
 }
 
 #[test]
+#[ignore = "48,000-frame AI match; run with --ignored when AI or script code changes"]
 fn hard_gla_stealth_general_plays_the_hard_usa_ai() {
     hard_ai_match(["FactionGLAStealthGeneral", "FactionAmerica"]);
 }
@@ -1476,6 +1479,7 @@ fn hard_ais_step_cost() {
 /// Toxin on Armored Fury, GLA Demolition on Scorched Earth). A map plays through when it
 /// is not listed; porting a gap shrinks the lists, and this table is updated with them.
 #[test]
+#[ignore = "48,000-frame AI match; run with --ignored when AI or script code changes"]
 fn map_match_backlogs() {
     let Some(vfs) = vfs() else { return };
     const FACTIONS: [&str; 12] = [
