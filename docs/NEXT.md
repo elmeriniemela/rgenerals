@@ -1,19 +1,31 @@
-# Next: choose the next parity gap
+# Next: the milestone 10 depth inventory
 
-Milestone 10 is active ([PLAN](PLAN.md#milestones)). Every reachable GameLogicDispatch
-message and stock CommandMap.ini key is ported.
+Milestone 10 is active ([PLAN](PLAN.md#milestones), D22). Every reach inventory is
+empty, so the next measure is depth: stock INI fields that ported modules never read.
 
 ## Outcome
 
-- Pick the largest remaining player-visible gap from the feature docs' "Not ported"
-  boundaries ([VIEWER](VIEWER.md), [ATTACK](ATTACK.md), [TRANSPORT](TRANSPORT.md),
-  [AIRCRAFT](AIRCRAFT.md), [PROJECTILE](PROJECTILE.md)) and port it from the
-  original source.
+- An installed inventory `module_field_backlogs`. It records which module fields
+  the object factory and the module ports actually read, then lists each stock-set
+  field that nothing reads as `<count> <Module>::<Field>`, most templates first. It
+  builds the factory only and runs no simulation, so it stays fast.
+- Fields that the original source never reads are on an exempt list, and each exempt
+  entry names the source that shows it.
+- The top entries are ported as whole subsystems, and the list shrinks with them.
+  First candidates, from a rough scan: `CrateCollide` HumanOnly/ExecuteFX,
+  `StealthUpdate` FriendlyOpacityMax/BlackMarketCheckDelay, `SpecialAbilityUpdate`
+  EffectValue/UniqueSpecialObjectTargets, `EMPUpdate` victim KindOf filters,
+  `SlowDeathBehavior` DestructionAltitude and the DamageOCLTypes of `TransitionDamageFX`
+  and `BoneFXUpdate`.
 
 ## First reads
 
-- The chosen feature doc's boundaries and the original classes they name.
+- `crates/rsage-assets/src/data/parse.rs` (`Module`, `Entry`) and the module-field
+  reads in `crates/rsage-scenario/src/factory.rs`.
+- The generated FieldParse tables in `crates/rsage-assets/src/data/tables.rs`.
+- For each field being ported: the original module's `buildFieldParse` and the code
+  that reads the field.
 
 ## Acceptance
 
-Exact-name stock-data tests for the ported behavior.
+The exact-name inventory test, plus exact-name stock-data tests for each ported field.

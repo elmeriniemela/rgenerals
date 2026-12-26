@@ -37,8 +37,8 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
   and rsage's own pinned determinism (D37); checks assert behavior, not checksum
   values (D28). `cargo test` is the only harness (D30).
   Profiling must never change simulation state or decisions.
-- **Order of work:** gameplay breadth before presentation fidelity (D22), through
-  the active command path.
+- **Order of work:** gameplay breadth before presentation fidelity, then depth inside
+  ported modules (D22), through the active command path.
 
 ## Milestones
 
@@ -79,6 +79,9 @@ installed tests reach no unlisted boundary.
      From 7a on, world state serializes and a recorded command stream replays to the
      same state in a fresh process (brought forward from milestone 9).
    - **7b, maps:** bridges, grid water, railroads and the stock skirmish map list.
+     Done when the installed `skirmish::map_backlogs` (what loading each stock map
+     reaches unported) and `skirmish::map_match_backlogs` (two stock AIs playing each
+     official map) lists are empty.
    - **7c, presentation:** the original visuals, effects, UI, audio and animation
      selection, including the stock map terrain of milestone 3. An installed inventory
      lists the client modules, FX, particle features, W3D chunk kinds and WND gadgets
@@ -99,9 +102,14 @@ installed tests reach no unlisted boundary.
    controller interface for batch AI suites (seeds, seat swaps, aggregate results).
    Original save/replay formats and mixed stock/rsage multiplayer are out of scope (D32).
 10. **Complete release:** the complete Zero Hour game with original presentation and
-    gameplay: content coverage, rsage replay/save round trips, determinism across
-    rsage clients and controlled visual comparisons, with remaining gameplay
-    differences resolved or documented.
+    gameplay. The reach inventories of 7a to 8 only show that stock content touches no
+    unported module; milestone 10 measures depth inside ported modules. The installed
+    `module_field_backlogs` inventory lists the INI fields stock data sets that no port
+    reads, ranked by how many templates set them; it builds the object factory only and
+    runs no simulation. Milestone 10 is done when that list is empty, apart from fields
+    the original source never reads (each exempt entry cites the source), and the user
+    has compared the viewer against the original game on a checklist of screens and
+    effects ([VIEWER](VIEWER.md#user-visual-verification)).
 
 Online-service replacements, WorldBuilder and external utilities are deferred. The
 release goal is gameplay a human player cannot tell apart from the original, judged

@@ -1,11 +1,11 @@
 # Status: capabilities and coverage
 
-Milestones 1, 2, 4, 5, 6, 7a, 7c, 8 and 9 of [PLAN](PLAN.md#milestones) are done (4
-to 6 for USA; 7a's backlogs and stock AI landmarks, 7c's empty
-[inventory](VIEWER.md#presentation-gaps), 8's campaigns and Generals' Challenge
+Milestones 1, 2, 4, 5, 6, 7a, 7b, 7c, 8 and 9 of [PLAN](PLAN.md#milestones) are done (4
+to 6 for USA; 7a's backlogs and stock AI landmarks, 7b's empty map backlogs
+([TERRAIN](TERRAIN.md)), 7c's empty [inventory](VIEWER.md#presentation-gaps), 8's campaigns and Generals' Challenge
 opponents in [SCRIPTS](SCRIPTS.md#players-and-teams), 9's saves, replays, LAN games
 ([NETWORK](NETWORK.md)) and AI suites ([SCRIPTS](SCRIPTS.md#ai-suites))); 3 is folded
-into 7c. 10 is active.
+into 7c. 10 is active: depth inside ported modules (stock INI fields no port reads).
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
@@ -29,11 +29,11 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Transports, garrisons, Ambulance healing | Subset | D | [TRANSPORT](TRANSPORT.md) |
 | Helicopters; runway jets (parking, takeoff, sortie, landing, reload, rehoming); OCL special powers and payload delivery; Spectre Gunship | Subset | D, L | [AIRCRAFT](AIRCRAFT.md) |
 | Player upgrades and veterancy; Generals' promotions and sciences | Subset | D, L | [UPGRADES](UPGRADES.md) |
-| Skirmish scripts, the stock USA AI's whole Tournament Desert game; victory conditions; batch AI suites | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
-| Live viewer: playable skirmish input, minimap, fog, audio, music | Preview | S, L | [VIEWER](VIEWER.md) |
+| Skirmish scripts, every faction's stock AI on every official map; victory conditions; batch AI suites | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
+| Live viewer: playable skirmish input, minimap, fog, audio, music | Subset | S, L | [VIEWER](VIEWER.md) |
 | Command bar; game shell (main menu, skirmish lobby, map select, score screen, honors); campaign and Challenge starts | Subset | D, L | [VIEWER](VIEWER.md#game-shell) |
 | rsage saves and replays (done) | Done | D, S, L | [VIEWER](VIEWER.md#saves) |
 | Lockstep network core between rsage peers (UDP); LAN lobby, direct connect, game options, lockstep games, chat and disconnect screen in the viewer | Subset | S, D, L | [NETWORK](NETWORK.md) |
-| W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
+| W3D models, materials and animation | Subset | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
-| Other factions' full rosters and stock AI landmarks | Subset | D, L | [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) |
+| Other factions' full rosters and stock AI landmarks | Done | D, L | [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) |

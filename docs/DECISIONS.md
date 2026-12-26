@@ -21,13 +21,12 @@
   phase/frame ordering and wake quirks without adding stable-ID ties. Full
   Behavior registration and AI sleep providers remain open.
 
-- **D22 — Follow the active milestone priority.** New tasks follow
-  [PLAN](PLAN.md#milestones) in this order: milestone 8's campaign missions,
-  7a's source-derived AI landmarks, milestone 9's viewer LAN games over the network
-  core, then 7c's ranked presentation gaps. Presentation work waits for 7c unless a gameplay task
-  needs it or the user asks. Bridges, grid water and railroads are gameplay
-  (pathfinding layers, map objects) and belong to milestone 7b. Stock-data loading and spot values are enough
-  evidence for parse tables.
+- **D22 — Follow the active milestone priority.** Milestones 1 to 9 are done; new
+  tasks follow [PLAN](PLAN.md#milestones) milestone 10 in this order: the
+  `module_field_backlogs` depth inventory, then its entries most-reached first, ported
+  as whole subsystems, then the remaining "Not ported" boundaries of the feature docs.
+  New installed checks stay fast: no new long AI matches or whole-mission runs.
+  Stock-data loading and spot values are enough evidence for parse tables.
 
 - **D23 — Generate repetitive tables; interpret them literally.** FieldParse, block,
   module-registry, name-list, script-template and damage-type tables are generated
