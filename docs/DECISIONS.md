@@ -21,8 +21,9 @@
 
 - **D22 — Follow the active milestone priority.** New tasks follow the active
   [PLAN](PLAN.md#milestones) milestone ([STATUS](STATUS.md) says which). For milestone 10
-  the order is: the `module_field_backlogs` depth inventory, then its entries
-  most-reached first, ported as whole subsystems, then the remaining "Not ported"
+  the order is: the `module_field_backlogs` and `definition_field_backlogs` depth
+  inventories, gameplay entries first, then most-reached first, ported as whole
+  subsystems, then the remaining "Not ported"
   boundaries of the feature docs. New installed checks stay fast: no new long AI
   matches or whole-mission runs. Stock-data loading and spot values are enough
   evidence for parse tables.

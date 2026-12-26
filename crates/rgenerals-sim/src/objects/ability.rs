@@ -31,6 +31,10 @@ pub struct AbilityData {
     pub special_object: String,
     pub max_special_objects: u32,
     pub special_objects_persistent: bool,
+    /// AlwaysValidateSpecialObjects: the module stays awake while inactive, so its
+    /// count drops charges that are gone; otherwise it sleeps and keeps counting them.
+    #[serde(default)]
+    pub always_validate: bool,
     pub persist_when_owner_dies: bool,
     pub lose_stealth_on_trigger: bool,
     pub pre_trigger_unstealth: u32,
@@ -330,16 +334,38 @@ impl World {
             && !(self.stealthed_undetected(target) && t.disguised.is_none())
             && !self.appears_to_contain_friendlies(t, o)
     }
-    /// `m_specialObjectIDList` with the missing ones dropped (validateSpecialObjects).
+    /// `m_specialObjectIDList` as the module last validated it: an awake module (active,
+    /// or AlwaysValidateSpecialObjects) drops the missing ones every frame; a sleeping one
+    /// still counts the charges gone since its last update (`calcSleepTime`).
     fn special_objects(&self, id: u32, slot: usize) -> Vec<u32> {
-        self.object(id)
-            .and_then(|o| o.special_objects.get(&slot))
-            .map_or(vec![], |list| {
-                list.iter()
-                    .copied()
-                    .filter(|&s| self.object(s).is_some())
-                    .collect()
-            })
+        let Some(o) = self.object(id) else {
+            return vec![];
+        };
+        let awake = o.abilities.iter().any(|a| a.slot == slot)
+            || matches!(&o.modules[slot], ModuleData::SpecialAbility { data, .. } if data.always_validate);
+        o.special_objects.get(&slot).map_or(vec![], |list| {
+            list.iter()
+                .copied()
+                .filter(|&s| !awake || self.object(s).is_some())
+                .collect()
+        })
+    }
+    /// `validateSpecialObjects`, at the start of each update of an active module.
+    fn validate_special_objects(&mut self, index: usize, slot: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(list) = o.special_objects.get(&slot) else {
+            return;
+        };
+        let list: Vec<u32> = list
+            .iter()
+            .copied()
+            .filter(|&s| self.object(s).is_some())
+            .collect();
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .special_objects
+            .insert(slot, list);
     }
     /// `findSpecialObjectWithProducerID`: a charge of this module rides `target`.
     fn charge_on(&self, id: u32, slot: usize, target: u32) -> bool {
@@ -473,6 +499,8 @@ impl World {
             return;
         };
         let id = o.actor.id;
+        self.validate_special_objects(index, slot);
+        let o = self.objects[index].as_ref().unwrap();
         if Self::effectively_dead(o) {
             self.exit_ability(index, slot, true);
             return;
@@ -1952,5 +1980,70 @@ impl World {
         p.production += if disabling { -amount } else { amount };
         let brown_out = p.production < p.consumption;
         self.power_brown_out(player, brown_out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::objects::bonus::tests::{spec, world};
+
+    /// Source-derived SpecialAbilityUpdate::calcSleepTime and validateSpecialObjects:
+    /// an inactive module sleeps and keeps counting a charge that is gone (a Tank
+    /// Hunter's TNT), unless AlwaysValidateSpecialObjects keeps it awake (Burton);
+    /// the next update of a started ability drops it.
+    #[test]
+    fn sleeping_ability_counts_charges_that_are_gone() {
+        let data = |always: bool| -> AbilityData {
+            serde_json::from_value(serde_json::json!({
+                "power": "power", "start_range": 0.0, "abort_range": 0.0, "unpack": 0,
+                "pack": 0, "variation": 0.0, "preparation": 0, "persistent": 0,
+                "effect_duration": 0, "award_xp": 0, "skill_points": -1, "flee_range": 0.0,
+                "flip_after_pack": false, "flip_after_unpack": false,
+                "skip_packing_with_no_target": false, "special_object": "charge",
+                "max_special_objects": 8, "special_objects_persistent": true,
+                "always_validate": always, "persist_when_owner_dies": false,
+                "lose_stealth_on_trigger": false, "pre_trigger_unstealth": 0,
+                "persistence_requires_recharge": false,
+            }))
+            .unwrap()
+        };
+        let unit = |name: &str, always: bool| ThingTemplate {
+            name: name.into(),
+            modules: vec![spec(
+                ModuleData::SpecialAbility {
+                    tag: "ability".into(),
+                    data: data(always),
+                },
+                vec![],
+            )],
+            ..Default::default()
+        };
+        let mut w = world(
+            vec![unit("hunter", false), unit("burton", true)],
+            &[crate::partition::Geometry {
+                shape: crate::partition::Shape::Sphere,
+                small: false,
+                major: 5.0,
+                minor: 5.0,
+            }; 2],
+            &[("hunter", [50.0, 50.0, 0.0]), ("burton", [90.0, 50.0, 0.0])],
+        );
+        // Charge 999 is gone; charge 2 (Burton himself) still exists.
+        for id in [1, 2] {
+            let index = w.index(id).unwrap();
+            w.objects[index]
+                .as_mut()
+                .unwrap()
+                .special_objects
+                .insert(0, vec![999, 2]);
+        }
+        assert_eq!(w.special_objects(1, 0), [999, 2]);
+        assert_eq!(w.special_objects(2, 0), [2]);
+        // A started ability validates on its update.
+        let index = w.index(1).unwrap();
+        w.validate_special_objects(index, 0);
+        let o = w.objects[index].as_mut().unwrap();
+        assert_eq!(o.special_objects[&0], [2]);
     }
 }

@@ -294,8 +294,13 @@ impl World {
         if ignored(self, other, id) {
             return;
         }
-        // isIgnoringCollisionsWith: only OCL IgnorePrimaryObstacle (unused by stock
-        // lists) and missile launchers (handled by the projectile) set it.
+        // isIgnoringCollisionsWith, both ways: OCL IgnorePrimaryObstacle creations
+        // (missile launchers are handled by the projectile).
+        if o.ignore_collisions_with == Some(other)
+            || (self.physics.contains_key(&other) && t.ignore_collisions_with == Some(id))
+        {
+            return;
+        }
         let other_immobile = self.templates[t.template].is_kind_of("IMMOBILE");
         if !self.physics.contains_key(&other) && !other_immobile {
             return;

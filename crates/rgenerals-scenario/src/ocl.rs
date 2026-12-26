@@ -84,6 +84,7 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         invulnerable_frames: uint(fields, "InvulnerableTime", 0),
         put_in_container: text(fields, "PutInContainer"),
         skip_if_airborne: boolean(fields, "SkipIfSignificantlyAirborne", false),
+        ignore_primary: boolean(fields, "IgnorePrimaryObstacle", false),
         anim_sets: fields
             .iter()
             .filter(|e| e.token == "AnimationSet")
@@ -160,6 +161,7 @@ fn delivery(fields: &[Entry]) -> Delivery {
         drop_offset: coord("DropOffset"),
         drop_variance: coord("DropVariance"),
         drop_delay: uint(fields, "DropDelay", 0),
+        delay_max: uint(fields, "DelayDeliveryMax", 0),
         fire_weapon: boolean(fields, "FireWeapon", false),
         self_destruct: boolean(fields, "SelfDestructObject", false),
         visible_bones: int(fields, "VisibleNumBones", 0),
@@ -205,6 +207,7 @@ pub fn module_delivery(fields: &[Entry]) -> Delivery {
         distance_to_target: real(fields, "DeliveryDistance", 0.0),
         max_attempts: int(fields, "MaxAttempts", 0),
         drop_delay: uint(fields, "DropDelay", 0),
+        delay_max: 0,
         drop_offset: coord("DropOffset"),
         drop_variance: coord("DropVariance"),
         decal: fields.iter().any(|e| e.token == "DeliveryDecal").then(|| {

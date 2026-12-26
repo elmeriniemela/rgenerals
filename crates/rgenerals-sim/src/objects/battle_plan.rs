@@ -2,6 +2,10 @@
 //! army bonuses. See docs/UPGRADES.md#battle-plans.
 use super::*;
 
+fn preserve_ratio() -> u8 {
+    1
+}
+
 /// `BattlePlanUpdateModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -15,6 +19,9 @@ pub struct Data {
     pub paralyze: u32,
     pub hold_armor: f32,
     pub hold_max_health: f32,
+    /// StrategyCenterHoldTheLineMaxHealthChangeType (PRESERVE_RATIO by default).
+    #[serde(default = "preserve_ratio")]
+    pub hold_change: u8,
     /// SearchAndDestroyPlanSightRangeScalar (the army) and
     /// StrategyCenterSearchAndDestroySightRangeScalar/DetectsStealth (the center).
     pub sight: f32,
@@ -341,15 +348,18 @@ impl World {
         if plan == 3 && plans.counts[2] == 1 {
             self.scale_army_sight(player, data.sight);
         }
-        // HoldTheLine scales the Strategy Center's own maximum health (ratio preserved).
-        let o = self.objects[index].as_mut().unwrap();
+        // HoldTheLine scales the Strategy Center's own maximum health
+        // (StrategyCenterHoldTheLineMaxHealthChangeType).
         let scale = match (old, plan) {
-            (2, _) => 1.0 / data.hold_max_health.max(0.01),
-            (_, 2) => data.hold_max_health,
-            _ => 1.0,
+            _ if data.hold_max_health == 1.0 => None,
+            (2, _) => Some(1.0 / data.hold_max_health),
+            (_, 2) => Some(data.hold_max_health),
+            _ => None,
         };
-        o.actor.health *= scale;
-        o.max_health *= scale;
+        if let Some(scale) = scale {
+            let maximum = self.objects[index].as_ref().unwrap().max_health * scale;
+            self.set_max_health(index, maximum, data.hold_change);
+        }
         if plan == 0 {
             let until = self.tick + data.paralyze;
             let army: Vec<usize> = (0..self.objects.len())

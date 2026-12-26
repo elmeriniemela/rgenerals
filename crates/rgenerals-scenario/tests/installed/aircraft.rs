@@ -1979,8 +1979,10 @@ fn scripted_tomahawk_follows_a_waypoint_path() {
     }));
 }
 
-/// Artillery Barrage 1's OCL_ArtilleryBarrage1 delivers its whole FormationSize of 12 invisible
-/// cannons (DeliverPayloadAIUpdate), each dropping its shell on the target circle.
+/// Artillery Barrage 1's SUPERWEAPON_ArtilleryBarrage1 delivers its whole FormationSize of
+/// 12 invisible cannons (DeliverPayloadAIUpdate), each dropping its shell on the target
+/// circle. DelayDeliveryMax holds each cannon DISABLED_DEFAULT for up to 3 seconds
+/// ("his delayed reaction to Fire!"), so the shells land one after another.
 #[test]
 fn artillery_barrage_shells_the_target() {
     let promote = json!({
@@ -2006,9 +2008,10 @@ fn artillery_barrage_shells_the_target() {
             [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponArtilleryBarrage", "position": [1600.0, 1000.0, 67.8125], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 430, "object": 902, "see": "The Crusader waits for the cannons", "health": 480},
-            {"tick": 445, "object": 902, "see": "Several shells already struck it", "health": 60},
-            {"tick": 455, "object": 902, "see": "and they kill it", "dead": true},
+            {"tick": 450, "object": 902, "see": "The Crusader waits for the cannons", "health": 480},
+            {"tick": 455, "object": 902, "see": "The first shell strikes it", "health": 375},
+            {"tick": 485, "object": 902, "see": "the late cannons keep firing", "health": 165},
+            {"tick": 505, "object": 902, "see": "and they kill it", "dead": true},
         ],
     }));
 }

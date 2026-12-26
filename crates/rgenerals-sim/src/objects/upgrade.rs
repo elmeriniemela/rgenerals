@@ -776,10 +776,15 @@ impl World {
     }
     /// `ActiveBody::setMaxHealth(max + add, change)`.
     fn add_max_health(&mut self, index: usize, add: f32, change: u8) {
+        let maximum = self.objects[index].as_ref().unwrap().max_health + add;
+        self.set_max_health(index, maximum, change);
+    }
+    /// `ActiveBody::setMaxHealth` with a MaxHealthChangeType (0 same current health,
+    /// 1 preserve ratio, 2 add current health too, 3 fully heal), clipped to the new cap.
+    pub(super) fn set_max_health(&mut self, index: usize, maximum: f32, change: u8) {
         let o = self.objects[index].as_mut().unwrap();
         let previous = o.max_health;
-        o.max_health += add;
-        let maximum = o.max_health;
+        o.max_health = maximum;
         o.initial_health = Some(maximum);
         let mut health = o.actor.health;
         match change {

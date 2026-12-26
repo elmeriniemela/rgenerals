@@ -1639,6 +1639,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             "StrategyCenterHoldTheLineMaxHealthScalar",
                             1.0,
                         ),
+                        hold_change: match last(
+                            fields,
+                            "StrategyCenterHoldTheLineMaxHealthChangeType",
+                        ) {
+                            Some(Value::Index(i)) => *i as u8,
+                            _ => 1,
+                        },
                         sight: real(fields, "SearchAndDestroyPlanSightRangeScalar", 1.0),
                         center_sight: real(
                             fields,
@@ -1697,6 +1704,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     attach_bone: field_text(fields, "SpecialObjectAttachToBone")
                         .unwrap_or_default(),
                     special_objects_persistent: boolean(fields, "SpecialObjectsPersistent", false),
+                    always_validate: boolean(fields, "AlwaysValidateSpecialObjects", false),
                     persist_when_owner_dies: boolean(
                         fields,
                         "SpecialObjectsPersistWhenOwnerDies",

@@ -54,8 +54,9 @@ priorities, no insertion-order tie breaker, the original sift rules (D8).
 
 SlowDeathBehavior's INITIAL, MIDPOINT and FINAL phases pick FX, OCLs and weapons with
 the original draws; CreateObject/CreateDebris nuggets make real hulks and debris that
-tumble, rest and sink. Kept quirks: `parseDebrisObjectNames` keeps every other name;
-`Object::kill` takes all health whatever the armor.
+tumble, rest and sink. An IgnorePrimaryObstacle creation (drones, bailing Rangers)
+never collides with its source. Kept quirks: `parseDebrisObjectNames` keeps every
+other name; `Object::kill` takes all health whatever the armor.
 
 ### Pilots
 

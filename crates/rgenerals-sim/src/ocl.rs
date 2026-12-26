@@ -63,6 +63,9 @@ pub struct Generic {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_in_container: Option<String>,
     pub skip_if_airborne: bool,
+    /// `IgnorePrimaryObstacle`: the creation's physics ignores the source.
+    #[serde(default)]
+    pub ignore_primary: bool,
     /// `AnimationSet` lines: debris INITIAL, FLYING and FINAL clips (FINAL may be
     /// `STOP`), one picked per creation with the logic random stream.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -101,6 +104,9 @@ pub struct Delivery {
     pub drop_variance: [f32; 3],
     /// `DropDelay` in frames.
     pub drop_delay: u32,
+    /// `DelayDeliveryMax` in frames: each transport starts disabled for up to this long.
+    #[serde(default)]
+    pub delay_max: u32,
     pub fire_weapon: bool,
     pub self_destruct: bool,
     pub visible_bones: i32,

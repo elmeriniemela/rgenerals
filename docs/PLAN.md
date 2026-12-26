@@ -96,10 +96,12 @@ installed tests reach no unlisted boundary.
 10. **Complete release:** the complete Zero Hour game with original presentation and
     gameplay. The reach inventories of 7a to 8 only show that stock content touches no
     unported module; milestone 10 measures depth inside ported modules. The installed
-    `module_field_backlogs` inventory lists the INI fields stock data sets that no port
-    reads, ranked by how many templates set them; it builds the object factory only and
-    runs no simulation. Milestone 10 is done when that list is empty, apart from fields
-    the original source never reads (each exempt entry cites the source).
+    `module_field_backlogs` inventory lists the module fields stock data sets that no
+    port reads, ranked by how many templates set them, and `definition_field_backlogs`
+    does the same for the other INI definitions; both load the definitions only and run
+    no simulation. Milestone 10 is done when both lists are empty, apart from fields
+    that change nothing in the original's stock play (each exempt entry cites the
+    source).
 
 Online-service replacements, WorldBuilder and external utilities are deferred. The
 release goal is gameplay a human player cannot tell apart from the original, judged

@@ -1281,7 +1281,8 @@ impl World {
                 let Some(index) = self.index(picker) else {
                     return false;
                 };
-                // EffectRange 0 (every stock crate): gainExpForLevel on the collider.
+                // EffectRange 0: gainExpForLevel on the collider. The level-up crates with a
+                // range have no AI, so their goal test never passes.
                 let levels = self.crate_levels(crate_id, *owner_levels);
                 let o = self.objects[index].as_ref().unwrap();
                 let level = (usize::from(o.level) + levels).min(LEVEL_LAST);
@@ -1828,7 +1829,15 @@ impl World {
                 return;
             };
             let at = self.index(transport).unwrap();
-            self.objects[at].as_mut().unwrap().producer = source;
+            let now = self.tick;
+            let o = self.objects[at].as_mut().unwrap();
+            o.producer = source;
+            // Enemy players may target it manually.
+            o.script_status.targetable = true;
+            if d.delay_max > 0 {
+                let delay = self.random.logic.int(0, d.delay_max as i32) as u32;
+                self.objects[at].as_mut().unwrap().default_disabled_until = now + delay;
+            }
             // Notify special power tracking: only the first formation's.
             self.set_power_creator(transport, (formation == 0).then_some(source));
             if d.start_at_max_speed {

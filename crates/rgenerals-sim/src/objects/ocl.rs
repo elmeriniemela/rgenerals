@@ -408,6 +408,14 @@ impl World {
         }
         let offset = mtx.rotate_vector(g.offset);
         let mut chunk = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
+        // IgnorePrimaryObstacle: its physics ignores collisions with the source
+        // (setIgnoreCollisionsWith), as a drone launched from its vehicle.
+        if g.ignore_primary
+            && self.physics.contains_key(&id)
+            && let Some(index) = self.index(id)
+        {
+            self.objects[index].as_mut().unwrap().ignore_collisions_with = Some(source);
+        }
         // setInitialHealth(GameLogicRandomValueReal(minHealth, maxHealth) * 100).
         let percent = self.random.logic.real(g.min_health, g.max_health) * 100.0;
         if let Some(index) = self.index(id) {

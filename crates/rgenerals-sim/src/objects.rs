@@ -2320,6 +2320,13 @@ pub struct Object {
     /// DISABLED_DEFAULT (a waveguide until its dam dies).
     #[serde(default)]
     default_disabled: bool,
+    /// DISABLED_DEFAULT until this frame (`setDisabledUntil`; a DelayDeliveryMax
+    /// transport's late start).
+    #[serde(default)]
+    default_disabled_until: u32,
+    /// PhysicsBehavior `m_ignoreCollisionsWith` (an OCL IgnorePrimaryObstacle source).
+    #[serde(default)]
+    ignore_collisions_with: Option<u32>,
     /// OBJECT_STATUS_WET: a dam-break wave flooded it (MODELCONDITION_FLOODED).
     #[serde(default)]
     pub wet: bool,
@@ -2530,6 +2537,7 @@ impl Object {
             || self.subdued
             || self.freefall_disabled
             || self.default_disabled
+            || self.default_disabled_until > now
             || self.paralyzed_until > now
             || self.emp_until > now
             || self.hacked
@@ -4878,6 +4886,8 @@ impl World {
             script_status: ScriptStatus::default(),
             freefall_disabled: false,
             default_disabled: false,
+            default_disabled_until: 0,
+            ignore_collisions_with: None,
             wet: false,
             wave_guide: None,
             heal_soonest: BTreeMap::new(),
