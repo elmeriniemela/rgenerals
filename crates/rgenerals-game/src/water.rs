@@ -847,6 +847,23 @@ mod tests {
         assert_eq!(module.entry_points.len(), 8);
     }
 
+    /// Local integration: stock GameData shades shrouded cells black, fogged ones at
+    /// FogAlpha 127 and clear ones at 255, and fogged objects at 127/255 of the light.
+    #[test]
+    fn stock_shroud_levels_come_from_game_data() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let levels = crate::terrain::Fog::levels(&catalog);
+        assert_eq!(levels, [0, 127, 255]);
+        let mut fog = crate::terrain::Fog::default();
+        fog.levels = levels;
+        assert!((fog.fogged_light() - 127.0 / 255.0).abs() < 1e-6);
+    }
+
     /// Local integration: the stock sky box at GameData's scale and height; chi01's
     /// map.ini replaces all five TSMorning faces, the retail data keeps them.
     #[test]
