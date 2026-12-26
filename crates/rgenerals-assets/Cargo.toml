@@ -1,0 +1,14 @@
+[package]
+name = "rgenerals-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+flate2 = "1.1.9"
+rgenerals-compat = { path = "../rgenerals-compat" }

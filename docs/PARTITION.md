@@ -123,7 +123,7 @@ the circle; `skirmish::skirmish_start` checks what player 1 sees.
 
 ## Identity and shared reports
 
-Terrain-backed scenarios use `rsage-object-world-spatial-v1`: configuration adds
+Terrain-backed scenarios use `rgenerals-object-world-spatial-v1`: configuration adds
 partition dimensions/cell size/template geometry, and state hashes positions,
 orientations, geometry, dirty order, coverage, center cells and per-cell list order.
 Last-update diagnostics are excluded from identity. This is a diagnostic checksum,

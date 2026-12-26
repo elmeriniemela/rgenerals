@@ -2,7 +2,7 @@
 
 There is one way to look at progress: play a skirmish (`scenarios/skirmish-play*.json`,
 D35), or set one up in the original [game shell](#game-shell). The viewer renders the
-scenario's map and units over the same authoritative `World` that `rsage sim run` steps
+scenario's map and units over the same authoritative `World` that `rgenerals sim run` steps
 (D29). Scenarios without a map are headless-only.
 
 ## Running the viewer
@@ -11,10 +11,10 @@ From the repository root (the game data is read from `assets/ZeroHour` and
 `assets/Generals`):
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
-cargo run --release -p rsage-viewer    # the main menu
+cargo run --release -p rgenerals-viewer -- scenarios/skirmish-play-usa.json --paused
+cargo run --release -p rgenerals-viewer    # the main menu
 # Extracted release package:
-./rsage-viewer scenarios/skirmish-play-usa.json --paused   # beside an assets/ folder
+./rgenerals-viewer scenarios/skirmish-play-usa.json --paused   # beside an assets/ folder
 ```
 
 `cargo run --release` rebuilds after code changes. A Linux desktop and Vulkan
@@ -57,7 +57,7 @@ shot it fires (aim point, victim and where the victim stands). It reports a mark
 object whose replayed line differs from the live one, which means the replay diverged:
 
 ```bash
-cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
+cargo test --profile checked --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
 ```
 
 The frame timing log `perf.log` sits beside it (also one per game). A redraw
@@ -250,7 +250,7 @@ approximations of W3D's. `camera::tests`, `look_at::tests`, `scene::tests`.
 ## Playing
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+cargo run --release -p rgenerals-viewer -- scenarios/skirmish-play-usa.json
 ```
 
 You are USA (south) against the stock USA AI on Tournament Desert. The camera starts
@@ -406,7 +406,7 @@ instead. Evidence: local integration
 (`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
 
 - **Movies** (TheVideoPlayer, `BinkVideoPlayer`, Video.ini): a label's Bink file
-  comes from Data/English/Movies, else Data/Movies, decoded by `rsage_assets::bink`
+  comes from Data/English/Movies, else Data/Movies, decoded by `rgenerals_assets::bink`
   (Bink 1 video and DCT audio, ported from FFmpeg's decoder and checked against its
   output: local integration `movies::stock_movies_decode_like_ffmpeg`). Frames show
   on the movie's own clock; its sound plays once at the speech volume
@@ -509,7 +509,7 @@ instead. Evidence: local integration
   the selected save at once (double click too); [Saves](#saves) has the list. The
   replay list (`PopulateReplayFileListbox`) shows each readable replay's name
   (`GUI:LastReplay` for `00000000`), start time, version and MapCache map name, grey
-  when another rsage version or content recorded it. Load asks first for such a
+  when another rgenerals version or content recorded it. Load asks first for such a
   replay (`GUI:OlderReplayVersion`, Ok/Cancel); a double click plays any replay at
   once, as the original's does. Delete and Copy ask (`GUI:AreYouSureDelete`,
   `GUI:AreYouSureCopy`); Copy copies the file to `~/Desktop`. Without a selection they
@@ -629,22 +629,22 @@ text's, as the original does. Source-derived `listbox::tests`.
 
 Not ported: online play and the map transfer bars' house color. Hovering a battle honor list's spacer
 row above the streak or wins honor reads its count as honor bits in the original;
-rsage shows `TOOLTIP:BattleHonors` there.
+rgenerals shows `TOOLTIP:BattleHonors` there.
 
 ## Host/core boundary
 
-`rsage-scenario` shares mounting, definitions, JSON parsing, initial
+`rgenerals-scenario` shares mounting, definitions, JSON parsing, initial
 world validation and observation between hosts. Playback schedules exact
 `World::step` calls; clocks, camera, asset reads and presentation never enter
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones
 the initial world. Animation advances from observed ticks, independent of redraws.
 Map scenarios specify absolute world Z for initial actors. Authors can obtain it
-with `rsage assets terrain --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
+with `rgenerals assets terrain --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
 misplaced actor.
 
 ### Saves
 
-`World::save` writes the live world between frames as rsage's own JSON (the role
+`World::save` writes the live world between frames as rgenerals's own JSON (the role
 of the original `GameState` snapshot, not its format, D32); the setup catalogs
 (templates, retained specs, waypoints and trigger areas, veterancy and AI rules) are
 left out, and `World::restore` takes them from a world freshly built from the same
@@ -682,7 +682,7 @@ setup's start. A save that fails to load leaves the main menu with
 Every game started from a scenario records Last Replay, `artifacts/Replays/00000000.rep`
 (RecorderClass's `startRecording` on MSG_NEW_GAME; a restart records anew and a loaded
 save records nothing). It holds two JSON lines: the header (start and last write
-times, frames, local start time, rsage version and map) and the
+times, frames, local start time, rgenerals version and map) and the
 session scenario with the recorded messages and the last frame as its tick limit. It
 is rewritten with the session (below). A single player or skirmish game also records
 its view location once a frame when it changed (LookAtTranslator's
@@ -716,7 +716,7 @@ collides in its current pose unless it is hidden, hidden by its animation or ble
 undeformed bone-space vertices at its own transform, so infantry are picked through
 their PICKBOX. An oriented box turns with its bone; an aligned one follows the world
 axes. Nearer objects, such as a tall building in front, take the click. An object
-rsage draws without a loaded model keeps a geometry footprint: a box turned by its
+rgenerals draws without a loaded model keeps a geometry footprint: a box turned by its
 angle (else a circle of the major radius), raised to its height, each extent at least
 8 units. Not ported: camera-aligned and oriented meshes (ALIGNED, ORIENTED) and the
 collision types themselves (the selectable and structure filters stand in for
@@ -727,7 +727,7 @@ owns the first non-map object. The viewer keeps the session scenario (default
 it rewrites the file at start, every 10 s of game time, after a restart and on exit,
 with the messages so far and the tick reached as its tick limit. It drops the
 source's review and expectations; replay it with
-`target/release/rsage sim run artifacts/sessions/session.json`, or through the frame
+`target/release/rgenerals sim run artifacts/sessions/session.json`, or through the frame
 path with [Frame cost](#frame-cost).
 
 Model animation and condition states: [MODELS](MODELS.md#condition-models).
@@ -739,7 +739,7 @@ The HUD draws only stock windows on the 800x600 creation-resolution canvas
 scales layouts to the display; picking shares it.
 Rectangles come from the installed `ControlBar.wnd`, `GeneralsExpPoints.wnd`,
 `ControlBarPopupDescription.wnd` and each PlayerTemplate's `SpecialPowerShortcutWinName`
-(`rsage_assets::wnd`); the local side's
+(`rgenerals_assets::wnd`); the local side's
 `ControlBarScheme` (largest `ScreenCreationRes`) supplies the frame `ImagePart`s by
 layer (5-3 behind the windows, 2-0 in front), button images, border and clock colors,
 and moves the options, idle worker, beacon, communicator, money, power, general,
@@ -1283,7 +1283,7 @@ They draw as `PointGroupClass` camera-facing quads or triangles with the frame-g
 UVs, in the shader the blend functions name (opaque alpha-tested, additive,
 multiplicative or alpha). Evidence: source-derived `particles::w3d::tests` and local
 integration `particles::w3d::stock::stock_water_spray_emits_while_it_lives` and
-`w3d::emitter::tests::stock_hydrant_emitter_decodes` (rsage-assets). Not ported:
+`w3d::emitter::tests::stock_hydrant_emitter_decodes` (rgenerals-assets). Not ported:
 camera culling stopping an off-screen emitter, the predictive particle LOD, and the
 line and line-group render modes and blur times (no stock emitter uses them); the
 random tables use the viewer's generator. EXDrtExp01 and EXLeafFall load the same way,
@@ -1333,7 +1333,7 @@ every 30 s of game time, and failing when the deterministic write budget is
 exceeded:
 
 ```bash
-cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
+cargo test --release --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
 ```
 
 For the GPU side, the same skirmish is drawn through `Renderer::draw` into an
@@ -1342,7 +1342,7 @@ every frame. It prints the CPU phases plus encode, upload, submit (which include
 wgpu's `CommandEncoder::finish`) and gpu (the wait):
 
 ```bash
-cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
+cargo test --release --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
 ```
 
 To reproduce a viewer session, replay the session the viewer keeps (the latest
@@ -1350,7 +1350,7 @@ session, to the tick it reached; [Input path](#input-path)) through the same
 frame path and offscreen draw, comparing its phases with that session's `perf.log`:
 
 ```bash
-cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
+cargo test --release --locked -p rgenerals-viewer --bin rgenerals-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
 ```
 
 The simulation alone (no viewer) has its own step-cost test: two hard stock AIs
@@ -1359,7 +1359,7 @@ game minute the objects, the average and slowest step and the most pathfind cell
 one frame searched:
 
 ```bash
-cargo test --release --locked -p rsage-scenario --test installed skirmish::hard_ais_step_cost -- --exact --nocapture
+cargo test --release --locked -p rgenerals-scenario --test installed skirmish::hard_ais_step_cost -- --exact --nocapture
 ```
 
 To find what a phase spends its time on, sample one of these tests built with debug
@@ -1369,8 +1369,8 @@ test binary, then record it from the crate directory (installed tests find
 `assets/` from there):
 
 ```bash
-RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rsage-viewer --bin rsage-viewer --no-run --message-format=json | jq -r 'select(.executable) | .executable'
-cd crates/rsage-viewer && samply record --save-only -o ../../target/profile.json.gz <binary> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
+RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rgenerals-viewer --bin rgenerals-viewer --no-run --message-format=json | jq -r 'select(.executable) | .executable'
+cd crates/rgenerals-viewer && samply record --save-only -o ../../target/profile.json.gz <binary> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
 samply load target/profile.json.gz
 ```
 
@@ -1380,8 +1380,8 @@ until reboot). Without it or a browser,
 `perf record -e cpu-clock:u -F 199 --call-graph fp --user-callchains -o ../../target/perf.data <binary> ...`
 and `perf report -i target/perf.data --no-children --no-inline --stdio` give the
 same in text (`--no-inline` keeps symbolization fast). For the simulation, use
-`-p rsage-scenario --test installed` and the step-cost test from
-`crates/rsage-scenario`. For allocations, run the binary under `heaptrack`.
+`-p rgenerals-scenario --test installed` and the step-cost test from
+`crates/rgenerals-scenario`. For allocations, run the binary under `heaptrack`.
 
 `World::step` has no host clocks (simulation stays clock-free); sample it this way.
 Timings vary by machine and are not asserted. The fixed camera and empty HUD

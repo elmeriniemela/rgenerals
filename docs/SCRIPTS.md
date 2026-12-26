@@ -9,7 +9,7 @@ the [USA skirmish outcome](#reached-boundaries-of-the-stock-usa-ai) (D35).
 
 ## Decoding
 
-`rsage_assets::map::scripts::decode` reads the CkMp file's `PlayerScriptsList`
+`rgenerals_assets::map::scripts::decode` reads the CkMp file's `PlayerScriptsList`
 (ScriptList → Script/ScriptGroup → OrCondition → Condition, ScriptAction,
 ScriptActionFalse → Parameter), `ScriptsPlayers` (list owners) and `ScriptTeams` (team
 dicts; the owner filter belongs to the host). Other chunks are skipped, as
@@ -27,7 +27,7 @@ invalidates are flagged (`Call::invalid`).
 
 ## Templates
 
-`crates/rsage-assets/src/map/scripts/tables.rs` was generated (D23) from `Scripts.h` (`ParameterType`, `ScriptActionType`, `ConditionType`) and the
+`crates/rgenerals-assets/src/map/scripts/tables.rs` was generated (D23) from `Scripts.h` (`ParameterType`, `ScriptActionType`, `ConditionType`) and the
 `ScriptEngine::init` template blocks: 109 conditions and 344 actions with internal names
 and parameter types. A later block for the same template assigns only its own fields.
 Source quirks are kept: `CAMERA_BW_MODE_END` declares a parameter it never types (`None`),
@@ -37,7 +37,7 @@ output is stale; a Rust test compares the source hash.
 ## Report
 
 ```bash
-target/release/rsage assets scripts
+target/release/rgenerals assets scripts
 ```
 
 Per player: scripts, groups and the condition/action types used; overall: types used and
@@ -49,13 +49,13 @@ types. `--full` emits the decoded file.
 ## Players and teams
 
 A skirmish scenario's players and teams follow startNewGame
-(`rsage_scenario::players::skirmish`): `prepareForMP_or_Skirmish` keeps only the
+(`rgenerals_scenario::players::skirmish`): `prepareForMP_or_Skirmish` keeps only the
 civilian map side and loads the `.scb` when no skirmish side has scripts; each lobby slot
 adds side `player<i>` with singleton team `teamplayer<i>`, then the replay observer;
 `validateSides` re-adds the neutral side and every default team; `Player::initFromDict`
 makes a human slot take the civilian skirmish side's list and an AI slot (`"ai": true`)
 take its skirmish side's name, list and teams qualified with its start index, replacing
-`teamplayer<i>`. The world holds the registry (`rsage_sim::players`): map objects join
+`teamplayer<i>`. The world holds the registry (`rgenerals_sim::players`): map objects join
 `validateTeam(originalOwner)`, everything created later joins its player's default team,
 and a garrisoned building takes its first rider's default team and reverts when empty.
 Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `player0`,
@@ -145,11 +145,11 @@ change.
 
 ## Engine
 
-The host converts each player's list (`rsage_scenario::scripts`): a lobby player's copy
+The host converts each player's list (`rgenerals_scenario::scripts`): a lobby player's copy
 is qualified (`duplicateAndQualify`: script/group names and COUNTER, FLAG, SCRIPT,
 SCRIPT_SUBROUTINE and TEAM other than `<This Team>` parameters get the start index; a
 SIDE naming the qualified skirmish side becomes the player's name). The sim
-(`rsage_sim::scripts`, `World::enable_scripts`) gives each delayed script a random first
+(`rgenerals_sim::scripts`, `World::enable_scripts`) gives each delayed script a random first
 frame (newMap's `checkConditionsForTeamNames`), then runs `ScriptEngine::update` first
 in every frame: countdown timers, then per list its top-level scripts and active
 non-subroutine groups, with each player's difficulty, delay, one-shot, false actions and
@@ -352,7 +352,7 @@ scripts when a script caused the death. Synthetic tests cover the hooks, includi
 `team_sighting_and_unit_death_hooks_run_their_scripts`.
 
 
-Production is enabled for the host's qualified team catalog (`rsage_sim::teams` and
+Production is enabled for the host's qualified team catalog (`rgenerals_sim::teams` and
 `objects/teams.rs`). Conditions use private copies with the source's first-evaluation
 and delay behavior; active/one-shot state of the ordinary script does not gate them.
 Selection checks instance limits, existing builds, factories, average composition
@@ -546,7 +546,7 @@ projectiles, inert things and mines. Evidence: `skirmish::script_team_attacks_an
 
 ### Reached boundaries of the stock USA AI
 
-Tournament Desert, USA against an idle player 1 for 54,000 frames (`rsage sim run
+Tournament Desert, USA against an idle player 1 for 54,000 frames (`rgenerals sim run
 --notes`) reaches no script or team boundary, and every SkirmishAmerica condition,
 action and team field has a mapping.
 
@@ -558,7 +558,7 @@ as sole winner. The test owns tick and score expectations.
 
 Each faction and general has a landmark test (`skirmish::*_ai_landmarks`). The test plays the stock
 AI against itself at Normal on Tournament Desert and checks tick windows taken from
-the scripts and AIPlayer, not from rsage runs:
+the scripts and AIPlayer, not from rgenerals runs:
 
 - The first structure starts on frame 2: the script fires on frame 1 and
   `m_structureTimer(2)` is ready on frame 2.
@@ -798,7 +798,7 @@ order (the newest), where each rider then dies
 
 ## AI suites
 
-`rsage_scenario::suite::Suite` plays stock skirmish AIs headlessly over seeds and seat
+`rgenerals_scenario::suite::Suite` plays stock skirmish AIs headlessly over seeds and seat
 orders: each seat is an AI player with its PlayerTemplate, lobby difficulty and team;
 `rotate_starts` plays each seed once per rotation of the start positions. A game ends
 on the frame one alliance remains (`VictoryReport::end_frame`) or at the frame limit.
@@ -1024,7 +1024,7 @@ The stock maps' other script calls:
   `ScriptActions::doSetInfantryLightingOverride`: set the real scale, or restore
   GameData's time-of-day scale with -1/reset. The viewer applies it to infantry
   global diffuse ([MODELS](MODELS.md#usa-lighting-materials-and-textures)). The
-  setting survives rsage save/resume; a fresh world starts without an override.
+  setting survives rgenerals save/resume; a fresh world starts without an override.
   The original process-wide GlobalData override chain can carry it between maps;
   that cross-map lifetime is not ported. Source-derived action decoding is covered
   by `scripts::tests::infantry_lighting_actions_set_and_reset_the_override`;
@@ -1033,7 +1033,7 @@ The stock maps' other script calls:
 - **Scripted cameras** queue TheTacticalView calls after
   `ScriptActions` resolves their named waypoints or objects. Missing targets do
   nothing; SETUP_CAMERA resolves both waypoints before changing the view. Requests
-  retain script order and logic tick in rsage saves; movement state stays in the
+  retain script order and logic tick in rgenerals saves; movement state stays in the
   client. The viewer ports `W3DView::setupWaypointPath`,
   `moveAlongWaypointPath` and the scalar/rotation updates:
 

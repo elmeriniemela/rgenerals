@@ -1,11 +1,11 @@
 # Lockstep network core
 
-rsage peers play one match by running the same world and exchanging the
+rgenerals peers play one match by running the same world and exchanging the
 GameMessages each player gives, as the original's GameNetwork does
-(`crates/rsage-scenario/src/network.rs`, `network::Peer`). The simulation never sees
+(`crates/rgenerals-scenario/src/network.rs`, `network::Peer`). The simulation never sees
 the network: a peer releases each frame's command list into `World::queue_message`
 before the frame runs (D25, D26). Evidence is source-derived and local integration;
-the wire format is rsage's own (D32).
+the wire format is rgenerals's own (D32).
 
 ## Frames and commands
 

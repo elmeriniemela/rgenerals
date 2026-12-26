@@ -1,0 +1,13 @@
+[package]
+name = "rgenerals-scenario"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde.workspace = true
+rgenerals-assets = { path = "../rgenerals-assets" }
+rgenerals-sim = { path = "../rgenerals-sim" }
+serde_json.workspace = true
+rgenerals-compat = { path = "../rgenerals-compat" }

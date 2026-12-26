@@ -1,6 +1,6 @@
 # Origin and notices
 
-rsage is a modified Rust reimplementation, not the original Electronic Arts program.
+rgenerals is a modified Rust reimplementation, not the original Electronic Arts program.
 Its compatibility routines are translated from the published source in
 `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code`:
 
@@ -30,12 +30,12 @@ credit Electronic Arts for 2001–2003. The GPL v3 license and additional Sectio
 terms are reproduced unchanged in `LICENSE.md`. Generated reference programs
 extract original routines and retain the same origin and licensing.
 
-`crates/rsage-assets/src/bink.rs` and its generated `bink/tables.rs` are ported from
+`crates/rgenerals-assets/src/bink.rs` and its generated `bink/tables.rs` are ported from
 FFmpeg's Bink support (`libavformat/bink.c`, `libavcodec/{bink.c,binkdata.h,binkdsp.c,
 binkaudio.c,wma_freqs.c}`, FFmpeg 6.1), copyright the FFmpeg developers (Kostya
 Shishkov, Peter Ross, Daniel Verkamp and others) under the GNU Lesser General Public
 License 2.1 or later, which permits their use in this GPL v3 work.
 
 The project claims no affiliation with Electronic Arts. Proprietary game content
-is supplied separately by the user and is not included in rsage release packages.
+is supplied separately by the user and is not included in rgenerals release packages.
 

@@ -34,7 +34,7 @@ CLI inventories.
 2. Measure progress cheaply:
    - Commit history since the last review (`git log --oneline`, `--stat`):
      which subsystems each commit added, and how many commits per milestone.
-   - Module coverage: `rsage sim factory`
+   - Module coverage: `rgenerals sim factory`
      reports ported and stub counts per module type. Weigh stubs by how many
      stock templates use them.
    - Original source size of what is ported versus what is not, using
@@ -58,10 +58,10 @@ CLI inventories.
   break later, for example simplified update order, missing CRC/serialization of
   world state, stubs whose first real update changes random draw counts, or
   host-level code standing in for original systems (the scripted controller).
-- **Gameplay fidelity and determinism risk**: places where rsage departs from
+- **Gameplay fidelity and determinism risk**: places where rgenerals departs from
   the original in ways a player would notice (rules, timings, AI decisions,
-  balance), and anything that would break rsage's own determinism across runs,
-  builds and clients (needed for rsage replays and multiplayer).
+  balance), and anything that would break rgenerals's own determinism across runs,
+  builds and clients (needed for rgenerals replays and multiplayer).
 - **Rework risk**: ported code built around special cases that the general
   original system will replace; the cost of retrofitting now versus later.
 - **Throughput**: features per commit, commits per milestone, verification time

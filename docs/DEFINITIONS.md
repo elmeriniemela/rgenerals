@@ -1,11 +1,11 @@
 # Stock game definitions
 
-`rsage_assets::data` loads every stock Zero Hour INI file through a port of the
+`rgenerals_assets::data` loads every stock Zero Hour INI file through a port of the
 original INI machinery, driven by tables generated from the original source.
 
 ## Implemented boundary
 
-- **Generated tables.** `crates/rsage-assets/src/data/tables.rs` was generated from
+- **Generated tables.** `crates/rgenerals-assets/src/data/tables.rs` was generated from
   the pinned original source's retail preprocessor view of
   `GameEngine` and `GameEngineDevice`. It contains 280 `FieldParse` tables, the
   `theTypeTable` block dispatch, 218 `ModuleFactory`/`W3DModuleFactory` modules
@@ -39,7 +39,7 @@ original INI machinery, driven by tables generated from the original source.
   line-local. Duplicate module tags and duplicate object names are accepted,
   because their checks are debug-only.
 
-The Ranger probe projection (`rsage-scenario` `definitions.rs`/`templates.rs`)
+The Ranger probe projection (`rgenerals-scenario` `definitions.rs`/`templates.rs`)
 reads this catalog. All eight stock scenario reports, checksums included, are
 byte-identical to those from the previous hand-written reader.
 
@@ -65,14 +65,14 @@ byte-identical to those from the previous hand-written reader.
   across USA, China and GLA (body health, primary weapon, damage, range, frame
   delay, armor and locomotor speed) match the original conversions of the
   installed text.
-- **Synthetic tests.** `crates/rsage-assets/tests/assets/definitions.rs` covers the
+- **Synthetic tests.** `crates/rgenerals-assets/tests/assets/definitions.rs` covers the
   parse errors, default copies, module override and replace rules, reskins and
   nested blocks.
 - **No stock-executable comparison.**
 
 ```bash
-target/release/rsage assets definitions
-target/release/rsage --json assets definitions --object AmericaTankCrusader
+target/release/rgenerals assets definitions
+target/release/rgenerals --json assets definitions --object AmericaTankCrusader
 ```
 
 ## Compatibility foundation evidence
@@ -85,7 +85,7 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
   lookup, new files mounting without recapture, skipped symlinks and truncation. INI
   support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
-- `rsage-compat`'s reference test pins selected RNG, seed, checksum, scalar/line and
+- `rgenerals-compat`'s reference test pins selected RNG, seed, checksum, scalar/line and
   float/integer values (`tests/primitives.json`, first recorded from the original
   routines) and the portable trig bits (D37), including BaseType's
   `fast_float_trunc`/`REAL_TO_INT_CEIL`/`REAL_TO_INT_FLOOR` (D27). CRC is rotating-add with
@@ -100,7 +100,7 @@ The game data is read from the nearest `assets/ZeroHour` and `assets/Generals`
 folder's BIGs. The supplied installations hold 38 archives, 26,268 archive entries
 and 353 loose files; the effective inventory contains 25,484 files.
 
-The `installation` test in `rsage-assets` checks installed content (with the
+The `installation` test in `rgenerals-assets` checks installed content (with the
 local game data), including base fallback and case/slash equivalence. Keep installations/reference sources
 read-only and generated reports under `artifacts/`. See [WORKFLOW](WORKFLOW.md) for
 commands; no stock-executable oracle has yet been run.

@@ -48,11 +48,11 @@ sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader \
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
 ln -s /path/to/ZeroHour assets/ZeroHour   # your installations, only read
 ln -s /path/to/Generals assets/Generals
-cargo run --release --locked -p rsage-viewer
+cargo run --release --locked -p rgenerals-viewer
 ```
 
 `cd assets && sha256sum -c --quiet Generals.sha256 ZeroHour.sha256` compares your files with
-the installations rsage is developed against. [VIEWER](VIEWER.md) lists the controls.
+the installations rgenerals is developed against. [VIEWER](VIEWER.md) lists the controls.
 
 ## Develop
 

@@ -1857,31 +1857,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "rsage-assets"
+name = "rgenerals-assets"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "rsage-compat",
+ "rgenerals-compat",
  "serde",
  "serde_json",
  "sha2",
 ]
 
 [[package]]
-name = "rsage-cli"
+name = "rgenerals-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "rsage-assets",
- "rsage-compat",
- "rsage-scenario",
- "rsage-sim",
+ "rgenerals-assets",
+ "rgenerals-compat",
+ "rgenerals-scenario",
+ "rgenerals-sim",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "rsage-compat"
+name = "rgenerals-compat"
 version = "0.1.0"
 dependencies = [
  "libm",
@@ -1890,27 +1890,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "rsage-scenario"
+name = "rgenerals-scenario"
 version = "0.1.0"
 dependencies = [
- "rsage-assets",
- "rsage-compat",
- "rsage-sim",
+ "rgenerals-assets",
+ "rgenerals-compat",
+ "rgenerals-sim",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "rsage-sim"
+name = "rgenerals-sim"
 version = "0.1.0"
 dependencies = [
- "rsage-compat",
+ "rgenerals-compat",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "rsage-viewer"
+name = "rgenerals-viewer"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
@@ -1920,9 +1920,9 @@ dependencies = [
  "naga",
  "pollster",
  "rodio",
- "rsage-assets",
- "rsage-scenario",
- "rsage-sim",
+ "rgenerals-assets",
+ "rgenerals-scenario",
+ "rgenerals-sim",
  "serde",
  "serde_json",
  "wgpu",

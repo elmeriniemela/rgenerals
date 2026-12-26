@@ -20,9 +20,9 @@ empty, so the next measure is depth: stock INI fields that ported modules never 
 
 ## First reads
 
-- `crates/rsage-assets/src/data/parse.rs` (`Module`, `Entry`) and the module-field
-  reads in `crates/rsage-scenario/src/factory.rs`.
-- The generated FieldParse tables in `crates/rsage-assets/src/data/tables.rs`.
+- `crates/rgenerals-assets/src/data/parse.rs` (`Module`, `Entry`) and the module-field
+  reads in `crates/rgenerals-scenario/src/factory.rs`.
+- The generated FieldParse tables in `crates/rgenerals-assets/src/data/tables.rs`.
 - For each field being ported: the original module's `buildFieldParse` and the code
   that reads the field.
 

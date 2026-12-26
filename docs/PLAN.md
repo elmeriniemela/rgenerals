@@ -1,11 +1,11 @@
-# rsage: plan
+# rgenerals: plan
 
 ## Summary
 
 A new Rust implementation of **stock Zero Hour 1.04, Linux x86_64 first**, that plays
 the same to a human player: original gameplay, balance, controls, content and
 player-noticeable quirks. Executable-level agreement (random streams, x87 rounding,
-CRCs, original replay/save formats, mixed stock/rsage play) is not a goal (D32).
+CRCs, original replay/save formats, mixed stock/rgenerals play) is not a goal (D32).
 Windows, macOS, standalone Generals, improvements and bug fixes come later.
 [STATUS](STATUS.md) says where the work stands; [NEXT](NEXT.md) holds the current task.
 
@@ -14,18 +14,18 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
 - **Reference:** the original Zero Hour source for rules, formulas, timings, update
   order, AI decisions and look and feel; stock data for content.
   Known gameplay differences are recorded in the owning feature doc.
-- **One authoritative core.** `rsage-sim` is the deterministic simulation: the
+- **One authoritative core.** `rgenerals-sim` is the deterministic simulation: the
   original 30 Hz logic frame, object/module update order and sleepy-update heap,
   single-threaded, with no window, GPU, audio, clock, network or file I/O. It
-  depends only on `rsage-compat` and Serde/JSON. It must be deterministic with
-  itself (same setup and commands give the same state across runs, builds and rsage
-  clients) for rsage replays and multiplayer; no platform libm in authoritative state:
+  depends only on `rgenerals-compat` and Serde/JSON. It must be deterministic with
+  itself (same setup and commands give the same state across runs, builds and rgenerals
+  clients) for rgenerals replays and multiplayer; no platform libm in authoritative state:
   transcendental functions (`sin`, `cos`, `atan2`, `acos`, `asin`) come from
-  `rsage-compat::numeric`, never the std `f32`/`f64` methods.
-- **Crates:** `rsage-compat` (RNG, CRC, numeric primitives), `rsage-assets` (profiles,
-  BIG/VFS, INI, maps, scripts, W3D), `rsage-sim`, `rsage-scenario` (stock definitions
+  `rgenerals-compat::numeric`, never the std `f32`/`f64` methods.
+- **Crates:** `rgenerals-compat` (RNG, CRC, numeric primitives), `rgenerals-assets` (profiles,
+  BIG/VFS, INI, maps, scripts, W3D), `rgenerals-sim`, `rgenerals-scenario` (stock definitions
   into the object world, scenario loading, the host world facade), and the hosts
-  `rsage-cli` (`rsage`) and `rsage-viewer`. Only the viewer links wgpu/winit, audio
+  `rgenerals-cli` (`rgenerals`) and `rgenerals-viewer`. Only the viewer links wgpu/winit, audio
   and a playback clock.
 - **Stock data, literally interpreted:** INI FieldParse tables, module registries,
   enums and script templates are generated from the original source (D23); every
@@ -33,8 +33,8 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
   Player and AI orders enter as GameMessages through the outer AI (D25).
 - **Content:** the user's own installations in `assets/ZeroHour` and
   `assets/Generals`; no proprietary bytes in the repository, fixtures or releases.
-- **Evidence:** stock-data gameplay tests in `rsage-scenario` (D35), synthetic tests
-  and rsage's own pinned determinism (D37); checks assert behavior, not checksum
+- **Evidence:** stock-data gameplay tests in `rgenerals-scenario` (D35), synthetic tests
+  and rgenerals's own pinned determinism (D37); checks assert behavior, not checksum
   values (D28). `cargo test` is the only harness (D30).
   Profiling must never change simulation state or decisions.
 - **Order of work:** gameplay breadth before presentation fidelity, then depth inside
@@ -47,7 +47,7 @@ says which is active and what remains of it. A milestone closes only when its
 installed tests reach no unlisted boundary.
 
 1. **Compatibility foundation:** profiles, BIG/VFS, INI, RNG/CRC/numeric primitives
-   and the `rsage` CLI.
+   and the `rgenerals` CLI.
 2. **Headless combat:** stock definitions, the object factory, the command path and
    combat between stock units.
 3. **Stock map terrain:** folded into 7c, whose presentation-gap inventory owns the
@@ -72,7 +72,7 @@ installed tests reach no unlisted boundary.
      lists each faction's reachable unported modules and definitions, most-reached
      first; a faction is done when its list is empty and installed tests pin its stock
      AI's landmarks (first structures, first team, first attack wave) in tick windows
-     derived from its scripts, `AIData.ini` and build list, not from rsage's own
+     derived from its scripts, `AIData.ini` and build list, not from rgenerals's own
      runs. Entry criterion: combat
      definitions (weapon sets, turrets, bodies) come from the original modules, with
      no template-name special cases and load failures reported as boundaries.
@@ -93,14 +93,14 @@ installed tests reach no unlisted boundary.
    mission and Generals Challenge opponent. A mission is complete when its line in
    the installed `mission_backlogs` list is empty: loading it with its own sides
    reaches no unported script, module or boundary.
-9. **Persistence and multiplayer:** save/resume and rsage replays (done), and
-   LAN/direct-IP matches between rsage clients. The lockstep network core is done
-   ([NETWORK](NETWORK.md)): rsage peers exchange frame-delayed GameMessages and
+9. **Persistence and multiplayer:** save/resume and rgenerals replays (done), and
+   LAN/direct-IP matches between rgenerals clients. The lockstep network core is done
+   ([NETWORK](NETWORK.md)): rgenerals peers exchange frame-delayed GameMessages and
    compare per-frame checksums, checked headlessly by installed tests. Builds on 7a's state serialization and
    cross-process replay check; requires a recorded setup and command stream that
    reproduces the same state across runs, builds and clients, and a deterministic
    controller interface for batch AI suites (seeds, seat swaps, aggregate results).
-   Original save/replay formats and mixed stock/rsage multiplayer are out of scope (D32).
+   Original save/replay formats and mixed stock/rgenerals multiplayer are out of scope (D32).
 10. **Complete release:** the complete Zero Hour game with original presentation and
     gameplay. The reach inventories of 7a to 8 only show that stock content touches no
     unported module; milestone 10 measures depth inside ported modules. The installed

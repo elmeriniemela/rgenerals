@@ -32,8 +32,8 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Skirmish scripts, every faction's stock AI on every official map; victory conditions; batch AI suites | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
 | Live viewer: playable skirmish input, minimap, fog, audio, music | Subset | S, L | [VIEWER](VIEWER.md) |
 | Command bar; game shell (main menu, skirmish lobby, map select, score screen, honors); campaign and Challenge starts | Subset | D, L | [VIEWER](VIEWER.md#game-shell) |
-| rsage saves and replays (done) | Done | D, S, L | [VIEWER](VIEWER.md#saves) |
-| Lockstep network core between rsage peers (UDP); LAN lobby, direct connect, game options, lockstep games, chat and disconnect screen in the viewer | Subset | S, D, L | [NETWORK](NETWORK.md) |
+| rgenerals saves and replays (done) | Done | D, S, L | [VIEWER](VIEWER.md#saves) |
+| Lockstep network core between rgenerals peers (UDP); LAN lobby, direct connect, game options, lockstep games, chat and disconnect screen in the viewer | Subset | S, D, L | [NETWORK](NETWORK.md) |
 | W3D models, materials and animation | Subset | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and stock AI landmarks | Done | D, L | [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) |

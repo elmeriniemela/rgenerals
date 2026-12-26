@@ -2,11 +2,11 @@
 
 The first map checkpoint loads original installation content through the verified
 read-only VFS. CLI inspection and graphical viewing use the same production
-`rsage-assets::map` reader. Build from the repository root:
+`rgenerals-assets::map` reader. Build from the repository root:
 
 ```bash
 cargo build --release --locked
-./target/release/rsage --json assets map \
+./target/release/rgenerals --json assets map \
   'maps/tournament desert/tournament desert.map'
 ```
 
@@ -741,7 +741,7 @@ The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 Other maps' rendering has fewer installed checks than Tournament Desert's. `skirmish::map_backlogs` lists, for each official
 multiplayer map in MapCache.ini, what loading it with two AI players reaches that is
-not ported (`rsage_scenario::map_gaps`: map object modules, what they create, script
+not ported (`rgenerals_scenario::map_gaps`: map object modules, what they create, script
 conditions and actions) or why it does not start; a map's gameplay is complete when its
 list is empty. `skirmish::map_match_backlogs` then plays each of those maps: two
 Medium stock AIs (a faction pair rotated over the maps, starts 1 and 2) with the map
@@ -751,7 +751,7 @@ older map whose embedded skirmish sides lack its Side is not a skirmish AI and s
 idle, as in `Player::initFromDict` (GLA Toxin on Armored Fury, GLA Demolition on
 Scorched Earth).
 `skirmish::mission_backlogs` does the same for every Campaign.ini mission map loaded
-with its own sides (`rsage_scenario::mission_gaps`); Campaign.ini's demo mission map
+with its own sides (`rgenerals_scenario::mission_gaps`); Campaign.ini's demo mission map
 is not installed.
 
 ## Map world chunks
@@ -765,7 +765,7 @@ are counted, scripts are not loaded), WaypointsList v1 links and the WorldInfo D
 Dict keys resolve through the map's symbol table; all five value types are kept.
 
 ```bash
-target/release/rsage --json assets map \
+target/release/rgenerals --json assets map \
   'maps/tournament desert/tournament desert.map'   # summary.world inventory
 ```
 
@@ -837,7 +837,7 @@ terrain scenario: ground samples at object XY and terrain-only LOS between activ
 attack targets. Reports do not affect simulation checksums.
 
 ```bash
-target/release/rsage --json assets terrain \
+target/release/rgenerals --json assets terrain \
   'maps/tournament desert/tournament desert.map' --point 950 1350 \
   --ray 950 1350 200 1061.5 1350 200
 ```

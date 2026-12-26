@@ -1,0 +1,21 @@
+[package]
+name = "rgenerals-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "rgenerals"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rgenerals-assets = { path = "../rgenerals-assets" }
+rgenerals-compat = { path = "../rgenerals-compat" }
+
+rgenerals-sim = { path = "../rgenerals-sim" }
+
+rgenerals-scenario = { path = "../rgenerals-scenario" }

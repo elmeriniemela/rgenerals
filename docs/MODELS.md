@@ -12,7 +12,7 @@ beside a model's hierarchy and meshes, as in the
 multiple clips still reject.
 
 ```bash
-./target/release/rsage --json assets model \
+./target/release/rgenerals --json assets model \
   art/w3d/airngr_skn.w3d
 ```
 
@@ -245,7 +245,7 @@ and windowless GPU draw path. They do not assess the appearance.
 
 The local-integration test
 `w3d::material_inventory_tests::stock_material_inventory_reports_used_and_rejected_branches`
-in `rsage-assets` inventories every mesh-containing stock W3D file through VFS.
+in `rgenerals-assets` inventories every mesh-containing stock W3D file through VFS.
 It writes material metadata, model paths, texture recoveries and grouped load boundaries to
 `artifacts/w3d-material-inventory.json`, without copying model or texture bytes.
 Separate animation/hierarchy files and unreadable chunks are listed separately.
@@ -279,7 +279,7 @@ completion and reselection.
 
 ```bash
 # Sample selected poses headlessly (repeat --frame to batch samples):
-./target/release/rsage --json assets animation \
+./target/release/rgenerals --json assets animation \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
 ```
 
@@ -471,7 +471,7 @@ A civilian police car's W3DPoliceCarDraw holds its clip at `m_curFrame`. That fr
 starts at a client-random 0..10 and advances a quarter frame per draw, wrapping at
 the clip's end. An owned dynamic light eight above the car takes the frame's color
 over a 3..20 far attenuation range. When the car goes, the light fades over five
-frames. The original's ambient is half its diffuse; rsage's lights have one color
+frames. The original's ambient is half its diffuse; rgenerals's lights have one color
 (`installed_team_preparation::stock_police_car_flashes_its_light`, local
 integration). The chassis pitch, roll and height are the
 [client physics xform](VIEWER.md#playing). Civilian and convoy trucks (BigRig,
@@ -601,7 +601,7 @@ turned by the drawable's transform, physics xform included. The Technical's
 gunner and gun sit on the truck's Dum_Turret this way, and their muzzle bones
 carry the offset (local integration
 `stock_technical_gunner_module_attaches_to_the_turret_bone`). The original
-caches the offset once per module data from its public bones; rsage finds any
+caches the offset once per module data from its public bones; rgenerals finds any
 bone by name. Condition-specific and alternate turret bones remain boundaries. Shared bindings
 also consume [transport/rappel](TRANSPORT.md#lifecycle) and
 [parachute](AIRCRAFT.md#payload-delivery) conditions. Cliff-climbing/rappelling

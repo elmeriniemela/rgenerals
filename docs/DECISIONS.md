@@ -7,7 +7,7 @@
   handling, and separate logic/client/audio streams are kept as ported. CRC here is
   rotating-add, not CRC32. Keep a 30 Hz authoritative clock.
 
-- **D4 — Scoped numeric evidence.** `rsage-compat`'s pinned primitive values cover
+- **D4 — Scoped numeric evidence.** `rgenerals-compat`'s pinned primitive values cover
   selected finite RNG ranges, scalar parsing and named conversions. Bit-based WWMath
   shift behavior models x86 shift counts; it is not assumed to be portable C++
   semantics. x87 extended precision and Windows CRT edge cases are not goals (D32).
@@ -61,7 +61,7 @@
 - **D27 — BaseType fast conversions are not ceil/floor.** `REAL_TO_INT_CEIL`/
   `REAL_TO_INT_FLOOR`/`FAST_REAL_FLOOR` add or subtract `almost1` (1 − 2⁻²⁴) and
   bit-truncate. Under setFPMode (PC_24, RC_NEAR) exact integers n ≥ 1 ceil to n + 1
-  and exact negative integers floor to n − 1. `rsage-compat::numeric` ports them;
+  and exact negative integers floor to n − 1. `rgenerals-compat::numeric` ports them;
   ported code never substitutes `ceilf`/`floorf`. [FOUNDATION](DEFINITIONS.md#compatibility-foundation-evidence) owns the pinned values.
 
 - **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
@@ -91,27 +91,27 @@
   still follow the source closely (rules, formulas, timings, update order, AI
   decisions), because that is the cheapest way to the same feel. Exact random draw
   counts, x87 rounding, the original CRC/xfer format, original replay/save formats
-  and mixed stock/rsage multiplayer are not goals, and no end-to-end executable
-  oracle is built. rsage stays deterministic with itself for its own replays and
+  and mixed stock/rgenerals multiplayer are not goals, and no end-to-end executable
+  oracle is built. rgenerals stays deterministic with itself for its own replays and
   multiplayer. Existing exact ports (D3, D4, D24, D27) stay but need no extension.
 
 - **D35 — Gameplay checks are installed tests.** The only scenario files are the
   playable skirmishes (`scenarios/skirmish-play*.json`). Gameplay is checked in
-  `rsage-scenario`'s installed tests: `common::play` builds the stock-data world
+  `rgenerals-scenario`'s installed tests: `common::play` builds the stock-data world
   inline on Tournament Desert, runs it to its last expectation and fails with the
   observed state of each expectation that does not hold. The gameplay modules group
   the tests by subsystem and pin only fully ported outcomes that later ports will not
   move ([WORKFLOW](WORKFLOW.md#compact-diagnostics-and-gameplay-tests)). Neither the
-  viewer nor `rsage sim run` checks expectations. No test loads `scenarios/*.json`,
+  viewer nor `rgenerals sim run` checks expectations. No test loads `scenarios/*.json`,
   apart from the viewer's skirmish preparation test.
 
 - **D36 — Commit messages are the change log.** NEXT holds only the following task
   (rewritten when it changes), and no document tracks finished work or review state.
 
-- **D37 — rsage pins its own determinism.** There are no C++ oracles or recorded
-  vectors. Simulation transcendental math goes through `rsage-compat::numeric`
+- **D37 — rgenerals pins its own determinism.** There are no C++ oracles or recorded
+  vectors. Simulation transcendental math goes through `rgenerals-compat::numeric`
   (binary64 libm rounded once), and clippy forbids the host methods outside the
-  viewer, so every host computes the same state. `rsage-compat`'s pinned values (RNG
+  viewer, so every host computes the same state. `rgenerals-compat`'s pinned values (RNG
   streams, CRC and XferCRC, x87 conversions, INI scanning, trig bits) fix the
   primitives replays depend on, and
   `skirmish::skirmish_is_deterministic_across_runs_and_saves` checks that a stock AI

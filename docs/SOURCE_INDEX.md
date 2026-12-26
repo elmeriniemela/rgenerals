@@ -3,7 +3,7 @@
 Original files live under `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code` (a pinned
 submodule; [README](README.md) shows how to fetch it). Find a file with
 `rg --no-ignore --files assets/CnC_Generals_Zero_Hour | rg <File>`, then read only the
-symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
+symbols the owning doc names. Rust paths are relative to `crates/rgenerals-`.
 
 | Subsystem | Original files | Rust | Doc |
 |---|---|---|---|

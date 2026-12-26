@@ -1,0 +1,24 @@
+[package]
+name = "rgenerals-viewer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+rgenerals-scenario = { path = "../rgenerals-scenario" }
+rgenerals-sim = { path = "../rgenerals-sim" }
+clap.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+winit = "0.30.13"
+wgpu = { version = "29.0.4", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
+pollster = "0.4"
+bytemuck = { version = "1.25", features = ["derive"] }
+rgenerals-assets = { path = "../rgenerals-assets" }
+ab_glyph = "0.2.32"
+rodio = { version = "0.22", default-features = false, features = ["playback", "wav", "symphonia-adpcm", "mp3"] }
+jiff = "0.2"
+
+[dev-dependencies]
+naga = { version = "29.0.4", features = ["wgsl-in"] }

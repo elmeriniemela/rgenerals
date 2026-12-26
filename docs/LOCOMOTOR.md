@@ -74,7 +74,7 @@ The provider assumes legal terrain; it does not certify a route is passable.
 
 The constructor, controller/wrapper/turn/limit, forward-speed/scrub and physics
 methods are ported from the source; unsupported services are explicit boundaries.
-Yaw uses portable `rsage-compat::numeric::atan2` (binary64 libm, rounded once): host
+Yaw uses portable `rgenerals-compat::numeric::atan2` (binary64 libm, rounded once): host
 `atan2f` implementations differ by an ULP even on a first infantry turn, which would
 split replays between machines; a focused test pins the bits, signed zero and
 quadrants. The autonomous duel runs through

@@ -1,10 +1,10 @@
 # Object and module foundation
 
-Scenarios are schema-2 object worlds on `rsage_sim::objects::World`.
+Scenarios are schema-2 object worlds on `rgenerals_sim::objects::World`.
 
 ## Object factory
 
-`rsage-scenario` `factory.rs` builds simulation templates from the stock catalog
+`rgenerals-scenario` `factory.rs` builds simulation templates from the stock catalog
 ([DEFINITIONS](DEFINITIONS.md)) in `Object::Object` order:
 - **Helpers come first:** SMC; status and subdual damage unless there is an
   `InactiveBody`; repulsor when AIData enables it and the object is
@@ -63,7 +63,7 @@ and consumes the original offset draw, including stub AI subclasses. Not ported:
 - client Drawable construction (e.g. `W3DPoliceCarDraw`'s client random draw);
 - upgrades given in constructors.
 
-`rsage sim factory` creates all 2,115 stock templates in one world
+`rgenerals sim factory` creates all 2,115 stock templates in one world
 and reports ported and stub counts per module type; delegated and client-only
 modules count as ported.
 
@@ -146,7 +146,7 @@ reads exercise retained archive handles with synchronized seek/read cursors.
 Evidence is synthetic/source-derived/local integration,
 **not stock-executable verification or full original AI/module/draw parity**.
 
-The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/movement
+The checksum schema `rgenerals-object-world-state-v4` (spatial/physics/locomotor/movement
 variants v2) is a diagnostic binary word CRC, not retail snapshot compatibility.
 It covers configuration, module identities, scheduler, RNG, objects, messages,
 selections/group IDs, outer AI, skirmish economy queues/timers, authored team instances/condition copies,
@@ -304,7 +304,7 @@ The original resident update heap orders every module update in the object world
 
 ### Implemented source behavior
 
-`rsage-sim::scheduler` owns stable module slots, packed priorities, heap indices,
+`rgenerals-sim::scheduler` owns stable module slots, packed priorities, heap indices,
 resident heap order and the current update handle. Priorities use unsigned
 `(min(frame, 0x3fffffff) << 2) | phase`; Initial, Physics, Normal and Final phases
 are ordered before comparing equal-frame modules. Constructor priority is zero;

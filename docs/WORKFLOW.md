@@ -12,8 +12,8 @@ Use the `checked` profile (optimized, with debug assertions and overflow checks)
 
 ```bash
 cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exact
-cargo test --profile checked --locked -p rsage-scenario --test installed <full_test_path> -- --exact
-cargo test --profile checked --locked -p rsage-sim --test sim <full_test_path> -- --exact
+cargo test --profile checked --locked -p rgenerals-scenario --test installed <full_test_path> -- --exact
+cargo test --profile checked --locked -p rgenerals-sim --test sim <full_test_path> -- --exact
 ```
 
 Confirm each command runs the intended test; zero selected tests is not validation.
@@ -30,14 +30,14 @@ Agents never run the whole `installed` binary. Until CI runs with game data,
 the user runs it when reviewing a batch of commits:
 
 ```bash
-cargo test --profile checked --locked -p rsage-scenario --test installed
+cargo test --profile checked --locked -p rgenerals-scenario --test installed
 ```
 
 For documentation-only edits, run these individual checks:
 
 ```bash
-cargo test --profile checked --locked -p rsage-compat --test reference docs::documents_live_in_docs_and_local_links_resolve -- --exact
-cargo test --profile checked --locked -p rsage-compat --test reference docs::status_and_next_stay_brief_and_linked -- --exact
+cargo test --profile checked --locked -p rgenerals-compat --test reference docs::documents_live_in_docs_and_local_links_resolve -- --exact
+cargo test --profile checked --locked -p rgenerals-compat --test reference docs::status_and_next_stay_brief_and_linked -- --exact
 ```
 
 ## Compact diagnostics and gameplay tests
@@ -50,17 +50,17 @@ when the task ends.
 Query terrain before placing buildings; underground buildings block LOS:
 
 ```bash
-cargo run --profile checked -p rsage-cli -- assets terrain 'maps/tournament desert/tournament desert.map' --point 600 500
+cargo run --profile checked -p rgenerals-cli -- assets terrain 'maps/tournament desert/tournament desert.map' --point 600 500
 ```
 
-Add gameplay tests to the matching `crates/rsage-scenario/tests/installed/` module.
+Add gameplay tests to the matching `crates/rgenerals-scenario/tests/installed/` module.
 Use `play` (`tests/common/mod.rs`) with a small inline world, recorded messages and
 short, tick-anchored expectations. Failures report observed state.
 
 Assert stable, fully ported outcomes: ownership, containment, money, power,
 construction, queues, experience and deaths with tick slack. Avoid intermediate
 movement, transient altitudes, exact fight health/shot counts and unfinished AI
-outcomes. Determinism is rsage's own (D37).
+outcomes. Determinism is rgenerals's own (D37).
 
 A failure must mean a regression, never an intended change elsewhere. Pin an exact
 number only when the original source or INI fixes it (one hit's damage, a rate from
@@ -86,7 +86,7 @@ The playable skirmishes (`scenarios/skirmish-play*.json`) launch the viewer; age
 never run this launch. Controls: [VIEWER](VIEWER.md).
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+cargo run --release -p rgenerals-viewer -- scenarios/skirmish-play-usa.json
 ```
 
 ## Work cadence

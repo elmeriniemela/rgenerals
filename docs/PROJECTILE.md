@@ -25,7 +25,7 @@ pristine bones. A firing state with its own model launches from that model's one
 as the Scud Storm's raised missiles do (`abilities::gla_scud_storm`). Infantry aim
 from their weapon pose, so a Chemical rebel's toxin stream leaves its muzzle toward
 its target (`combat::chem_rebel_sprays_toxin_at_its_target`). The original reads the
-drawable's current state at each shot; rsage fixes the firing state's pose. A
+drawable's current state at each shot; rgenerals fixes the firing state's pose. A
 condition state keyed only by weapon set conditions (WEAPONSET_* and RIDER*, set with
 the weapon set flags) or the body damage (DAMAGED, REALLYDAMAGED) carries its own
 model, turret, launch bones and barrel count; like `parseConditionState` it starts as
