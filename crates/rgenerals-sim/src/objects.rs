@@ -8110,7 +8110,18 @@ impl World {
                 if let Some(group) = group
                     && group.len() == 1
                 {
+                    let known = self.templates.iter().any(|t| t.name == unit);
                     self.construct(group[0], &unit, position, angle);
+                    // GameLogicDispatch: the PlaceBuilding sound at the constructor,
+                    // whether or not the build went ahead.
+                    if known {
+                        self.sound(
+                            group[0],
+                            SoundSource::Named("PlaceBuilding".into()),
+                            None,
+                            None,
+                        );
+                    }
                 }
             }
             Message::PurchaseScience { science } => self.purchase_science(player, &science),

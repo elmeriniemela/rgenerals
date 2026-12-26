@@ -167,8 +167,13 @@ pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bo
                 } => (*object, source, Some(*on)),
                 _ => continue,
             };
-            if let SoundSource::Module { field, .. } | SoundSource::PerUnit(field) = source {
-                let key = (object, *field);
+            let field = match source {
+                SoundSource::Module { field, .. } | SoundSource::PerUnit(field) => *field,
+                SoundSource::Named(name) => name.as_str(),
+                _ => continue,
+            };
+            {
+                let key = (object, field.to_owned());
                 let audible = match on {
                     Some(true) => {
                         active.insert(key);
@@ -178,7 +183,7 @@ pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bo
                     None => true,
                 };
                 if audible {
-                    sounds.push((tick, object, (*field).to_owned(), on));
+                    sounds.push((tick, object, field.to_owned(), on));
                 }
             }
         }

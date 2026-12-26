@@ -628,6 +628,39 @@ fn script_fires_frenzy_at_the_nearest_battlemaster() {
     }));
 }
 
+/// Placing a building plays PlaceBuilding at the dozer, even when the site is refused
+/// (GameLogicDispatch's MSG_DOZER_CONSTRUCT).
+#[test]
+fn placing_a_building_plays_its_sound() {
+    if crate::common::vfs().is_none() {
+        return;
+    }
+    let sounds = crate::common::play_sounds(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, "AmericaVehicleDozer", [350.0, 500.0, 60.0]],
+            [1000, "SupplyPileSmall", [900.0, 500.0, 0.0]],
+            [50, 1, "AmericaInfantryRanger", [750.0, 650.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [30, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [600, 500, 0.0], "angle": 0}],
+            [600, 1, {"type": "dozer_construct", "unit": "AmericaSupplyCenter", "position": [820.0, 500.0, 0.0], "angle": 0}],
+        ],
+        "expect": [
+            {"tick": 601, "object": 1, "see": "The supply center beside the pile is refused", "money": 8200},
+        ],
+    }));
+    let placed: Vec<_> = sounds.iter().filter(|s| s.2 == "PlaceBuilding").collect();
+    assert_eq!(
+        placed,
+        [
+            &(31, 1, "PlaceBuilding".into(), None),
+            &(601, 1, "PlaceBuilding".into(), None)
+        ]
+    );
+}
+
 /// A Strategy Center adopts Hold the Line (double health after the 7 s transition), then
 /// switches through Bombardment and Search and Destroy before returning to Hold the Line.
 #[test]
