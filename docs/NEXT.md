@@ -7,13 +7,12 @@ definitions' fields that no port reads, and is the next measure.
 
 ## Outcome
 
-- The remaining gameplay entries ported: WaterSet's sky and water textures and
-  scrolling, DynamicGameLOD's frame-rate levels and skip masks, the shroud and fog
-  levels (ShroudColor, ShroudAlpha, FogAlpha, ClearAlpha; the client's FOG_* values
-  differ from stock), ForceModelsToFollowTimeOfDay/Weather and Terrain BlendEdges.
-- The rest exempt with the source that shows they change nothing (audio device
-  settings, network history lengths, renderer toggles), or listed in `HARD_CODED`
-  when the port keeps the stock value as a constant.
+- The remaining entries ported: DynamicGameLOD's frame-rate levels and skip masks,
+  the field particle cap (MaxFieldParticleCount, with view-box culling), the
+  render frame limit (UseFPSLimit, FramesPerSecondLimit) and the network metrics
+  (the history lengths, NetworkRunAheadMetricsTime, NetworkKeepAliveDelay against
+  network.rs KEEP_ALIVE_MS).
+- Each one that proves unreachable goes to `EXEMPT` with its source.
 
 ## First reads
 

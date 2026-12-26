@@ -995,14 +995,38 @@ pub struct Fog {
     pub inv: f32,
     /// W3DShroud's border level (`setBorderShroudLevel`).
     border: u8,
+    /// GameData ShroudAlpha, FogAlpha and ClearAlpha, W3DDisplay::setShroudLevel's
+    /// levels for shrouded, fogged and clear cells; `m_boderShroudLevel` starts at the
+    /// shrouded one.
+    pub levels: [u8; 3],
     revision: u32,
     tick: u32,
 }
+/// The level that leaves the terrain undarkened (no shroud grid, or revealed).
 pub(crate) const FOG_CLEAR: u8 = 255;
-pub(crate) const FOG_FOGGED: u8 = 140;
-/// The shrouded level, which is also W3DShroud's border level: `m_boderShroudLevel`
-/// starts at GameData ShroudAlpha, the same level as a shrouded cell.
-const FOG_SHROUDED: u8 = 18;
+impl Fog {
+    /// The stock GameData's levels, unless it sets others.
+    pub fn levels(catalog: &rgenerals_assets::data::Catalog) -> [u8; 3] {
+        let level = |token, default| {
+            (catalog.of_kind("GameData").flat_map(|b| &b.fields))
+                .filter(|e| e.token == token)
+                .last()
+                .and_then(|e| crate::particles::reals(&e.value).first().copied())
+                .map_or(default, |v| v.clamp(0.0, 255.0) as u8)
+        };
+        // W3DShroud::setShroudLevel raises every level to at least ShroudAlpha.
+        let shrouded = level("ShroudAlpha", 0);
+        [
+            shrouded,
+            level("FogAlpha", 127).max(shrouded),
+            level("ClearAlpha", 255).max(shrouded),
+        ]
+    }
+    /// W3DScene's foggedLightFrac: FogAlpha over ClearAlpha.
+    pub fn fogged_light(&self) -> f32 {
+        f32::from(self.levels[1]) / f32::from(self.levels[2].max(1))
+    }
+}
 impl Default for Fog {
     fn default() -> Self {
         Self {
@@ -1011,7 +1035,8 @@ impl Default for Fog {
             capacity: [1, 1],
             lo: [0.0, 0.0],
             inv: 0.0,
-            border: FOG_SHROUDED,
+            border: 0,
+            levels: [0, 127, 255],
             revision: 0,
             tick: u32::MAX,
         }
@@ -1265,15 +1290,16 @@ impl View {
         if self.fog.tick != u32::MAX && tick.abs_diff(self.fog.tick) < 8 {
             return;
         }
+        let levels = self.fog.levels;
         let mut pixels = Vec::with_capacity((counts[0] * counts[1]) as usize);
         for y in 0..counts[1] {
             for x in 0..counts[0] {
                 pixels.push(match shroud.filter(|_| !self.reveal) {
                     None => FOG_CLEAR,
                     Some((shroud, local)) => match shroud.status(local, [x, y]) {
-                        rgenerals_sim::shroud::Status::Clear => FOG_CLEAR,
-                        rgenerals_sim::shroud::Status::Fogged => FOG_FOGGED,
-                        rgenerals_sim::shroud::Status::Shrouded => FOG_SHROUDED,
+                        rgenerals_sim::shroud::Status::Clear => levels[2],
+                        rgenerals_sim::shroud::Status::Fogged => levels[1],
+                        rgenerals_sim::shroud::Status::Shrouded => levels[0],
                     },
                 });
             }
@@ -1291,10 +1317,11 @@ impl View {
             lo,
             inv,
             border: if border == Some(false) {
-                FOG_CLEAR
+                levels[2]
             } else {
-                FOG_SHROUDED
+                levels[0]
             },
+            levels,
             revision: self.fog.revision.wrapping_add(1),
             tick,
         };
@@ -2846,9 +2873,10 @@ impl View {
     ) {
         let globals = lights(&self.map.terrain);
         let mut fogged = globals;
+        let fraction = self.fog.fogged_light();
         for light in &mut fogged[7..11] {
             for color in &mut light[..3] {
-                *color *= f32::from(FOG_FOGGED) / f32::from(FOG_CLEAR);
+                *color *= fraction;
             }
         }
         let dynamic = player
@@ -3062,7 +3090,7 @@ impl View {
                 && core.shroud_status(local, [p[0], p[1]])
                     == Some(rgenerals_sim::shroud::Status::Fogged)
             {
-                color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
+                color = color.map(|c| c * self.fog.fogged_light());
             }
             // The stealth look's opacity and heat vision pass (none for a ghost).
             let look = if ghost.is_none() {
@@ -5389,17 +5417,14 @@ mod tests {
     #[test]
     fn fog_border_texels_are_shrouded_outside_the_cells() {
         let fog = Fog {
-            pixels: vec![FOG_CLEAR, FOG_FOGGED],
+            pixels: vec![255, 127],
             counts: [2, 1],
             lo: [100.0, 200.0],
             inv: 1.0 / 40.0,
             ..Fog::default()
         };
-        let s = FOG_SHROUDED;
-        assert_eq!(
-            padded_fog(&fog),
-            [s, s, s, s, s, FOG_CLEAR, FOG_FOGGED, s, s, s, s, s]
-        );
+        let s = 0;
+        assert_eq!(padded_fog(&fog), [s, s, s, s, s, 255, 127, s, s, s, s, s]);
         let t = fog_transform(&fog);
         let uv = |x: f32, y: f32| [(x - t[0]) * t[2], (y - t[1]) * t[3]];
         // The first cell's centre lands on texel (1, 1)'s centre.
@@ -5412,7 +5437,7 @@ mod tests {
         };
         assert_eq!(
             padded_fog(&small),
-            [s, s, s, s, s, s, FOG_CLEAR, FOG_FOGGED, s, s, s, s, s, s, s]
+            [s, s, s, s, s, s, 255, 127, s, s, s, s, s, s, s]
         );
         let t = fog_transform(&small);
         assert!(((120.0 - t[0]) * t[2] - 1.5 / 5.0).abs() < 1e-6);

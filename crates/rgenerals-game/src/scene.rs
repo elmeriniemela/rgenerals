@@ -4920,10 +4920,13 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
         let mut shroud = vec![0u8; (CELLS * CELLS) as usize];
         for sy in 0..fog.counts[1] {
             for sx in 0..fog.counts[0] {
-                let alpha = match fog.pixels[(sy * fog.counts[0] + sx) as usize] {
-                    crate::terrain::FOG_CLEAR => 0,
-                    crate::terrain::FOG_FOGGED => 127,
-                    _ => 255,
+                let level = fog.pixels[(sy * fog.counts[0] + sx) as usize];
+                let alpha = if level == fog.levels[2] {
+                    0
+                } else if level == fog.levels[1] {
+                    127
+                } else {
+                    255
                 };
                 let corner = |i: u32, j: u32| {
                     r.world_to_radar([

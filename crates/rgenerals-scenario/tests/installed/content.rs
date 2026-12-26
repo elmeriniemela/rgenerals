@@ -282,6 +282,26 @@ const HARD_CODED: &[(&str, &str)] = &[
         "InGameUI::DrawRMBScrollAnchor",
         "No in stock; the client never draws the anchor",
     ),
+    (
+        "PlayerTemplate::IsObserver",
+        "lobby.rs: observers take FactionObserver, the one template that sets it",
+    ),
+    (
+        "GameData::ShroudColor",
+        "terrain.rs: the single-channel shroud texture is the stock white",
+    ),
+    (
+        "GameData::ForceModelsToFollowTimeOfDay",
+        "draw_state.rs: NIGHT is always set at night (Object.cpp:2995)",
+    ),
+    (
+        "GameData::ForceModelsToFollowWeather",
+        "draw_state.rs: SNOW is always set on snowy maps (Object.cpp:3000)",
+    ),
+    (
+        "GameData::Use3WayTerrainBlends",
+        "terrain.rs: the extra (three-way) blends always draw",
+    ),
 ];
 
 /// Stock-set fields that change nothing in the original's stock play, with the source
@@ -788,6 +808,67 @@ const EXEMPT: &[(&str, &str)] = &[
         "GameLOD.cpp: benchmark recommendations for the options screen",
     ),
     ("Language::NativeDebugDisplay", "the debug display font"),
+    (
+        "Animation::NumberImages",
+        "Anim2D.cpp: sizes the frame array; every stock animation lists that many Images",
+    ),
+    ("WebpageURL::URL", "the GameSpy browser only"),
+    (
+        "WaterSet::*",
+        "W3DWater.cpp: with WaterType 0 only DiffuseColor is read; the rest feed the reflection, sea shader and vertex water grid paths",
+    ),
+    (
+        "StaticGameLOD::StreamCount",
+        "GameLOD.cpp:514: its use is commented out",
+    ),
+    (
+        "AudioSettings::AudioFootprintInBytes",
+        "MilesAudioManager's cache size",
+    ),
+    ("AudioSettings::Default2DSpeakerType", "Miles device setup"),
+    ("AudioSettings::Default3DSpeakerType", "Miles device setup"),
+    ("AudioSettings::OutputBits", "Miles device setup"),
+    ("AudioSettings::OutputChannels", "Miles device setup"),
+    ("AudioSettings::OutputRate", "Miles device setup"),
+    ("AudioSettings::Preferred3DHW*", "Miles 3D provider choice"),
+    ("AudioSettings::Preferred3DSW", "Miles 3D provider choice"),
+    (
+        "AudioSettings::UseDigital",
+        "Yes in stock: Miles digital output",
+    ),
+    ("AudioSettings::UseMidi", "No in stock"),
+    (
+        "GameData::UseTrees",
+        "GameLOD.cpp:359 overwrites it from the options' tree setting",
+    ),
+    (
+        "Terrain::BlendEdges",
+        "TerrainTypes.cpp: copied for WorldBuilder; maps store each tile's custom edge",
+    ),
+    (
+        "Language::UnicodeFontName",
+        "W3DGameFont: a fallback for glyphs the font lacks",
+    ),
+    (
+        "GameData::DrawSkyBox",
+        "W3DDisplay.cpp:866 clears it at startup; only the scripts' doSkyBoxSet draws the sky box",
+    ),
+    (
+        "GameData::UseCloudPlane",
+        "W3DWater.cpp:1684: the cloud layer draws only in the WaterType 2 sea shader",
+    ),
+    (
+        "Mouse::OrthoCamera",
+        "W3DMouse: only for 3D cursor models, which no stock cursor has",
+    ),
+    (
+        "AudioSettings::StreamCount",
+        "MilesAudioManager: only the debug audio listing reads getNumStreams",
+    ),
+    (
+        "GameData::MaxLineBuildObjects",
+        "InGameUI line placement: no stock command set holds a LINEBUILD wall button",
+    ),
 ];
 
 const FIELD_BACKLOGS: &str = r"
@@ -841,58 +922,17 @@ fn definition_field_backlogs() {
 }
 
 const DEFINITION_BACKLOGS: &str = r"
-  14 Animation::NumberImages
-   6 WebpageURL::URL
    4 DynamicGameLOD::DebrisSkipMask
    4 DynamicGameLOD::MinimumFPS
    4 DynamicGameLOD::ParticleSkipMask
-   4 WaterSet::SkyTexelsPerUnit
-   4 WaterSet::SkyTexture
-   4 WaterSet::TransparentDiffuseColor
-   4 WaterSet::UScrollPerMS
-   4 WaterSet::VScrollPerMS
-   4 WaterSet::Vertex00Color
-   4 WaterSet::Vertex01Color
-   4 WaterSet::Vertex10Color
-   4 WaterSet::Vertex11Color
-   4 WaterSet::WaterRepeatCount
-   4 WaterSet::WaterTexture
-   3 StaticGameLOD::StreamCount
-   1 AudioSettings::AudioFootprintInBytes
-   1 AudioSettings::Default2DSpeakerType
-   1 AudioSettings::Default3DSpeakerType
-   1 AudioSettings::OutputBits
-   1 AudioSettings::OutputChannels
-   1 AudioSettings::OutputRate
-   1 AudioSettings::Preferred3DHW1
-   1 AudioSettings::Preferred3DHW2
-   1 AudioSettings::Preferred3DSW
-   1 AudioSettings::StreamCount
-   1 AudioSettings::UseDigital
-   1 AudioSettings::UseMidi
-   1 GameData::ClearAlpha
-   1 GameData::DrawSkyBox
-   1 GameData::FogAlpha
-   1 GameData::ForceModelsToFollowTimeOfDay
-   1 GameData::ForceModelsToFollowWeather
    1 GameData::FramesPerSecondLimit
    1 GameData::MaxFieldParticleCount
-   1 GameData::MaxLineBuildObjects
    1 GameData::NetworkCushionHistoryLength
    1 GameData::NetworkFPSHistoryLength
    1 GameData::NetworkKeepAliveDelay
    1 GameData::NetworkLatencyHistoryLength
    1 GameData::NetworkRunAheadMetricsTime
-   1 GameData::ShroudAlpha
-   1 GameData::ShroudColor
-   1 GameData::Use3WayTerrainBlends
-   1 GameData::UseCloudPlane
    1 GameData::UseFPSLimit
-   1 GameData::UseTrees
-   1 Language::UnicodeFontName
-   1 Mouse::OrthoCamera
-   1 PlayerTemplate::IsObserver
-   1 Terrain::BlendEdges
 ";
 
 /// Source-derived DeliverPayloadAIUpdate VisibleDropBoneBaseName: the A-10 Missile

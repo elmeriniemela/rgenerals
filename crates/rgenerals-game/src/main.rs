@@ -3667,6 +3667,7 @@ fn present_value(
     let overrides = water::map_overrides(vfs, &terrain.map.path);
     terrain.water = water::Water::load(&catalog, &overrides, vfs, &terrain.map.terrain);
     terrain.sky_box = water::sky_box(&catalog, &overrides, vfs);
+    terrain.fog.levels = terrain::Fog::levels(&catalog);
     terrain.bridges = bridge_meshes(&catalog, vfs, &terrain.map.terrain, &ground);
 
     terrain.decals = decal::kinds(&catalog, &player.templates, &mut |model| {

@@ -176,7 +176,6 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
   VoiceCrush (stock CommandMap comments the binding out).
 - Camera culling of off-screen emitters, the predictive particle LOD, the field
   particle cap (MaxFieldParticleCount) and DynamicGameLOD's frame-rate levels.
-- Line-built structures (MaxLineBuildObjects; no stock command set holds the wall buttons).
 - The camera's field of view and edge constraint are approximations of W3D's.
 
 ## Frame cost
