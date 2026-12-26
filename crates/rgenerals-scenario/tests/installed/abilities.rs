@@ -964,6 +964,8 @@ fn ranger_captures_an_oil_derrick() {
         ],
         "expect": [
             {"tick": 2555, "object": 4, "see": "The neutral derrick pays nobody", "player": 1000},
+            {"tick": 2555, "object": 4, "see": "and shows no CAPTURED state", "flags": []},
+            {"tick": 2560, "object": 4, "see": "Its new owner shows the CAPTURED state", "flags": ["CAPTURED"]},
             {"tick": 2555, "object": 1, "see": "Player 1 paid for the capture upgrade", "money": 4000},
             {"tick": 2556, "object": 4, "see": "The Ranger captured the derrick", "player": 1},
             {"tick": 2556, "object": 1, "see": "The capture bonus is paid at once", "money": 5000},

@@ -123,6 +123,10 @@ pub struct Turret {
     sweep_until: u32,
     /// `m_positiveSweep`.
     positive_sweep: bool,
+    /// MODELCONDITION_TURRET_ROTATE: `friend_turnTowardsAngle`'s last call stepped
+    /// short of its goal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rotating: bool,
 }
 
 struct Bound<'a> {
@@ -130,6 +134,7 @@ struct Bound<'a> {
     /// friend_isSweepEnabled: a shot within ENABLE_SWEEP_FRAME_COUNT frames.
     sweep_enabled: bool,
     positive_sweep: &'a mut bool,
+    rotating: &'a mut bool,
     angle: &'a mut f32,
     pitch: &'a mut f32,
     next_idle_scan: &'a mut u32,
@@ -209,6 +214,7 @@ impl Bound<'_> {
             self.turning = true;
             original - turn_rate
         };
+        *self.rotating = difference.abs() >= turn_rate;
         *self.angle = normalize(actual);
         (*self.angle - desired).abs() <= threshold
     }
@@ -458,6 +464,7 @@ impl Turret {
             sound: false,
             sweep_until: 0,
             positive_sweep: true,
+            rotating: false,
         };
         turret.bind(now, rng, None, now, |machine, bound| {
             machine.initialize(now, bound)
@@ -479,6 +486,7 @@ impl Turret {
                 data: self.data,
                 sweep_enabled: self.sweep_until != 0 && self.sweep_until > now,
                 positive_sweep: &mut self.positive_sweep,
+                rotating: &mut self.rotating,
                 angle: &mut self.angle,
                 pitch: &mut self.pitch,
                 next_idle_scan: &mut self.next_idle_scan,
@@ -581,6 +589,10 @@ impl Turret {
     /// Whether the TurretMoveLoop plays (`startRotOrPitchSound`).
     pub fn sound(&self) -> bool {
         self.sound
+    }
+    /// MODELCONDITION_TURRET_ROTATE.
+    pub fn rotating(&self) -> bool {
+        self.rotating
     }
     /// `TurretAI::recenterTurret`.
     pub fn recenter(&mut self, now: u32, next_mood_check: u32, rng: &mut Random) {
@@ -687,6 +699,9 @@ mod tests {
         let mut first_shot = None;
         for tick in 1..45 {
             let (_, shot, _) = turret.update(tick, &mut rng, Some(ready(PI * 0.5)), 60);
+            if tick == 2 {
+                assert!(turret.rotating(), "TURRET_ROTATE while turning");
+            }
             if shot.is_some() {
                 first_shot = Some(tick);
                 break;
@@ -711,6 +726,7 @@ mod tests {
         }
         assert_eq!(turret.snapshot().machine.current, Some(IDLE));
         assert_eq!(turret.snapshot().angle, 0.0);
+        assert!(!turret.rotating(), "cleared once it snaps onto its goal");
     }
 
     /// TurretAIAimTurretState::update with TurretFireAngleSweep (the Ambulance's 25

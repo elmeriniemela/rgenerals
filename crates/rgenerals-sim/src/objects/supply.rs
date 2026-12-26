@@ -198,6 +198,26 @@ impl World {
         if o.conditions.attacking {
             flags.push("ATTACKING");
         }
+        if o.ai.as_ref().is_some_and(Ai::turret_rotating) {
+            flags.push("TURRET_ROTATE");
+        }
+        // TechBuildingBehavior::update: owned by a playable side.
+        // A neutral or civilian map side without a playable record is not.
+        let playable = if o.actor.player < MAP_PLAYER_BASE {
+            self.playable_side(o.actor.player)
+        } else {
+            self.players
+                .as_ref()
+                .and_then(|r| r.player(o.actor.player))
+                .is_some_and(|p| p.playable)
+        };
+        if playable
+            && o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::TechBuilding { .. }))
+        {
+            flags.push("CAPTURED");
+        }
         // SalvageCrateCollide's armor model conditions, set with the armor set flags.
         for flag in Self::salvage_armor_flags(o) {
             flags.push(flag);

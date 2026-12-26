@@ -902,8 +902,8 @@ pub enum ModuleData {
         clip_size: i32,
         weapon_slot: usize,
     },
-    /// TechBuildingBehavior: its update only sets the CAPTURED model condition and
-    /// pulse FX (client side); dying returns the building to the neutral player.
+    /// TechBuildingBehavior: CAPTURED while a playable side owns it (`model_flags`;
+    /// no stock building sets PulseFX); dying returns it to the neutral player.
     TechBuilding {
         tag: String,
     },

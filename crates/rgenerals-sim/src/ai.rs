@@ -2875,6 +2875,10 @@ impl Ai {
     pub fn turret_sound(&self) -> bool {
         self.turrets.iter().any(Turret::sound)
     }
+    /// MODELCONDITION_TURRET_ROTATE, set by any turret.
+    pub fn turret_rotating(&self) -> bool {
+        self.turrets.iter().any(Turret::rotating)
+    }
     /// LANDING_IN_PROGRESS, for a JetAIUpdate.
     pub fn jet_landing(&self) -> Option<bool> {
         self.s.jet.as_ref().map(|j| j.landing)
