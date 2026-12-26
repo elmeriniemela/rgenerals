@@ -38,6 +38,8 @@ pub struct Campaign {
     pub challenge: bool,
     /// `CampaignNameLabel`: the mission save description's campaign name.
     pub label: String,
+    /// `FinalVictoryMovie`: what the score screen plays once the last mission is won.
+    pub final_movie: String,
 }
 impl Campaign {
     /// Campaign::getNextMission: the first mission without one, else the current
@@ -166,6 +168,7 @@ impl Manager {
                     ("FirstMission", Value::Str(s)) => campaign.first = s.to_ascii_lowercase(),
                     ("IsChallengeCampaign", Value::Bool(b)) => campaign.challenge = *b,
                     ("CampaignNameLabel", Value::Str(s)) => campaign.label = s.clone(),
+                    ("FinalVictoryMovie", Value::Str(s)) => campaign.final_movie = s.clone(),
                     ("Mission", Value::Block { args, fields }) => {
                         let name = args
                             .first()

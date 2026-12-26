@@ -43,7 +43,8 @@ pub fn radius_decal_field(fields: &[Entry], token: &str) -> RadiusCursor {
 /// simulation templates built from them on demand by the object factory.
 /// GlobalData's camera controls: MinCameraHeight and MaxCameraHeight, CameraAdjustSpeed,
 /// EnforceMaxCameraHeight, KeyboardCameraRotateSpeed, Horizontal and
-/// VerticalScrollSpeedFactor and KeyboardDefaultScrollSpeedFactor, with GlobalData's
+/// VerticalScrollSpeedFactor, KeyboardDefaultScrollSpeedFactor and ScrollAmountCutoff
+/// (the scroll speed above which W3DView keeps the camera height), with GlobalData's
 /// defaults.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CameraControl {
@@ -53,6 +54,7 @@ pub struct CameraControl {
     pub rotate_speed: f32,
     pub scroll_speed: [f32; 2],
     pub default_scroll: f32,
+    pub scroll_cutoff: f32,
 }
 impl Default for CameraControl {
     fn default() -> Self {
@@ -63,6 +65,7 @@ impl Default for CameraControl {
             rotate_speed: 0.1,
             scroll_speed: [1.0, 1.0],
             default_scroll: 0.5,
+            scroll_cutoff: 10.0,
         }
     }
 }
@@ -155,6 +158,16 @@ pub struct ControlBar {
     /// GameData `CameraPitch` and `CameraYaw` (degrees) and `CameraHeight`, which
     /// `W3DView::init` turns into the camera offset (GlobalData defaults 0).
     pub camera: [f32; 3],
+    /// Mouse.ini `DragTolerance` (pixels a side), `DragTolerance3D` (camera feet) and
+    /// `DragToleranceMS`: what a press may move or last and still be a click.
+    pub drag_tolerance: [f32; 3],
+    /// Mouse.ini's tooltip settings.
+    pub tooltip: MouseTooltip,
+    /// TheMetaMap's records in lookup order (`MetaMap::getMetaMapRec` puts each new
+    /// meta type first; a later definition of one updates it in place).
+    pub meta_map: Vec<MetaMapRec>,
+    /// DrawGroupInfo.ini (TheDrawGroupInfo).
+    pub draw_group: DrawGroupInfo,
     /// GameData's camera height range, speeds and scroll factors.
     pub camera_control: CameraControl,
     /// GlobalData infantry directional light scales, morning through night.
@@ -187,6 +200,9 @@ pub struct ControlBar {
     /// GameData LevelGainAnimationName, LevelGainAnimationTime (seconds) and
     /// LevelGainAnimationZRise.
     pub level_gain_animation: Option<(String, f32, f32)>,
+    /// GameData GetHealedAnimationName, GetHealedAnimationTime (seconds) and
+    /// GetHealedAnimationZRise.
+    pub healed_animation: Option<(String, f32, f32)>,
     /// The textures of the logic's RadiusDecalTemplates: SpectreGunshipUpdate's
     /// AttackAreaDecal and TargetingReticleDecal, and DeliverPayload's DeliveryDecal.
     pub decal_textures: std::collections::BTreeSet<String>,
@@ -349,6 +365,243 @@ pub struct Store {
     /// GameLogic `m_superweaponRestriction` (the lobby's superweapon limit, 0 or 1):
     /// the `MaxSimultaneousOfType` of `DeterminedBySuperweaponRestriction` templates.
     pub superweapon_restriction: u32,
+}
+/// Mouse.ini's tooltip fields (`Mouse::setCursorTooltip`, `Mouse::drawTooltip`).
+#[derive(Debug, Clone)]
+pub struct MouseTooltip {
+    /// TooltipTextColor, TooltipHighlightColor, TooltipShadowColor,
+    /// TooltipBackgroundColor and TooltipBorderColor.
+    pub text: [u8; 4],
+    pub highlight: [u8; 4],
+    pub shadow: [u8; 4],
+    pub background: [u8; 4],
+    pub border: [u8; 4],
+    /// TooltipDelayTime and TooltipFillTime, in milliseconds.
+    pub delay: u32,
+    pub fill: u32,
+    /// TooltipWidth: the word wrap's share of the display width.
+    pub width: f32,
+    /// TooltipAnimateBackground: the box grows with the highlight.
+    pub animate_background: bool,
+    /// UseTooltipAltTextColor, UseTooltipAltBackColor and AdjustTooltipAltColor: a
+    /// tooltip given a color (an object's) uses it, brightened for text and halved
+    /// for the back when adjusted.
+    pub alt_text: bool,
+    pub alt_back: bool,
+    pub adjust_alt: bool,
+    /// TooltipFontName, TooltipFontSize and TooltipFontIsBold, which Language.ini's
+    /// TooltipFontName replaces when it names one.
+    pub font: rgenerals_assets::wnd::Font,
+}
+impl Default for MouseTooltip {
+    /// The Mouse constructor.
+    fn default() -> Self {
+        MouseTooltip {
+            text: [220, 220, 220, 255],
+            highlight: [255, 255, 0, 255],
+            shadow: [0, 0, 0, 255],
+            background: [20, 20, 0, 127],
+            border: [0, 0, 0, 255],
+            delay: 50,
+            fill: 50,
+            width: 15.0,
+            animate_background: true,
+            alt_text: false,
+            alt_back: false,
+            adjust_alt: false,
+            font: rgenerals_assets::wnd::Font {
+                name: "Times New Roman".into(),
+                size: 12,
+                bold: false,
+            },
+        }
+    }
+}
+impl MouseTooltip {
+    fn load(catalog: &Catalog) -> MouseTooltip {
+        let mut t = MouseTooltip::default();
+        for e in catalog.of_kind("Mouse").flat_map(|b| &b.fields) {
+            let color = match &e.value {
+                Value::Ints(v) if v.len() == 4 => Some([v[0], v[1], v[2], v[3]].map(|c| c as u8)),
+                _ => None,
+            };
+            let int = match &e.value {
+                Value::Int(v) => Some(*v),
+                _ => None,
+            };
+            let flag = match &e.value {
+                Value::Bool(b) => Some(*b),
+                _ => None,
+            };
+            let slot = match e.token.as_str() {
+                "TooltipTextColor" => Some(&mut t.text),
+                "TooltipHighlightColor" => Some(&mut t.highlight),
+                "TooltipShadowColor" => Some(&mut t.shadow),
+                "TooltipBackgroundColor" => Some(&mut t.background),
+                "TooltipBorderColor" => Some(&mut t.border),
+                _ => None,
+            };
+            if let (Some(slot), Some(color)) = (slot, color) {
+                *slot = color;
+            }
+            match (e.token.as_str(), &e.value) {
+                ("TooltipDelayTime", _) => t.delay = int.map_or(t.delay, |v| v.max(0) as u32),
+                ("TooltipFillTime", _) => t.fill = int.map_or(t.fill, |v| v.max(1) as u32),
+                ("TooltipWidth", Value::Real(v)) => t.width = *v,
+                ("TooltipAnimateBackground", _) => t.animate_background = flag.unwrap_or(false),
+                ("UseTooltipAltTextColor", _) => t.alt_text = flag.unwrap_or(false),
+                ("UseTooltipAltBackColor", _) => t.alt_back = flag.unwrap_or(false),
+                ("AdjustTooltipAltColor", _) => t.adjust_alt = flag.unwrap_or(false),
+                ("TooltipFontName", Value::Str(name)) => t.font.name = name.clone(),
+                ("TooltipFontSize", _) => t.font.size = int.map_or(t.font.size, |v| v as u32),
+                ("TooltipFontIsBold", _) => t.font.bold = flag.unwrap_or(false),
+                _ => {}
+            }
+        }
+        t
+    }
+}
+/// TheDrawGroupInfo: how `Drawable::drawUIText` draws a control group numeral.
+#[derive(Debug, Clone)]
+pub struct DrawGroupInfo {
+    /// `UsePlayerColor`: the owner's color instead of `ColorForText`.
+    pub use_player_color: bool,
+    /// `ColorForText` and `ColorForTextDropShadow`.
+    pub colors: [[u8; 4]; 2],
+    /// `DropShadowOffsetX`/`Y` pixels.
+    pub shadow_offset: [i32; 2],
+    /// `DrawPositionX`/`Y`: `Pixel` offsets (true) or `Percent` of the health box
+    /// width (false), from its top left corner.
+    pub position: [(bool, f32); 2],
+    /// `FontName`, `FontSize` and `FontIsBold`, which Language.ini's
+    /// `DrawGroupInfoFont` replaces when it names one (`GameClient::init`).
+    pub font: rgenerals_assets::wnd::Font,
+}
+impl Default for DrawGroupInfo {
+    /// The DrawGroupInfo constructor.
+    fn default() -> Self {
+        DrawGroupInfo {
+            use_player_color: true,
+            colors: [[255, 255, 255, 255], [0, 0, 0, 255]],
+            shadow_offset: [-1, -1],
+            position: [(false, -0.05), (true, -10.0)],
+            font: rgenerals_assets::wnd::Font {
+                name: "Arial".into(),
+                size: 10,
+                bold: false,
+            },
+        }
+    }
+}
+impl DrawGroupInfo {
+    fn load(catalog: &Catalog) -> DrawGroupInfo {
+        let mut info = DrawGroupInfo::default();
+        for e in catalog.of_kind("DrawGroupInfo").flat_map(|b| &b.fields) {
+            let int = match &e.value {
+                Value::Int(v) => Some(*v),
+                _ => None,
+            };
+            let color = match &e.value {
+                Value::Ints(v) if v.len() == 4 => Some([v[0], v[1], v[2], v[3]].map(|c| c as u8)),
+                _ => None,
+            };
+            match (e.token.as_str(), &e.value) {
+                ("UsePlayerColor", Value::Bool(b)) => info.use_player_color = *b,
+                ("ColorForText", _) => info.colors[0] = color.unwrap_or(info.colors[0]),
+                ("ColorForTextDropShadow", _) => info.colors[1] = color.unwrap_or(info.colors[1]),
+                ("FontName", Value::Str(name)) => info.font.name = name.clone(),
+                ("FontSize", _) => info.font.size = int.map_or(info.font.size, |v| v as u32),
+                ("FontIsBold", Value::Bool(b)) => info.font.bold = *b,
+                ("DropShadowOffsetX", _) => info.shadow_offset[0] = int.unwrap_or(0),
+                ("DropShadowOffsetY", _) => info.shadow_offset[1] = int.unwrap_or(0),
+                ("DrawPositionXPixel", _) => info.position[0] = (true, int.unwrap_or(0) as f32),
+                ("DrawPositionYPixel", _) => info.position[1] = (true, int.unwrap_or(0) as f32),
+                ("DrawPositionXPercent", Value::Real(v)) => info.position[0] = (false, *v),
+                ("DrawPositionYPercent", Value::Real(v)) => info.position[1] = (false, *v),
+                _ => {}
+            }
+        }
+        info
+    }
+}
+/// A CommandMap.ini record: the meta event a key and modifier transition sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaMapRec {
+    /// The meta type name (`SELECT_ALL`, `BEGIN_FORCEATTACK`, ...).
+    pub meta: String,
+    /// The `Key` name (`KEY_Q`); `KEY_NONE` matches a modifier-only change.
+    pub key: String,
+    /// `Transition = UP` (else DOWN; DOUBLEDOWN matches nothing, as in the original).
+    pub up: bool,
+    /// `Modifiers` as [`MOD_CTRL`] | [`MOD_ALT`] | [`MOD_SHIFT`].
+    pub modifiers: u8,
+    /// `UseableIn` GAME.
+    pub game: bool,
+    /// `UseableIn` SHELL.
+    pub shell: bool,
+}
+pub const MOD_CTRL: u8 = 1;
+pub const MOD_ALT: u8 = 2;
+pub const MOD_SHIFT: u8 = 4;
+impl MetaMapRec {
+    /// `MetaMap::parseMetaMap` over every CommandMap block in load order.
+    pub fn load(catalog: &Catalog) -> Vec<MetaMapRec> {
+        let mut map: Vec<MetaMapRec> = Vec::new();
+        for block in catalog.of_kind("CommandMap") {
+            let meta = block.name().to_ascii_uppercase();
+            let index = match map.iter().position(|m| m.meta == meta) {
+                Some(i) => i,
+                None => {
+                    map.insert(
+                        0,
+                        MetaMapRec {
+                            meta,
+                            key: "KEY_NONE".into(),
+                            up: false,
+                            modifiers: 0,
+                            game: false,
+                            shell: false,
+                        },
+                    );
+                    0
+                }
+            };
+            let rec = &mut map[index];
+            for e in &block.fields {
+                let word = match &e.value {
+                    Value::Tokens(t) => t.first().map(|t| t.to_ascii_uppercase()),
+                    Value::Str(t) => Some(t.to_ascii_uppercase()),
+                    _ => None,
+                };
+                match (e.token.as_str(), word) {
+                    ("Key", Some(key)) => rec.key = key,
+                    ("Transition", Some(t)) => rec.up = t == "UP",
+                    ("Modifiers", Some(m)) => {
+                        rec.modifiers = m.split('_').fold(0, |bits, part| {
+                            bits | match part {
+                                "CTRL" => MOD_CTRL,
+                                "ALT" => MOD_ALT,
+                                "SHIFT" => MOD_SHIFT,
+                                _ => 0,
+                            }
+                        });
+                    }
+                    ("UseableIn", _) => {
+                        let names: Vec<String> = match &e.value {
+                            Value::Flags(f) | Value::Tokens(f) => {
+                                f.iter().map(|f| f.to_ascii_uppercase()).collect()
+                            }
+                            _ => Vec::new(),
+                        };
+                        rec.game = names.iter().any(|n| n == "GAME");
+                        rec.shell = names.iter().any(|n| n == "SHELL");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        map
+    }
 }
 /// `SpecialPowerShortcutWinName`, `SpecialPowerShortcutButtonCount` and the slots of
 /// `SpecialPowerShortcutCommandSet` (`ControlBar::initSpecialPowershortcutBar`).
@@ -1525,6 +1778,21 @@ impl Store {
                 Value::Ints(v) if v.len() >= 3 => Some([v[0], v[1], v[2]]),
                 _ => None,
             });
+        bar.meta_map = MetaMapRec::load(&self.catalog);
+        bar.draw_group = DrawGroupInfo::load(&self.catalog);
+        bar.tooltip = MouseTooltip::load(&self.catalog);
+        bar.drag_tolerance = ["DragTolerance", "DragTolerance3D", "DragToleranceMS"].map(|key| {
+            self.catalog
+                .of_kind("Mouse")
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == key)
+                .last()
+                .and_then(|e| match e.value {
+                    Value::UInt(v) => Some(v as f32),
+                    _ => None,
+                })
+                .unwrap_or(0.0)
+        });
         bar.camera = ["CameraPitch", "CameraYaw", "CameraHeight"].map(|key| {
             self.catalog
                 .of_kind("GameData")
@@ -1560,6 +1828,7 @@ impl Store {
                 real("VerticalScrollSpeedFactor", defaults.scroll_speed[1]),
             ],
             default_scroll: real("KeyboardDefaultScrollSpeedFactor", defaults.default_scroll),
+            scroll_cutoff: real("ScrollAmountCutoff", defaults.scroll_cutoff),
         };
         bar.infantry_light = ["Morning", "Afternoon", "Evening", "Night"].map(|time| {
             let key = format!("InfantryLight{time}Scale");
@@ -1595,6 +1864,16 @@ impl Store {
                 name,
                 real("LevelGainAnimationTime"),
                 real("LevelGainAnimationZRise"),
+            ));
+        }
+        if let Some(Value::Str(name)) = game_data("GetHealedAnimationName")
+            && !name.is_empty()
+        {
+            let real = |key| game_data(key).and_then(|v| v.real()).unwrap_or(0.0);
+            bar.healed_animation = Some((
+                name,
+                real("GetHealedAnimationTime"),
+                real("GetHealedAnimationZRise"),
             ));
         }
         bar.selection_flash_house_color = self

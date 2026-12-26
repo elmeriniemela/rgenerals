@@ -749,6 +749,8 @@ const TELETYPE_UPDATE_FREQ: usize = 2;
 enum MovieUse {
     Sizzle,
     Briefing,
+    /// The score screen's `PlayMovieAndBlock` of a campaign's FinalVictoryMovie.
+    Final,
 }
 /// FRAME_FUDGE_ADD.
 const FRAME_FUDGE_ADD: i32 = 30;
@@ -3376,7 +3378,8 @@ impl Shell {
     /// initSinglePlayer and finishSinglePlayerInit: the rank points carry on; a won
     /// mission moves on (Save & Continue with the automatic mission save, or End
     /// Campaign after the last, which records the campaign's completion at its
-    /// difficulty), a lost one offers Retry. Not ported: the final victory movie.
+    /// difficulty, and first plays its FinalVictoryMovie over the whole screen with
+    /// `PlayMovieAndBlock`), a lost one offers Retry.
     fn single_player_score(&mut self, result: &GameResult) {
         self.campaigns.rank_points = result.rank_points;
         self.finish_campaign = false;
@@ -3394,6 +3397,13 @@ impl Shell {
                 self.finish_campaign = true;
                 if let Some(name) = finished {
                     self.complete_campaign(&name);
+                }
+                let movie = self
+                    .campaigns
+                    .current_campaign()
+                    .map(|c| c.final_movie.clone());
+                if let Some(movie) = movie.filter(|m| !m.is_empty()) {
+                    self.pending_movie = Some((movie, MovieUse::Final));
                 }
                 "GUI:EndCampaign"
             } else {
@@ -3735,7 +3745,7 @@ impl Shell {
             || self
                 .pending_movie
                 .as_ref()
-                .is_some_and(|(_, u)| *u == MovieUse::Sizzle)
+                .is_some_and(|(_, u)| matches!(u, MovieUse::Sizzle | MovieUse::Final))
     }
     /// `TheVideoPlayer->open`, its sound track handed to the host.
     fn open_movie(&mut self, vfs: &VirtualFileSystem, label: &str) -> Option<crate::movie::Stream> {
@@ -3757,7 +3767,7 @@ impl Shell {
         };
         let stream = self.open_movie(vfs, &label);
         match (use_, stream) {
-            (MovieUse::Sizzle, stream) => {
+            (MovieUse::Sizzle | MovieUse::Final, stream) => {
                 self.intro = stream.map(|stream| Intro {
                     stream,
                     sizzle: true,
@@ -3982,16 +3992,8 @@ impl Shell {
             message.draw(&mut c, &skin);
         }
         if let Some(tip) = self.tooltip() {
-            let font = scene::tooltip_font(&self.bar);
             let still = (self.still * 1000.0) as u32;
-            scene::draw_cursor_tooltip(
-                &mut c,
-                &font,
-                &tip,
-                self.cursor,
-                still,
-                scene::TOOLTIP_BACK,
-            );
+            scene::draw_cursor_tooltip(&mut c, &self.bar, &tip, self.cursor, still, None);
         }
         c
     }
@@ -4016,7 +4018,7 @@ impl Shell {
             let row = self.combo_row(d)?;
             let tip = self.army_tooltip(entries.get(row)?.2);
             return Some(scene::CursorTip {
-                delay: 0,
+                delay: Some(0),
                 ..scene::CursorTip::new(tip)
             });
         }
@@ -6347,7 +6349,7 @@ mod tests {
         let tip = shell.tooltip().unwrap();
         assert_eq!(
             (tip.text, tip.delay),
-            (label(&shell, "TOOLTIP:Campaign3"), 800)
+            (label(&shell, "TOOLTIP:Campaign3"), None)
         );
         assert!(shell.still < 0.8);
         run(&mut shell, 1);
@@ -6385,7 +6387,7 @@ mod tests {
         let tip = shell.tooltip().unwrap();
         assert_eq!(
             (tip.text, tip.delay),
-            (label(&shell, "TOOLTIP:BioStrategyLong_Random"), 0)
+            (label(&shell, "TOOLTIP:BioStrategyLong_Random"), Some(0))
         );
         shell.key(true, false, false, None);
         click(&mut shell, &format!("{LOBBY}ButtonBack"));

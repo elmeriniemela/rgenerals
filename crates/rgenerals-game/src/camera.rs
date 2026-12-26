@@ -12,7 +12,6 @@ use rgenerals_assets::map::{HEIGHT_SCALE, HeightMap, XY_SCALE};
 use rgenerals_scenario::templates::CameraControl;
 use std::f32::consts::PI;
 use std::sync::Arc;
-use winit::keyboard::KeyCode;
 
 /// `initHeightForMap`'s MAX_GROUND_LEVEL.
 const MAX_GROUND_LEVEL: f32 = 120.0;
@@ -20,8 +19,6 @@ const MAX_GROUND_LEVEL: f32 = 120.0;
 const TERRAIN_SAMPLE_SIZE: f32 = 40.0;
 /// `scrollBy`'s SCROLL_RESOLUTION.
 const SCROLL_RESOLUTION: f32 = 250.0;
-/// GlobalData `m_scrollAmountCutoff`.
-const SCROLL_AMOUNT_CUTOFF: f32 = 10.0;
 /// `View::init`'s m_minZoom and m_maxZoom, which `setZoom` keeps to.
 const ZOOM_RANGE: [f32; 2] = [0.2, 1.3];
 /// `View::zoomIn`/`zoomOut`: ten units of height above the ground a step.
@@ -188,15 +185,8 @@ impl Camera {
             .map(|[dx, dy]| self.ground_height(x + dx, y + dy))
             .fold(f32::MIN, f32::max)
     }
-    pub fn key(&mut self, code: KeyCode, down: bool) {
-        // CommandMap.ini's keypad camera keys: KP4/KP6 rotate, KP8/KP2 zoom in/out.
-        let index = match code {
-            KeyCode::Numpad4 => 0,
-            KeyCode::Numpad6 => 1,
-            KeyCode::Numpad8 => 2,
-            KeyCode::Numpad2 => 3,
-            _ => return,
-        };
+    /// InGameUI's BEGIN/END_CAMERA_ROTATE_LEFT, _RIGHT, _ZOOM_IN and _ZOOM_OUT.
+    pub fn key(&mut self, index: usize, down: bool) {
         self.keys[index] = down;
     }
     pub fn clear_keys(&mut self) {
@@ -248,7 +238,7 @@ impl Camera {
         let (min, max) = (self.control.heights[0], self.max_height());
         let adjust = !scripted
             && (!self.scrolling
-                || self.scroll_amount < SCROLL_AMOUNT_CUTOFF
+                || self.scroll_amount < self.control.scroll_cutoff
                 || current < min
                 || (self.control.enforce_max && current > max));
         let step = (desired - self.zoom) * speed;

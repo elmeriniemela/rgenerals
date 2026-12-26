@@ -2032,7 +2032,7 @@ pub struct Object {
     /// MissileLauncherBuildingUpdate's door.
     launcher: launcher::Launcher,
     /// `Object::m_formationID` (0 is NO_FORMATION_ID) and `m_formationOffset`.
-    formation_id: u32,
+    pub formation_id: u32,
     formation_offset: [f32; 2],
     /// HeightDieUpdate's state.
     height_die: height_die::State,
@@ -2831,6 +2831,9 @@ pub enum Notice {
     /// box offset, and MiscAudio UnitPromoted. The client skips both for another
     /// player's stealthed, undetected and undisguised object, or with drawIconUI off.
     LevelGained { object: u32, position: [f32; 3] },
+    /// A SingleBurst AutoHealBehavior healed the object: GameData's
+    /// GetHealedAnimation at its top (`addWorldAnimation`, with drawIconUI on).
+    HealedBurst { object: u32, position: [f32; 3] },
     /// DozerAIUpdate's repair task found its target at full health. The original
     /// shows `DOZER:RepairComplete` whoever owns the dozer.
     RepairComplete { dozer: u32 },

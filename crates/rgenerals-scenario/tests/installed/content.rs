@@ -75,7 +75,7 @@ fn module_field_backlogs() {
         for m in t.modules() {
             for e in &m.module.fields {
                 let key = format!("{}::{}", m.module.name, e.token);
-                if !EXEMPT.iter().any(|(k, _)| *k == key) && !read(&e.token) {
+                if !listed(&key) && !read(&e.token) {
                     seen.insert(key);
                 }
             }
@@ -222,6 +222,67 @@ fn source_literals() -> (std::collections::BTreeSet<String>, Vec<Vec<String>>) {
     }
     (exact, patterns)
 }
+
+/// Whether `EXEMPT` or `HARD_CODED` lists a field key; a trailing `*` matches any rest.
+fn listed(key: &str) -> bool {
+    EXEMPT
+        .iter()
+        .chain(HARD_CODED)
+        .any(|(k, _)| match k.strip_suffix('*') {
+            Some(prefix) => key.starts_with(prefix),
+            None => *k == key,
+        })
+}
+
+/// Stock-set fields the port reproduces as constants equal to the stock value, with
+/// where the constant lives.
+const HARD_CODED: &[(&str, &str)] = &[
+    (
+        "GameData::NetworkRunAheadSlack",
+        "network.rs RUN_AHEAD_SLACK",
+    ),
+    (
+        "GameData::NetworkDisconnectTime",
+        "network.rs DISCONNECT_TIME",
+    ),
+    (
+        "GameData::NetworkPlayerTimeoutTime",
+        "network.rs PLAYER_TIMEOUT_TIME",
+    ),
+    (
+        "GameData::NetworkDisconnectScreenNotifyTime",
+        "network.rs DISCONNECT_SCREEN_NOTIFY_TIME",
+    ),
+    (
+        "GameData::OccludedColorLuminanceScale",
+        "terrain.rs OCCLUDED_LUMINANCE_SCALE",
+    ),
+    (
+        "GameData::UseBehindBuildingMarker",
+        "terrain.rs: occluded units always draw in their player's occluded color",
+    ),
+    (
+        "GameData::DefaultOcclusionDelay",
+        "sim objects.rs OCCLUSION_DELAY",
+    ),
+    ("GameData::MaxTerrainTracks", "tracks.rs MAX_TRACKS"),
+    (
+        "GameData::MakeTrackMarks",
+        "tracks.rs: tread marks are always made",
+    ),
+    (
+        "GameData::ShowObjectHealth",
+        "scene.rs health_bar: always shown",
+    ),
+    (
+        "InGameUI::MoveRMBScrollAnchor",
+        "look_at.rs: the anchor always trails (shouldMoveRMBScrollAnchor)",
+    ),
+    (
+        "InGameUI::DrawRMBScrollAnchor",
+        "No in stock; the client never draws the anchor",
+    ),
+];
 
 /// Stock-set fields that change nothing in the original's stock play, with the source
 /// that shows it.
@@ -546,6 +607,187 @@ const EXEMPT: &[(&str, &str)] = &[
         "ObjectCreationList::CreateObject::ExtraBounciness",
         "PhysicsUpdate.cpp: setExtraBounciness's m_extraBounciness is never read",
     ),
+    (
+        "Locomotor::MaximumWheelCompression",
+        "Drawable.cpp: its reads are commented out",
+    ),
+    (
+        "Bridge::Scaffold*",
+        "BridgeBehavior: canRepairObject refuses bridges, so no scaffold rises",
+    ),
+    (
+        "Bridge::DamagedToSound",
+        "GenericBridge is a 1-health ImmortalBody: bridges never change damage state",
+    ),
+    (
+        "Bridge::RepairedToSound",
+        "GenericBridge is a 1-health ImmortalBody: bridges never change damage state",
+    ),
+    (
+        "Bridge::TransitionToOCL",
+        "GenericBridge is a 1-health ImmortalBody: bridges never change damage state",
+    ),
+    (
+        "Bridge::TransitionToFX",
+        "GenericBridge is a 1-health ImmortalBody: bridges never change damage state",
+    ),
+    (
+        "Bridge::NumFXPerType",
+        "GenericBridge is a 1-health ImmortalBody: bridges never change damage state",
+    ),
+    ("CommandMap::Category", "KeyboardOptionsMenu only"),
+    (
+        "Object::InstanceScaleFuzziness",
+        "W3DTreeDraw zeroes it and the Drawable read is commented out",
+    ),
+    (
+        "Object::IsPrerequisite",
+        "ThingTemplate.cpp: a debug assert only",
+    ),
+    ("Object::DisplayColor", "WorldBuilder only"),
+    (
+        "MiscAudio::BattleCrySound",
+        "CommandXlat.cpp: the DEMO_BATTLE_CRY meta only",
+    ),
+    (
+        "MiscAudio::CrateShroud",
+        "no stock crate has a ShroudCrateCollide",
+    ),
+    (
+        "MiscAudio::LockonTickSound",
+        "no stock object plays the jet lock-on tick",
+    ),
+    (
+        "Campaign::Mission::BriefingVoice",
+        "LoadScreen.cpp:557: the moveWindows call that would use it is pulled",
+    ),
+    (
+        "Campaign::Mission::LocationNameLabel",
+        "LoadScreen.cpp:557: the moveWindows call that would use it is pulled",
+    ),
+    (
+        "Campaign::Mission::ObjectiveLine*",
+        "LoadScreen.cpp:557: the moveWindows call that would use it is pulled",
+    ),
+    (
+        "Campaign::Mission::UnitNames*",
+        "LoadScreen.cpp:557: the moveWindows call that would use it is pulled",
+    ),
+    (
+        "ChallengeGenerals::GeneralPersona*",
+        "ChallengeMenu.cpp: the Bio birthplace, class, DOB and SelectionSound reads are commented out",
+    ),
+    ("OnlineChatColors::*", "GameSpy lobby only"),
+    (
+        "ControlBarScheme::MinMaxButton*",
+        "ControlBarScheme.cpp: the reads are commented out",
+    ),
+    ("ControlBarScheme::CommandBarBorderColor", "never read"),
+    (
+        "PlayerTemplate::GeneralImage",
+        "PopupPlayerInfo (GameSpy) only",
+    ),
+    (
+        "PlayerTemplate::OldFaction",
+        "GameSpy's limit-armies option only",
+    ),
+    (
+        "PlayerTemplate::LoadScreenImage",
+        "LoadScreen.cpp: its reads are commented out",
+    ),
+    (
+        "GameData::StealthFriendlyOpacity",
+        "StealthUpdate::getFriendlyOpacity always returns FriendlyOpacityMin",
+    ),
+    (
+        "GameData::AmmoPipScaleFactor",
+        "Drawable.cpp: under the undefined SCALE_ICONS_WITH_ZOOM_ML",
+    ),
+    (
+        "GameData::HideGarrisonFlags",
+        "_DEBUG/_INTERNAL builds only",
+    ),
+    (
+        "GameData::KeyboardScrollSpeedFactor",
+        "GlobalData.cpp:1227 overwrites it from OptionPreferences",
+    ),
+    (
+        "GameData::MapName",
+        "the map comes from the shell or the command line",
+    ),
+    ("GameData::AudioOn", "Yes in stock: audio is on"),
+    ("GameData::MusicOn", "Yes in stock: music is on"),
+    ("GameData::SoundsOn", "Yes in stock: sounds are on"),
+    ("GameData::SpeechOn", "Yes in stock: speech is on"),
+    ("GameData::ChipsetType", "a renderer device override"),
+    ("GameData::DebugAI", "debug overlay only"),
+    ("GameData::MaxRoad*", "W3DRoadBuffer allocation sizes"),
+    (
+        "GameData::StandardPublicBone",
+        "the port resolves every bone by name",
+    ),
+    (
+        "GameData::TerrainLighting*",
+        "WorldHeightMap.cpp:791: the map's GlobalLighting chunk overwrites it",
+    ),
+    (
+        "GameData::TerrainObjectsLighting*",
+        "WorldHeightMap.cpp:791: the map's GlobalLighting chunk overwrites it",
+    ),
+    (
+        "GameData::TimeOfDay",
+        "the map's GlobalLighting chunk sets the time of day",
+    ),
+    (
+        "GameData::VertexWater*",
+        "TerrainLogic::enableWaterGrid: only the Generals CHI03, GLA01, USA06 and nVidia demo maps",
+    ),
+    (
+        "GameData::WaterType",
+        "0 in stock: the translucent water the port draws",
+    ),
+    (
+        "GameData::WaterPosition*",
+        "W3DTerrainVisual.cpp:260: the debug water plane's transform",
+    ),
+    (
+        "GameData::WaterExtent*",
+        "W3DDebugIcons and PolygonTrigger debug water only",
+    ),
+    (
+        "GameData::UseWaterPlane",
+        "HeightMap.cpp overwrites it for the debug water plane",
+    ),
+    (
+        "GameData::StretchTerrain",
+        "HeightMap.cpp overwrites it; No in stock",
+    ),
+    (
+        "GameData::UseHalfHeightMap",
+        "HeightMap.cpp overwrites it; No in stock",
+    ),
+    ("GameData::DrawEntireTerrain", "a renderer culling toggle"),
+    ("GameData::MultiPassTerrain", "a renderer pass-count toggle"),
+    ("GameData::TerrainLOD", "DISABLE in stock"),
+    (
+        "GameData::TerrainLODTargetTimeMS",
+        "only under the disabled TerrainLOD",
+    ),
+    (
+        "Mouse::OrthoZoom",
+        "W3DMouse: scales the 3D cursor models only",
+    ),
+    ("MultiplayerSettings::ShowRandomColor", "never read"),
+    (
+        "MultiplayerSettings::ShowRandomPlayerTemplate",
+        "never read",
+    ),
+    ("MultiplayerSettings::StartCountdownTimer", "never read"),
+    (
+        "StaticGameLOD::MinimumFPS",
+        "GameLOD.cpp: benchmark recommendations for the options screen",
+    ),
+    ("Language::NativeDebugDisplay", "the debug display font"),
 ];
 
 const FIELD_BACKLOGS: &str = r"
@@ -571,7 +813,7 @@ fn definition_field_backlogs() {
                 }
                 _ => {
                     let key = format!("{prefix}::{}", e.token);
-                    if !EXEMPT.iter().any(|(k, _)| *k == key) && !read(&e.token) {
+                    if !listed(&key) && !read(&e.token) {
                         out.insert(key);
                     }
                 }
@@ -599,48 +841,8 @@ fn definition_field_backlogs() {
 }
 
 const DEFINITION_BACKLOGS: &str = r"
-  96 CommandMap::Key
-  96 CommandMap::Modifiers
-  96 CommandMap::Transition
-  96 CommandMap::UseableIn
-  73 CommandMap::Category
-  56 WindowTransition::Window::FrameDelay
-  54 WindowTransition::Window::WinName
-  39 Locomotor::MaximumWheelCompression
-  27 Bridge::ScaffoldObjectName
-  27 Bridge::ScaffoldSupportObjectName
-  15 ControlBarScheme::BeaconButtonPushed
-  15 ControlBarScheme::BeaconLR
-  15 ControlBarScheme::BeaconUL
-  15 ControlBarScheme::BuddyButtonPushed
-  15 ControlBarScheme::ChatLR
-  15 ControlBarScheme::ChatUL
-  15 ControlBarScheme::CommandBarBorderColor
-  15 ControlBarScheme::CommandMarkerImage
-  15 ControlBarScheme::GeneralLR
-  15 ControlBarScheme::GeneralUL
-  15 ControlBarScheme::IdleWorkerButtonPushed
-  15 ControlBarScheme::MinMaxButtonPushed
-  15 ControlBarScheme::MinMaxLR
-  15 ControlBarScheme::MinMaxUL
-  15 ControlBarScheme::MoneyLR
-  15 ControlBarScheme::MoneyUL
-  15 ControlBarScheme::OptionsButtonPushed
-  15 ControlBarScheme::OptionsLR
-  15 ControlBarScheme::OptionsUL
-  15 ControlBarScheme::PowerBarLR
-  15 ControlBarScheme::PowerBarUL
-  15 ControlBarScheme::ToggleButtonDownPushed
-  15 ControlBarScheme::ToggleButtonUpPushed
-  15 ControlBarScheme::UAttackLR
-  15 ControlBarScheme::UAttackUL
-  15 ControlBarScheme::WorkerLR
-  15 ControlBarScheme::WorkerUL
-  15 PlayerTemplate::OldFaction
   14 Animation::NumberImages
-  14 PlayerTemplate::LoadScreenImage
    6 WebpageURL::URL
-   5 Object::InstanceScaleFuzziness
    4 DynamicGameLOD::DebrisSkipMask
    4 DynamicGameLOD::MinimumFPS
    4 DynamicGameLOD::ParticleSkipMask
@@ -655,14 +857,7 @@ const DEFINITION_BACKLOGS: &str = r"
    4 WaterSet::Vertex11Color
    4 WaterSet::WaterRepeatCount
    4 WaterSet::WaterTexture
-   3 StaticGameLOD::MinimumFPS
    3 StaticGameLOD::StreamCount
-   2 Bridge::DamagedToSound
-   2 Bridge::NumFXPerType
-   2 Bridge::RepairedToSound
-   2 Bridge::TransitionToFX
-   2 Bridge::TransitionToOCL
-   2 GameData::MapName
    1 AudioSettings::AudioFootprintInBytes
    1 AudioSettings::Default2DSpeakerType
    1 AudioSettings::Default3DSpeakerType
@@ -675,286 +870,27 @@ const DEFINITION_BACKLOGS: &str = r"
    1 AudioSettings::StreamCount
    1 AudioSettings::UseDigital
    1 AudioSettings::UseMidi
-   1 Campaign::FinalVictoryMovie
-   1 Campaign::Mission::BriefingVoice
-   1 Campaign::Mission::LocationNameLabel
-   1 Campaign::Mission::ObjectiveLine0
-   1 Campaign::Mission::ObjectiveLine1
-   1 Campaign::Mission::ObjectiveLine2
-   1 Campaign::Mission::ObjectiveLine3
-   1 Campaign::Mission::UnitNames0
-   1 Campaign::Mission::UnitNames1
-   1 Campaign::Mission::UnitNames2
-   1 ChallengeGenerals::GeneralPersona0::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona0::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona0::BioDOBString
-   1 ChallengeGenerals::GeneralPersona0::SelectionSound
-   1 ChallengeGenerals::GeneralPersona10::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona10::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona10::BioDOBString
-   1 ChallengeGenerals::GeneralPersona10::SelectionSound
-   1 ChallengeGenerals::GeneralPersona11::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona11::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona11::BioDOBString
-   1 ChallengeGenerals::GeneralPersona11::SelectionSound
-   1 ChallengeGenerals::GeneralPersona1::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona1::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona1::BioDOBString
-   1 ChallengeGenerals::GeneralPersona1::SelectionSound
-   1 ChallengeGenerals::GeneralPersona2::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona2::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona2::BioDOBString
-   1 ChallengeGenerals::GeneralPersona2::SelectionSound
-   1 ChallengeGenerals::GeneralPersona3::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona3::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona3::BioDOBString
-   1 ChallengeGenerals::GeneralPersona3::SelectionSound
-   1 ChallengeGenerals::GeneralPersona4::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona4::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona4::BioDOBString
-   1 ChallengeGenerals::GeneralPersona4::SelectionSound
-   1 ChallengeGenerals::GeneralPersona5::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona5::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona5::BioDOBString
-   1 ChallengeGenerals::GeneralPersona5::SelectionSound
-   1 ChallengeGenerals::GeneralPersona6::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona6::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona6::BioDOBString
-   1 ChallengeGenerals::GeneralPersona6::SelectionSound
-   1 ChallengeGenerals::GeneralPersona7::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona7::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona7::BioDOBString
-   1 ChallengeGenerals::GeneralPersona7::SelectionSound
-   1 ChallengeGenerals::GeneralPersona8::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona8::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona8::BioDOBString
-   1 ChallengeGenerals::GeneralPersona8::SelectionSound
-   1 ChallengeGenerals::GeneralPersona9::BioBirthplaceString
-   1 ChallengeGenerals::GeneralPersona9::BioClassNumberString
-   1 ChallengeGenerals::GeneralPersona9::BioDOBString
-   1 ChallengeGenerals::GeneralPersona9::SelectionSound
-   1 DrawGroupInfo::ColorForText
-   1 DrawGroupInfo::ColorForTextDropShadow
-   1 DrawGroupInfo::DrawPositionYPixel
-   1 DrawGroupInfo::DropShadowOffsetX
-   1 DrawGroupInfo::DropShadowOffsetY
-   1 DrawGroupInfo::FontIsBold
-   1 DrawGroupInfo::UsePlayerColor
-   1 GameData::AmmoPipScaleFactor
-   1 GameData::AudioOn
-   1 GameData::AutoAflameParticleMax
-   1 GameData::AutoFireParticleLargeMax
-   1 GameData::AutoFireParticleMediumMax
-   1 GameData::AutoFireParticleSmallMax
-   1 GameData::AutoSmokeParticleLargeMax
-   1 GameData::AutoSmokeParticleMediumMax
-   1 GameData::AutoSmokeParticleSmallMax
-   1 GameData::ChipsetType
    1 GameData::ClearAlpha
-   1 GameData::DebugAI
-   1 GameData::DefaultOcclusionDelay
-   1 GameData::DrawEntireTerrain
    1 GameData::DrawSkyBox
    1 GameData::FogAlpha
    1 GameData::ForceModelsToFollowTimeOfDay
    1 GameData::ForceModelsToFollowWeather
    1 GameData::FramesPerSecondLimit
-   1 GameData::GetHealedAnimationTime
-   1 GameData::GetHealedAnimationZRise
-   1 GameData::HideGarrisonFlags
-   1 GameData::KeyboardScrollSpeedFactor
-   1 GameData::MakeTrackMarks
    1 GameData::MaxFieldParticleCount
    1 GameData::MaxLineBuildObjects
-   1 GameData::MaxRoadIndex
-   1 GameData::MaxRoadSegments
-   1 GameData::MaxRoadTypes
-   1 GameData::MaxRoadVertex
-   1 GameData::MaxTerrainTracks
-   1 GameData::MultiPassTerrain
-   1 GameData::MusicOn
    1 GameData::NetworkCushionHistoryLength
-   1 GameData::NetworkDisconnectScreenNotifyTime
-   1 GameData::NetworkDisconnectTime
    1 GameData::NetworkFPSHistoryLength
    1 GameData::NetworkKeepAliveDelay
    1 GameData::NetworkLatencyHistoryLength
-   1 GameData::NetworkPlayerTimeoutTime
    1 GameData::NetworkRunAheadMetricsTime
-   1 GameData::NetworkRunAheadSlack
-   1 GameData::OccludedColorLuminanceScale
-   1 GameData::ScrollAmountCutoff
-   1 GameData::ShowObjectHealth
    1 GameData::ShroudAlpha
    1 GameData::ShroudColor
-   1 GameData::SoundsOn
-   1 GameData::SpeechOn
-   1 GameData::StandardPublicBone
-   1 GameData::StealthFriendlyOpacity
-   1 GameData::StretchTerrain
-   1 GameData::TerrainLOD
-   1 GameData::TerrainLODTargetTimeMS
-   1 GameData::TerrainLightingAfternoonAmbient
-   1 GameData::TerrainLightingAfternoonAmbient2
-   1 GameData::TerrainLightingAfternoonAmbient3
-   1 GameData::TerrainLightingAfternoonDiffuse
-   1 GameData::TerrainLightingAfternoonDiffuse2
-   1 GameData::TerrainLightingAfternoonDiffuse3
-   1 GameData::TerrainLightingAfternoonLightPos
-   1 GameData::TerrainLightingAfternoonLightPos2
-   1 GameData::TerrainLightingAfternoonLightPos3
-   1 GameData::TerrainLightingEveningAmbient
-   1 GameData::TerrainLightingEveningDiffuse
-   1 GameData::TerrainLightingEveningLightPos
-   1 GameData::TerrainLightingMorningAmbient
-   1 GameData::TerrainLightingMorningDiffuse
-   1 GameData::TerrainLightingMorningLightPos
-   1 GameData::TerrainLightingNightAmbient
-   1 GameData::TerrainLightingNightDiffuse
-   1 GameData::TerrainLightingNightLightPos
-   1 GameData::TerrainObjectsLightingAfternoonAmbient
-   1 GameData::TerrainObjectsLightingAfternoonAmbient2
-   1 GameData::TerrainObjectsLightingAfternoonAmbient3
-   1 GameData::TerrainObjectsLightingAfternoonDiffuse
-   1 GameData::TerrainObjectsLightingAfternoonDiffuse2
-   1 GameData::TerrainObjectsLightingAfternoonDiffuse3
-   1 GameData::TerrainObjectsLightingAfternoonLightPos
-   1 GameData::TerrainObjectsLightingAfternoonLightPos2
-   1 GameData::TerrainObjectsLightingAfternoonLightPos3
-   1 GameData::TerrainObjectsLightingEveningAmbient
-   1 GameData::TerrainObjectsLightingEveningDiffuse
-   1 GameData::TerrainObjectsLightingEveningLightPos
-   1 GameData::TerrainObjectsLightingMorningAmbient
-   1 GameData::TerrainObjectsLightingMorningDiffuse
-   1 GameData::TerrainObjectsLightingMorningLightPos
-   1 GameData::TerrainObjectsLightingNightAmbient
-   1 GameData::TerrainObjectsLightingNightDiffuse
-   1 GameData::TerrainObjectsLightingNightLightPos
-   1 GameData::TimeOfDay
    1 GameData::Use3WayTerrainBlends
-   1 GameData::UseBehindBuildingMarker
    1 GameData::UseCloudPlane
    1 GameData::UseFPSLimit
-   1 GameData::UseHalfHeightMap
    1 GameData::UseTrees
-   1 GameData::UseWaterPlane
-   1 GameData::VertexWaterAngle1
-   1 GameData::VertexWaterAngle2
-   1 GameData::VertexWaterAngle3
-   1 GameData::VertexWaterAngle4
-   1 GameData::VertexWaterAttenuationA1
-   1 GameData::VertexWaterAttenuationA2
-   1 GameData::VertexWaterAttenuationA3
-   1 GameData::VertexWaterAttenuationA4
-   1 GameData::VertexWaterAttenuationB1
-   1 GameData::VertexWaterAttenuationB2
-   1 GameData::VertexWaterAttenuationB3
-   1 GameData::VertexWaterAttenuationB4
-   1 GameData::VertexWaterAttenuationC1
-   1 GameData::VertexWaterAttenuationC2
-   1 GameData::VertexWaterAttenuationC3
-   1 GameData::VertexWaterAttenuationC4
-   1 GameData::VertexWaterAttenuationRange1
-   1 GameData::VertexWaterAttenuationRange2
-   1 GameData::VertexWaterAttenuationRange3
-   1 GameData::VertexWaterAttenuationRange4
-   1 GameData::VertexWaterAvailableMaps1
-   1 GameData::VertexWaterAvailableMaps2
-   1 GameData::VertexWaterAvailableMaps3
-   1 GameData::VertexWaterAvailableMaps4
-   1 GameData::VertexWaterGridSize1
-   1 GameData::VertexWaterGridSize2
-   1 GameData::VertexWaterGridSize3
-   1 GameData::VertexWaterGridSize4
-   1 GameData::VertexWaterHeightClampHi1
-   1 GameData::VertexWaterHeightClampHi2
-   1 GameData::VertexWaterHeightClampHi3
-   1 GameData::VertexWaterHeightClampHi4
-   1 GameData::VertexWaterHeightClampLow1
-   1 GameData::VertexWaterHeightClampLow2
-   1 GameData::VertexWaterHeightClampLow3
-   1 GameData::VertexWaterHeightClampLow4
-   1 GameData::VertexWaterXGridCells1
-   1 GameData::VertexWaterXGridCells2
-   1 GameData::VertexWaterXGridCells3
-   1 GameData::VertexWaterXGridCells4
-   1 GameData::VertexWaterXPosition1
-   1 GameData::VertexWaterXPosition2
-   1 GameData::VertexWaterXPosition3
-   1 GameData::VertexWaterXPosition4
-   1 GameData::VertexWaterYGridCells1
-   1 GameData::VertexWaterYGridCells2
-   1 GameData::VertexWaterYGridCells3
-   1 GameData::VertexWaterYGridCells4
-   1 GameData::VertexWaterYPosition1
-   1 GameData::VertexWaterYPosition2
-   1 GameData::VertexWaterYPosition3
-   1 GameData::VertexWaterYPosition4
-   1 GameData::VertexWaterZPosition1
-   1 GameData::VertexWaterZPosition2
-   1 GameData::VertexWaterZPosition3
-   1 GameData::VertexWaterZPosition4
-   1 GameData::WaterExtentX
-   1 GameData::WaterExtentY
-   1 GameData::WaterPositionX
-   1 GameData::WaterPositionY
-   1 GameData::WaterPositionZ
-   1 GameData::WaterType
-   1 InGameUI::DrawRMBScrollAnchor
-   1 InGameUI::MoveRMBScrollAnchor
-   1 Language::NativeDebugDisplay
    1 Language::UnicodeFontName
-   1 MiscAudio::BattleCrySound
-   1 MiscAudio::CrateShroud
-   1 MiscAudio::LockonTickSound
-   1 Mouse::AdjustTooltipAltColor
-   1 Mouse::DragTolerance
-   1 Mouse::DragTolerance3D
-   1 Mouse::DragToleranceMS
    1 Mouse::OrthoCamera
-   1 Mouse::OrthoZoom
-   1 Mouse::TooltipAnimateBackground
-   1 Mouse::TooltipBackgroundColor
-   1 Mouse::TooltipBorderColor
-   1 Mouse::TooltipDelayTime
-   1 Mouse::TooltipFillTime
-   1 Mouse::TooltipFontIsBold
-   1 Mouse::TooltipFontSize
-   1 Mouse::TooltipHighlightColor
-   1 Mouse::TooltipShadowColor
-   1 Mouse::TooltipTextColor
-   1 Mouse::TooltipWidth
-   1 Mouse::UseTooltipAltBackColor
-   1 Mouse::UseTooltipAltTextColor
-   1 MultiplayerSettings::ShowRandomColor
-   1 MultiplayerSettings::ShowRandomPlayerTemplate
-   1 MultiplayerSettings::StartCountdownTimer
-   1 Object::DisplayColor
-   1 Object::IsPrerequisite
-   1 OnlineChatColors::AcceptFalse
-   1 OnlineChatColors::AcceptTrue
-   1 OnlineChatColors::ChatBuddy
-   1 OnlineChatColors::ChatEmote
-   1 OnlineChatColors::ChatOwner
-   1 OnlineChatColors::ChatOwnerEmote
-   1 OnlineChatColors::ChatPriv
-   1 OnlineChatColors::ChatPrivEmote
-   1 OnlineChatColors::ChatPrivOwner
-   1 OnlineChatColors::ChatPrivOwnerEmote
-   1 OnlineChatColors::ChatRoom
-   1 OnlineChatColors::ChatSelf
-   1 OnlineChatColors::CurrentRoom
-   1 OnlineChatColors::Game
-   1 OnlineChatColors::GameCRCMismatch
-   1 OnlineChatColors::GameFull
-   1 OnlineChatColors::MOTD
-   1 OnlineChatColors::MOTDHeading
-   1 OnlineChatColors::MapSelected
-   1 OnlineChatColors::MapUnselected
-   1 OnlineChatColors::PlayerBuddy
-   1 OnlineChatColors::PlayerIgnored
-   1 OnlineChatColors::PlayerOwner
-   1 OnlineChatColors::PlayerSelf
    1 PlayerTemplate::IsObserver
    1 Terrain::BlendEdges
 ";

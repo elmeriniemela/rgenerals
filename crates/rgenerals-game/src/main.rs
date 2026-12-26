@@ -18,6 +18,7 @@ mod light;
 mod listbox;
 mod log;
 mod look_at;
+mod meta;
 mod mixer;
 mod model;
 mod movie;
@@ -178,6 +179,17 @@ struct App<'a> {
     still_since: Instant,
     /// Cursor at the last button press (left, right): a release nearby is a click.
     pressed: [[f32; 2]; 3],
+    /// SelectionXlat's `m_lastClick` and `m_deselectDownCameraPosition`: when the
+    /// right button went down and where the camera looked then.
+    right_down: (Instant, [f32; 2]),
+    /// SelectionXlat's `m_dragSelecting`: the left press has moved past
+    /// DragTolerance and is a box selection until released.
+    drag_selecting: bool,
+    /// InGameUI's force attack, waypoint and prefer selection modes, which the
+    /// CommandMap's modifier-only BEGIN_/END_ meta events set.
+    force_attack: bool,
+    waypoint_mode: bool,
+    prefer_selection: bool,
     shift: bool,
     ctrl: bool,
     alt: bool,
@@ -289,6 +301,9 @@ impl App<'_> {
             self.shift = false;
             self.ctrl = false;
             self.alt = false;
+            self.force_attack = false;
+            self.waypoint_mode = false;
+            self.prefer_selection = false;
         }
         if let Some(window) = &self.window {
             let mode = if focused {
@@ -625,6 +640,9 @@ impl App<'_> {
                 self.shift = false;
                 self.ctrl = false;
                 self.alt = false;
+                self.force_attack = false;
+                self.waypoint_mode = false;
+                self.prefer_selection = false;
             }
             Action::Combo(_) | Action::Pick(..) | Action::AdvancedAccept | Action::AdvancedBack => {
                 self.ui("GUIClick");
@@ -1097,7 +1115,15 @@ impl App<'_> {
         }
     }
     /// A left release: place, run the armed command, box select or click select.
-    fn left_release(&mut self, moved: f32) {
+    /// Whether the cursor is within Mouse.ini's DragTolerance window pixels of
+    /// `pressed` on both axes.
+    fn within_drag_tolerance(&self, pressed: [f32; 2]) -> bool {
+        let tolerance = self.player.control_bar.drag_tolerance[0];
+        let [x, y] = self.window_pixels(self.cursor);
+        let [px, py] = self.window_pixels(pressed);
+        (x - px).abs().round() <= tolerance && (y - py).abs().round() <= tolerance
+    }
+    fn left_release(&mut self, drag: bool) {
         if let input::Mode::Place {
             unit,
             builder,
@@ -1151,7 +1177,7 @@ impl App<'_> {
             self.fire_mode(pick);
             return;
         }
-        if moved >= 4.0 {
+        if drag {
             let start = self.pressed[0];
             let group = input::box_select(&self.terrain, &self.player, start, self.cursor);
             // SelectionXlat: a drag that selects more than one records a drag selection.
@@ -1166,7 +1192,7 @@ impl App<'_> {
         let pick = input::pick(&self.terrain, &self.player, self.cursor);
         let now = Instant::now();
         // The force attack mode commands with the default scheme's left button.
-        if self.ctrl
+        if self.force_attack
             && !self.controls.alternate_mouse
             && let Some(message) = input::force_fire_message(&self.player, pick)
         {
@@ -1182,10 +1208,10 @@ impl App<'_> {
         // screen (across the map with Alt); Shift keeps the old selection too.
         if let (Some(input::Pick::Actor(id)), Some((_, Some(last)))) = (pick, double)
             && id == last
-            && !self.ctrl
+            && !self.force_attack
             && input::mass_selectable_local(&self.player, id)
         {
-            let old = if self.shift {
+            let old = if self.prefer_selection {
                 input::selection(&self.player)
             } else {
                 vec![]
@@ -1232,7 +1258,9 @@ impl App<'_> {
         let commands = !alternate
             && match pick {
                 Some(input::Pick::Ground(_)) => true,
-                Some(input::Pick::Actor(id)) => input::click_commands(&self.player, id, self.shift),
+                Some(input::Pick::Actor(id)) => {
+                    input::click_commands(&self.player, id, self.prefer_selection)
+                }
                 None => false,
             };
         if commands {
@@ -1242,7 +1270,7 @@ impl App<'_> {
         if !alternate && !matches!(pick, Some(input::Pick::Actor(_))) {
             return;
         }
-        if let Some(message) = input::select_message(&self.player, pick, self.shift) {
+        if let Some(message) = input::select_message(&self.player, pick, self.prefer_selection) {
             self.send(message);
         }
     }
@@ -1270,7 +1298,7 @@ impl App<'_> {
     /// (issueMoveToLocationCommand).
     fn command(&mut self, pick: Option<input::Pick>) {
         let message = input::click_message(&self.player, pick).map(|m| match m {
-            rgenerals_sim::objects::Message::DoMoveTo { position } if self.alt => {
+            rgenerals_sim::objects::Message::DoMoveTo { position } if self.waypoint_mode => {
                 rgenerals_sim::objects::Message::AddWaypoint { position }
             }
             m => m,
@@ -1314,7 +1342,7 @@ impl App<'_> {
             self.guard_hint = Some((GUARD_HINT_FRAMES, position));
             return;
         }
-        if self.ctrl {
+        if self.force_attack {
             if let Some(message) = input::force_fire_message(&self.player, pick) {
                 self.send(message);
             }
@@ -1346,6 +1374,188 @@ impl App<'_> {
             _ => self.send(rgenerals_sim::objects::Message::DoMoveTo { position }),
         }
     }
+    /// A CommandMap meta event (CommandXlat, SelectionXlat, LookAtXlat and the
+    /// GameClient handlers). Meta types the game does not use here do nothing.
+    fn meta_event(&mut self, name: &str) {
+        use rgenerals_sim::objects::Message;
+        let network = self.player.network.is_some();
+        if let Some(digit) = meta::numbered(name, "CREATE_TEAM") {
+            return self.group_key(digit, GroupKey::Create);
+        }
+        if let Some(digit) = meta::numbered(name, "SELECT_TEAM") {
+            return self.group_key(digit, GroupKey::Select);
+        }
+        if let Some(digit) = meta::numbered(name, "ADD_TEAM") {
+            return self.group_key(digit, GroupKey::Add);
+        }
+        if let Some(digit) = meta::numbered(name, "VIEW_TEAM") {
+            return self.group_key(digit, GroupKey::View);
+        }
+        if let Some(slot) = meta::numbered(name, "SAVE_VIEW").filter(|n| (1..=8).contains(n)) {
+            // LookAtXlat's MSG_META_SAVE_VIEW: "Bookmark #%d set".
+            self.views[slot - 1] = Some(self.terrain.camera.location());
+            let p = &mut self.player;
+            let line = ingame::format(
+                ingame::text(&p.control_bar, "GUI:BookmarkXSet"),
+                &[ingame::Arg::Num(slot as f64)],
+            );
+            let frame = p.world.tick();
+            p.in_game.add_message_text(&p.control_bar, line, frame);
+            return;
+        }
+        if let Some(slot) = meta::numbered(name, "VIEW_VIEW").filter(|n| (1..=8).contains(n)) {
+            if let Some(at) = self.views[slot - 1] {
+                self.terrain.camera.set_location(at);
+            }
+            return;
+        }
+        // InGameUI's keyboard camera keys.
+        let camera = [
+            "CAMERA_ROTATE_LEFT",
+            "CAMERA_ROTATE_RIGHT",
+            "CAMERA_ZOOM_IN",
+            "CAMERA_ZOOM_OUT",
+        ];
+        for (index, key) in camera.iter().enumerate() {
+            if name.strip_prefix("BEGIN_") == Some(key) {
+                return self.terrain.camera.key(index, true);
+            }
+            if name.strip_prefix("END_") == Some(key) {
+                return self.terrain.camera.key(index, false);
+            }
+        }
+        let selected = !input::selection(&self.player).is_empty();
+        let action = match name {
+            "BEGIN_FORCEATTACK" | "END_FORCEATTACK" => {
+                self.force_attack = name.starts_with("BEGIN");
+                None
+            }
+            "BEGIN_WAYPOINTS" | "END_WAYPOINTS" => {
+                self.waypoint_mode = name.starts_with("BEGIN");
+                None
+            }
+            "BEGIN_PREFER_SELECTION" | "END_PREFER_SELECTION" => {
+                self.prefer_selection = name.starts_with("BEGIN");
+                None
+            }
+            "SELECT_MATCHING_UNITS" => {
+                let found = input::select_matching(&self.terrain, &self.player);
+                if let Some(label) = found.label(&self.player) {
+                    self.message(label);
+                }
+                if let Some(message) = found.message() {
+                    self.send(message);
+                }
+                None
+            }
+            "SELECT_ALL" | "SELECT_ALL_AIRCRAFT" => {
+                let aircraft = name == "SELECT_ALL_AIRCRAFT";
+                for message in input::select_all(&self.terrain, &self.player, aircraft) {
+                    self.send(message);
+                }
+                None
+            }
+            "STOP" if selected => {
+                self.send(Message::DoStop);
+                None
+            }
+            "SCATTER" if selected => {
+                self.send(Message::DoScatter);
+                None
+            }
+            "CREATE_FORMATION" if selected => {
+                self.send(Message::CreateFormation);
+                None
+            }
+            "VIEW_LAST_RADAR_EVENT" => {
+                // MSG_META_VIEW_LAST_RADAR_EVENT needs no radar.
+                if let Some(at) = self.triggers.radar.last_event() {
+                    self.terrain.camera.set_look_at([at[0], at[1]]);
+                }
+                None
+            }
+            "DIPLOMACY" => Some(Action::Diplomacy),
+            // MSG_META_PLACE_BEACON arms Command_PlaceBeacon below MaxBeaconsPerPlayer.
+            "PLACE_BEACON" => {
+                if scene::beacon_button(&self.player) && scene::beacon_enabled(&self.player) {
+                    self.mode = input::Mode::Beacon;
+                }
+                None
+            }
+            "DELETE_BEACON" if network => {
+                self.send(Message::RemoveBeacon);
+                None
+            }
+            // MSG_META_ALL_CHEER in a network game: AllCheerSound and MSG_DO_CHEER.
+            "ALL_CHEER" if network => {
+                let core = self.player.world.core();
+                self.triggers
+                    .misc_ui(&mut self.audio, core, "AllCheerSound");
+                self.send(Message::DoCheer);
+                None
+            }
+            "TAKE_SCREENSHOT" => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.capture = true;
+                }
+                None
+            }
+            "SELECT_HERO" => {
+                self.select_and_look(input::select_hero(&self.player));
+                None
+            }
+            "VIEW_COMMAND_CENTER" => {
+                if let Some(at) = input::command_center_view(&self.player) {
+                    self.terrain.camera.set_look_at(at);
+                }
+                None
+            }
+            "SELECT_NEXT_UNIT" | "SELECT_PREV_UNIT" | "SELECT_NEXT_WORKER"
+            | "SELECT_PREV_WORKER" => {
+                let forward = name.starts_with("SELECT_NEXT");
+                let workers = name.ends_with("WORKER");
+                self.select_and_look(input::cycle_selection(&self.player, forward, workers));
+                None
+            }
+            "CAMERA_RESET" => {
+                self.terrain.reset_camera_angle();
+                None
+            }
+            "TOGGLE_CONTROL_BAR" => {
+                // ToggleControlBar(TRUE): no slide; showing switches to the default
+                // stage.
+                let p = &mut self.player;
+                if p.bar_hidden {
+                    p.bar_low = false;
+                }
+                p.bar_hidden = !p.bar_hidden;
+                None
+            }
+            // TOGGLE_CAMERA_TRACKING_DRAWABLE sets tracking on; it never toggles it off.
+            "TOGGLE_CAMERA_TRACKING_DRAWABLE" => {
+                self.tracking = true;
+                None
+            }
+            // A replay's m_TiVOFastMode, said with GUI:FF_ON or GUI:FF_OFF.
+            "TOGGLE_FAST_FORWARD_REPLAY" if matches!(self.recorder, Recorder::Playback(_)) => {
+                let p = &mut self.player;
+                p.fast_forward = !p.fast_forward;
+                let label = if p.fast_forward {
+                    "GUI:FF_ON"
+                } else {
+                    "GUI:FF_OFF"
+                };
+                let line = ingame::text(&p.control_bar, label).to_owned();
+                let frame = p.world.tick();
+                p.in_game.add_message_text(&p.control_bar, line, frame);
+                None
+            }
+            _ => None,
+        };
+        if let Some(action) = action {
+            self.action(action);
+        }
+    }
     /// A letter key presses the visible, matching command button.
     fn hotkey(&mut self, key: char) -> bool {
         let slots = input::command_slots(&self.player);
@@ -1359,7 +1569,7 @@ impl App<'_> {
     /// VIEW_TEAM (Alt+digit; group 0 is ignored, as in SelectionXlat). Pressing the
     /// same select or add key again within 20 logic frames looks at the group's last
     /// member instead.
-    fn group_key(&mut self, digit: usize) {
+    fn group_key(&mut self, digit: usize, kind: GroupKey) {
         let core = self.player.world.core();
         let alive: Vec<u32> = self.groups[digit]
             .iter()
@@ -1370,7 +1580,7 @@ impl App<'_> {
             .last()
             .and_then(|&id| core.object(id))
             .map(|o| [o.position[0], o.position[1]]);
-        if self.ctrl {
+        if kind == GroupKey::Create {
             // Player::processCreateTeamGameMessage moves the members out of other squads.
             let members = input::selection(&self.player);
             for group in &mut self.groups {
@@ -1379,7 +1589,7 @@ impl App<'_> {
             self.groups[digit] = members;
             return;
         }
-        if self.alt {
+        if kind == GroupKey::View {
             if digit >= 1
                 && let Some(at) = last
             {
@@ -1398,7 +1608,7 @@ impl App<'_> {
             }
             return;
         }
-        if self.shift {
+        if kind == GroupKey::Add {
             // A selected structure is dropped first (the group force-attack exploit fix).
             let selected = input::selection(&self.player);
             let structure = selected
@@ -1676,9 +1886,9 @@ impl ApplicationHandler for App<'_> {
                     MouseButton::Middle => 2,
                     _ => return,
                 };
-                // A press released within 4 logical pixels is a click, not a drag.
-                let moved = (self.cursor[0] - self.pressed[index][0])
-                    .hypot(self.cursor[1] - self.pressed[index][1]);
+                // Mouse::isClick: a release within DragTolerance window pixels a side
+                // and DragToleranceMS of its press is a click.
+                let click = self.within_drag_tolerance(self.pressed[index]);
                 if down {
                     if index < 2
                         && let Some(action) = scene::hit_test(
@@ -1698,6 +1908,11 @@ impl ApplicationHandler for App<'_> {
                     }
                     self.pressed[index] = self.cursor;
                     self.dragging[index] = true;
+                    if index == 0 {
+                        self.drag_selecting = false;
+                    } else if index == 1 {
+                        self.right_down = (Instant::now(), self.terrain.camera.look_at());
+                    }
                     let pixels = self.window_pixels(self.cursor);
                     match index {
                         0 => self.left_press(),
@@ -1712,10 +1927,22 @@ impl ApplicationHandler for App<'_> {
                 if self.dragging[index] {
                     self.dragging[index] = false;
                     match index {
-                        0 => self.left_release(moved),
+                        0 => {
+                            let drag = std::mem::take(&mut self.drag_selecting) || !click;
+                            self.left_release(drag);
+                        }
                         1 => {
                             self.look_at.right_up();
-                            if moved < 4.0 {
+                            // SelectionXlat's right button up: also within
+                            // DragToleranceMS of the press, with the camera moved no
+                            // more than DragTolerance3D.
+                            let [_, feet, ms] = self.player.control_bar.drag_tolerance;
+                            let (at, look) = self.right_down;
+                            let now = self.terrain.camera.look_at();
+                            if click
+                                && at.elapsed().as_secs_f32() * 1000.0 <= ms
+                                && (now[0] - look[0]).hypot(now[1] - look[1]) <= feet
+                            {
                                 self.right_click();
                             }
                         }
@@ -1728,9 +1955,17 @@ impl ApplicationHandler for App<'_> {
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
+                let old = meta::modifiers(self.ctrl, self.alt, self.shift);
                 self.shift = modifiers.state().shift_key();
                 self.ctrl = modifiers.state().control_key();
                 self.alt = modifiers.state().alt_key();
+                let new = meta::modifiers(self.ctrl, self.alt, self.shift);
+                // MetaEventTranslator's mods-only change.
+                let map = &self.player.control_bar.meta_map;
+                if let Some(name) = meta::modifiers_changed(map, old, new) {
+                    let name = name.to_owned();
+                    self.meta_event(&name);
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
@@ -1797,139 +2032,43 @@ impl ApplicationHandler for App<'_> {
                 if self.quit {
                     return;
                 }
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    // A letter that matches a visible command button is its hotkey.
-                    if down
-                        && !event.repeat
-                        && !self.ctrl
-                        && let Some(key) = letter(code)
-                        && self.hotkey(key)
-                    {
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
+                // MetaEventTranslator: a CommandMap match is eaten (its autorepeat sends
+                // nothing); TOGGLE_FAST_FORWARD_REPLAY keeps the key for the others.
+                let mods = meta::modifiers(self.ctrl, self.alt, self.shift);
+                if let Some(name) = meta::key(&self.player.control_bar.meta_map, code, mods, !down)
+                {
+                    let name = name.to_owned();
+                    if !event.repeat {
+                        self.meta_event(&name);
+                    }
+                    if name != "TOGGLE_FAST_FORWARD_REPLAY" {
                         return;
                     }
-                    // Ctrl+arrows cycle the selection instead of scrolling.
-                    if !(down && self.ctrl) {
-                        let input = self.scroll_input();
-                        let selecting = self.dragging[0];
-                        if !self.look_at.key(code, down, selecting, input) {
-                            self.terrain.camera.key(code, down);
-                        }
-                    }
+                }
+                // LookAtTranslator scrolls with the raw arrow keys.
+                let input = self.scroll_input();
+                let selecting = self.dragging[0];
+                if self.look_at.key(code, down, selecting, input) {
+                    return;
+                }
+                // HotKeyTranslator: a release without modifiers presses the visible
+                // command button whose label marks that key.
+                if !down
+                    && mods == 0
+                    && let Some(key) = letter(code)
+                    && self.hotkey(key)
+                {
+                    return;
                 }
                 if !down || event.repeat {
                     return;
                 }
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return;
-                };
+                // The game client's own keys, outside the CommandMap (Ctrl+Shift).
                 let (ctrl, shift) = (self.ctrl, self.shift);
-                use rgenerals_sim::objects::Message;
-                // CommandMap.ini; the game client's own keys use Ctrl+Shift.
                 let action = match code {
-                    KeyCode::KeyE if !ctrl => {
-                        let found = input::select_matching(&self.terrain, &self.player);
-                        if let Some(label) = found.label(&self.player) {
-                            self.message(label);
-                        }
-                        if let Some(message) = found.message() {
-                            self.send(message);
-                        }
-                        None
-                    }
-                    KeyCode::KeyQ | KeyCode::KeyW if !ctrl => {
-                        let aircraft = code == KeyCode::KeyW;
-                        for message in input::select_all(&self.terrain, &self.player, aircraft) {
-                            self.send(message);
-                        }
-                        None
-                    }
-                    KeyCode::KeyS if !ctrl => {
-                        if !input::selection(&self.player).is_empty() {
-                            self.send(Message::DoStop);
-                        }
-                        None
-                    }
-                    KeyCode::KeyX if !ctrl => {
-                        if !input::selection(&self.player).is_empty() {
-                            self.send(Message::DoScatter);
-                        }
-                        None
-                    }
-                    KeyCode::Space => {
-                        // MSG_META_VIEW_LAST_RADAR_EVENT needs no radar.
-                        if let Some(at) = self.triggers.radar.last_event() {
-                            self.terrain.camera.set_look_at([at[0], at[1]]);
-                        }
-                        None
-                    }
-                    KeyCode::Tab => Some(Action::Diplomacy),
-                    // MSG_META_PLACE_BEACON (Ctrl+B) arms Command_PlaceBeacon below
-                    // MaxBeaconsPerPlayer; MSG_META_REMOVE_BEACON (Delete).
-                    KeyCode::KeyB if ctrl && !shift => {
-                        if scene::beacon_button(&self.player) && scene::beacon_enabled(&self.player)
-                        {
-                            self.mode = input::Mode::Beacon;
-                        }
-                        None
-                    }
-                    // MSG_META_ALL_CHEER (Ctrl+C) in a network game: AllCheerSound and
-                    // MSG_DO_CHEER.
-                    KeyCode::KeyC if ctrl && !shift && self.player.network.is_some() => {
-                        let core = self.player.world.core();
-                        self.triggers
-                            .misc_ui(&mut self.audio, core, "AllCheerSound");
-                        self.send(Message::DoCheer);
-                        None
-                    }
-                    KeyCode::Delete if self.player.network.is_some() => {
-                        self.send(Message::RemoveBeacon);
-                        None
-                    }
-                    KeyCode::F12 => {
-                        if let Some(renderer) = &mut self.renderer {
-                            renderer.capture = true;
-                        }
-                        None
-                    }
-                    KeyCode::KeyH if ctrl => {
-                        self.select_and_look(input::select_hero(&self.player));
-                        None
-                    }
-                    KeyCode::KeyH => {
-                        if let Some(at) = input::command_center_view(&self.player) {
-                            self.terrain.camera.set_look_at(at);
-                        }
-                        None
-                    }
-                    KeyCode::ArrowRight
-                    | KeyCode::ArrowLeft
-                    | KeyCode::ArrowUp
-                    | KeyCode::ArrowDown
-                        if ctrl =>
-                    {
-                        let forward = matches!(code, KeyCode::ArrowRight | KeyCode::ArrowUp);
-                        let workers = matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown);
-                        self.select_and_look(input::cycle_selection(
-                            &self.player,
-                            forward,
-                            workers,
-                        ));
-                        None
-                    }
-                    KeyCode::Numpad5 => {
-                        self.terrain.reset_camera_angle();
-                        None
-                    }
-                    KeyCode::F9 => {
-                        // ToggleControlBar(TRUE): no slide; showing switches to the
-                        // default stage.
-                        let p = &mut self.player;
-                        if p.bar_hidden {
-                            p.bar_low = false;
-                        }
-                        p.bar_hidden = !p.bar_hidden;
-                        None
-                    }
                     KeyCode::KeyF if ctrl && shift => {
                         self.terrain.reveal = !self.terrain.reveal;
                         self.terrain.invalidate_fog();
@@ -1961,57 +2100,7 @@ impl ApplicationHandler for App<'_> {
                         None
                     }
                     KeyCode::KeyR if ctrl && shift => Some(Action::Restart),
-                    // TOGGLE_CAMERA_TRACKING_DRAWABLE sets tracking on; it never
-                    // toggles it off.
-                    KeyCode::KeyT if ctrl && shift && self.alt => {
-                        self.tracking = true;
-                        None
-                    }
-                    // TOGGLE_FAST_FORWARD_REPLAY (F, kept for other hotkeys): a
-                    // replay's m_TiVOFastMode, said with GUI:FF_ON or GUI:FF_OFF.
-                    KeyCode::KeyF
-                        if !ctrl && !shift && matches!(self.recorder, Recorder::Playback(_)) =>
-                    {
-                        let p = &mut self.player;
-                        p.fast_forward = !p.fast_forward;
-                        let label = if p.fast_forward {
-                            "GUI:FF_ON"
-                        } else {
-                            "GUI:FF_OFF"
-                        };
-                        let line = ingame::text(&p.control_bar, label).to_owned();
-                        let frame = p.world.tick();
-                        p.in_game.add_message_text(&p.control_bar, line, frame);
-                        None
-                    }
-                    KeyCode::KeyF if ctrl => {
-                        if !input::selection(&self.player).is_empty() {
-                            self.send(Message::CreateFormation);
-                        }
-                        None
-                    }
-                    code if digit(code).is_some() => {
-                        self.group_key(digit(code).unwrap());
-                        None
-                    }
-                    code if function(code).is_some() => {
-                        let slot = function(code).unwrap();
-                        if ctrl {
-                            // LookAtXlat's MSG_META_SAVE_VIEW: "Bookmark #%d set".
-                            self.views[slot] = Some(self.terrain.camera.location());
-                            let p = &mut self.player;
-                            let line = ingame::format(
-                                ingame::text(&p.control_bar, "GUI:BookmarkXSet"),
-                                &[ingame::Arg::Num(slot as f64 + 1.0)],
-                            );
-                            let frame = p.world.tick();
-                            p.in_game.add_message_text(&p.control_bar, line, frame);
-                        } else if let Some(at) = self.views[slot] {
-                            self.terrain.camera.set_location(at);
-                        }
-                        None
-                    }
-                    KeyCode::Pause | KeyCode::KeyP => Some(Action::Pause),
+                    KeyCode::Pause => Some(Action::Pause),
                     KeyCode::Period => Some(Action::Step),
                     KeyCode::Equal | KeyCode::NumpadAdd => Some(Action::Faster),
                     KeyCode::Minus | KeyCode::NumpadSubtract => Some(Action::Slower),
@@ -2067,6 +2156,7 @@ impl ApplicationHandler for App<'_> {
                             self.mode = input::Mode::Normal;
                         }
                         self.terrain.waypoint_mode = false;
+                        self.waypoint_mode = false;
                         self.look_at.reset_modes();
                     }
                     self.input_was_disabled = disabled;
@@ -2228,8 +2318,8 @@ impl ApplicationHandler for App<'_> {
                         &self.player,
                         &self.mode,
                         input::pick(&self.terrain, &self.player, self.cursor),
-                        self.ctrl,
-                        self.alt,
+                        self.force_attack,
+                        self.waypoint_mode,
                     )
                 };
                 if let Some(window) = &self.window
@@ -2249,11 +2339,12 @@ impl ApplicationHandler for App<'_> {
                 }
                 self.laps.lap("cursor");
                 self.last = now;
-                let drag = (self.dragging[0]
-                    && self.mode == input::Mode::Normal
-                    && (self.cursor[0] - self.pressed[0][0])
-                        .hypot(self.cursor[1] - self.pressed[0][1])
-                        >= 4.0)
+                // SelectionXlat's MSG_RAW_MOUSE_POSITION: moving the held left
+                // button past DragTolerance starts a drag selection.
+                if self.dragging[0] && !self.within_drag_tolerance(self.pressed[0]) {
+                    self.drag_selecting = true;
+                }
+                let drag = (self.drag_selecting && self.mode == input::Mode::Normal)
                     .then_some(self.pressed[0]);
                 text::begin_frame();
                 // The detail options' GlobalData settings.
@@ -2429,7 +2520,7 @@ impl ApplicationHandler for App<'_> {
                     }
                 });
                 self.laps.lap("ghost");
-                self.terrain.waypoint_mode = self.alt;
+                self.terrain.waypoint_mode = self.waypoint_mode;
                 if let Some(renderer) = &mut self.renderer {
                     if self.terrain.art_dirty {
                         renderer.set_art(&self.terrain.art);
@@ -2511,7 +2602,7 @@ impl ApplicationHandler for App<'_> {
                         );
                     }
                     for id in input::selection(&self.player) {
-                        let path = terrain::selection_path(&self.player, self.alt, id);
+                        let path = terrain::selection_path(&self.player, self.waypoint_mode, id);
                         if let Some((points, _)) = path {
                             particles::segmented_line(
                                 &points,
@@ -2622,6 +2713,14 @@ impl ApplicationHandler for App<'_> {
 /// `triggerDoubleClickAttackMoveGuardHint`'s timer.
 const GUARD_HINT_FRAMES: u32 = 11;
 /// The key's lowercase letter.
+/// The four control group meta events of a digit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupKey {
+    Create,
+    Select,
+    Add,
+    View,
+}
 fn letter(code: KeyCode) -> Option<char> {
     use KeyCode::*;
     const KEYS: [KeyCode; 26] = [
@@ -2630,20 +2729,6 @@ fn letter(code: KeyCode) -> Option<char> {
     ];
     let index = KEYS.iter().position(|&k| k == code)?;
     Some((b'a' + index as u8) as char)
-}
-/// F1-F8 as a bookmark slot.
-fn function(code: KeyCode) -> Option<usize> {
-    use KeyCode::*;
-    [F1, F2, F3, F4, F5, F6, F7, F8]
-        .iter()
-        .position(|&k| k == code)
-}
-fn digit(code: KeyCode) -> Option<usize> {
-    use KeyCode::*;
-    const KEYS: [KeyCode; 10] = [
-        Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
-    ];
-    KEYS.iter().position(|&k| k == code)
 }
 fn main() -> Result<(), Box<dyn Error>> {
     execute(Args::parse(), &mut rgenerals_scenario::Session::default())
@@ -4294,6 +4379,11 @@ impl<'a> Host<'a> {
             cursor: [0.0; 2],
             still_since: Instant::now(),
             pressed: [[0.0; 2]; 3],
+            right_down: (Instant::now(), [0.0; 2]),
+            drag_selecting: false,
+            force_attack: false,
+            waypoint_mode: false,
+            prefer_selection: false,
             shift: false,
             ctrl: false,
             alt: false,

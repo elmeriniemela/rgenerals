@@ -69,14 +69,19 @@ machine slows the game, as in GameEngine::update.
 | Keypad 4/6, 8/2, 5; middle drag / click; wheel | Rotate, zoom, reset the camera angle and zoom; rotate / reset; zoom |
 | Ctrl+Shift+F | Game client: spectate, dropping the fog (no gameplay effect) |
 | Ctrl+Shift+G | Game client: toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
-| P or Pause | Game client: pause/resume |
+| Pause | Game client: pause/resume |
 | Period | Game client: pause and advance exactly one simulation tick |
 | Ctrl+Shift+M | Game client: mark something odd under the cursor in the debug log (above) |
 | Ctrl+Shift+R | Game client: restore initial world, RNG, command cursor and indicators |
 | Minus / Plus | Game client: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
 | Escape, options button | Open/close the quit menu, which pauses the game; Escape first closes diplomacy or the options menu |
 
-A letter matching a visible command button is that button's hotkey first. The options
+Every binding above except the game client's comes from the stock CommandMaps
+(`MetaEventTranslator`): Ctrl, Alt and Shift become the force-attack, waypoint and
+prefer-selection modes, and a key fires on its press or release as the map says. A
+letter matching a visible command button presses it on release (`HotKeyTranslator`). A
+press moved past Mouse DragTolerance starts a box select; a right click must also be
+released within DragToleranceMS with the camera moved no more than DragTolerance3D. The options
 menu's Alternate Mouse Setup picks the mouse scheme; the default scheme's left click
 follows `contextCommandForNewSelection`. Beacons, cheer and chat keys work only in
 network games, as in the original.
@@ -169,7 +174,9 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
   keyboard options button and version label (hidden).
 - JetAIUpdate's LockonTickSound (no stock jet sets it); force-move mode and its
   VoiceCrush (stock CommandMap comments the binding out).
-- Camera culling of off-screen emitters and the predictive particle LOD.
+- Camera culling of off-screen emitters, the predictive particle LOD, the field
+  particle cap (MaxFieldParticleCount) and DynamicGameLOD's frame-rate levels.
+- Line-built structures (MaxLineBuildObjects; no stock command set holds the wall buttons).
 - The camera's field of view and edge constraint are approximations of W3D's.
 
 ## Frame cost

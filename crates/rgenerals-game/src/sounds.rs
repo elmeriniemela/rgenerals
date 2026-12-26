@@ -788,6 +788,7 @@ impl Triggers {
             | Notice::SelectionFlash { .. }
             | Notice::Cash { .. }
             | Notice::RepairComplete { .. }
+            | Notice::HealedBurst { .. }
             | Notice::AssistLaser { .. }
             | Notice::HeatVision { .. } => {}
             // MoneyCrateCollide and HealCrateCollide: a copy of the MiscAudio event on

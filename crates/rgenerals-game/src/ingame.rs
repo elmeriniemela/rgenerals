@@ -703,6 +703,20 @@ impl InGameUi {
                         );
                     }
                 }
+                Notice::HealedBurst { position, .. } => {
+                    if let Some((animation, seconds, rise)) = &bar.healed_animation {
+                        self.world_animations.insert(
+                            0,
+                            WorldAnimation {
+                                animation: animation.clone(),
+                                start: frame,
+                                expire: frame + (seconds * 30.0) as u32,
+                                position: *position,
+                                rise: *rise,
+                            },
+                        );
+                    }
+                }
                 // CrateCollide::onCollide's ExecuteAnimation (getDrawIconUI is on).
                 Notice::CrateCollected {
                     template, position, ..

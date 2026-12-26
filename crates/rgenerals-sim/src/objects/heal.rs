@@ -220,6 +220,16 @@ impl World {
             }
             // pulseHealObject: attemptHealingFromSoleBenefactor.
             self.heal_from_sole_benefactor(other, id, amount, data.healing_delay);
+            if data.single_burst
+                && let Some(o) = self.object(other)
+            {
+                let mut position = o.position;
+                position[2] += self.object_height(other).unwrap_or(0.0);
+                self.notices.push(Notice::HealedBurst {
+                    object: other,
+                    position,
+                });
+            }
             self.objects[index]
                 .as_mut()
                 .unwrap()

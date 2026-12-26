@@ -16,21 +16,8 @@ use rgenerals_sim::partition::Shape;
 
 /// White text with a black drop (`Drawable::drawConstructPercent`).
 const TEXT: [[f32; 4]; 2] = [[1.0; 4], [0.0, 0.0, 0.0, 1.0]];
-/// `Mouse.ini` tooltip colors.
-const TIP_TEXT: [[f32; 4]; 2] = [
-    [220.0 / 255.0, 220.0 / 255.0, 220.0 / 255.0, 1.0],
-    [0.0, 0.0, 0.0, 1.0],
-];
-const TIP_HIGHLIGHT: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
-/// `Mouse.ini` TooltipDelayTime and TooltipFillTime, in milliseconds.
-const TIP_DELAY: u32 = 800;
-const TIP_FILL: u32 = 250;
-/// `Mouse.ini` TooltipWidth: the word wrap's share of the display width.
-const TIP_WIDTH: f32 = 0.20;
 /// `drawTooltip`'s HIGHLIGHT_WIDTH, in window pixels.
 const TIP_HIGHLIGHT_WIDTH: f32 = 15.0;
-const TIP_BACK: [f32; 4] = [20.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, 1.0];
-const TIP_BORDER: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 155.0 / 255.0, 1.0];
 /// `WIN_STATUS_ALWAYS_COLOR` disabled buttons: color multiplier 0xff909090.
 const ALWAYS_COLOR: [f32; 3] = [144.0 / 255.0; 3];
 const BAR: &str = "ControlBar.wnd:";
@@ -168,12 +155,10 @@ impl<'a> Scheme<'a> {
             v.get(i).copied().unwrap_or(255) as f32 / 255.0
         }))
     }
-    /// `ControlBarScheme::init` moves a window to the scheme's `<key>UL`/`<key>LR`.
-    fn corners(&self, key: &str) -> Option<[f32; 4]> {
-        let (ul, lr) = (
-            self.ints(&format!("{key}UL"))?,
-            self.ints(&format!("{key}LR"))?,
-        );
+    /// `ControlBarScheme::init` moves a window to the scheme's upper left and lower
+    /// right corners.
+    fn corners(&self, [ul, lr]: [&str; 2]) -> Option<[f32; 4]> {
+        let (ul, lr) = (self.ints(ul)?, self.ints(lr)?);
         let (x, y) = (ul[0] as f32, ul[1] as f32);
         Some([x, y, lr[0] as f32 - x, lr[1] as f32 - y])
     }
@@ -211,17 +196,17 @@ impl<'a> Scheme<'a> {
         parts
     }
 }
-/// Windows the scheme repositions (`ControlBarScheme::init`), by the key of its corners.
-const PLACED: [(&str, &str); 9] = [
-    ("PopupCommunicator", "Chat"),
-    ("ButtonIdleWorker", "Worker"),
-    ("ButtonOptions", "Options"),
-    ("ButtonPlaceBeacon", "Beacon"),
-    ("MoneyDisplay", "Money"),
-    ("PowerWindow", "PowerBar"),
-    ("ButtonGeneral", "General"),
-    ("ButtonLarge", "MinMax"),
-    ("WinUAttack", "UAttack"),
+/// Windows the scheme repositions (`ControlBarScheme::init`), with its corner fields.
+const PLACED: [(&str, [&str; 2]); 9] = [
+    ("PopupCommunicator", ["ChatUL", "ChatLR"]),
+    ("ButtonIdleWorker", ["WorkerUL", "WorkerLR"]),
+    ("ButtonOptions", ["OptionsUL", "OptionsLR"]),
+    ("ButtonPlaceBeacon", ["BeaconUL", "BeaconLR"]),
+    ("MoneyDisplay", ["MoneyUL", "MoneyLR"]),
+    ("PowerWindow", ["PowerBarUL", "PowerBarLR"]),
+    ("ButtonGeneral", ["GeneralUL", "GeneralLR"]),
+    ("ButtonLarge", ["MinMaxUL", "MinMaxLR"]),
+    ("WinUAttack", ["UAttackUL", "UAttackLR"]),
 ];
 /// A control bar window's screen rectangle after the scheme's placement.
 fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f32; 4]> {
@@ -233,7 +218,7 @@ fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f3
         return None;
     }
     if let (Some(scheme), Some((_, key))) = (scheme, PLACED.iter().find(|(name, _)| *name == short))
-        && let Some(r) = scheme.corners(key)
+        && let Some(r) = scheme.corners(*key)
     {
         return Some(r);
     }
@@ -695,9 +680,9 @@ pub fn draw(hud: &Hud) -> Canvas {
             build_tooltip(&mut c, hud, &tip);
         }
     } else if let Some(name) = observer_tip(hud).filter(|_| c.fade.is_none()) {
-        let font = language_font(player, "TooltipFontName", true);
+        let bar = &player.control_bar;
         let tip = CursorTip::new(name);
-        draw_cursor_tooltip(&mut c, &font, &tip, hud.cursor, hud.still_ms, TIP_BACK);
+        draw_cursor_tooltip(&mut c, bar, &tip, hud.cursor, hud.still_ms, None);
     } else if let Some(view) = hud.view {
         cursor_tooltip(&mut c, hud, view);
     }
@@ -724,14 +709,7 @@ pub fn draw(hud: &Hud) -> Canvas {
             .and_then(|i| bar.windows[i].tooltip.as_deref())
         {
             let tip = CursorTip::new(bar_label(bar, label));
-            draw_cursor_tooltip(
-                &mut c,
-                &tooltip_font(bar),
-                &tip,
-                hud.cursor,
-                hud.still_ms,
-                TIP_BACK,
-            );
+            draw_cursor_tooltip(&mut c, bar, &tip, hud.cursor, hud.still_ms, None);
         }
     }
     c
@@ -2618,14 +2596,29 @@ fn veterancy_overlay(player: &Playback, id: u32) -> Option<&'static str> {
         _ => None,
     }
 }
+/// A command button's image: an occupied exit slot shows its rider; the exit buttons
+/// otherwise show the local scheme's CommandMarkerImage (`updateSlotExitImage`).
 pub(crate) fn button_image<'a>(player: &'a Playback, slot: &Slot) -> Option<&'a str> {
-    if slot.button.command == "EXIT_CONTAINER" {
-        let rider = player.world.core().object(slot.rider?)?;
+    if slot.button.command == "EXIT_CONTAINER"
+        && let Some(rider) = slot.rider
+    {
+        let rider = player.world.core().object(rider)?;
         return player
             .control_bar
             .template_images
             .get(&player.templates[rider.template].name)
             .map(String::as_str);
+    }
+    const EXITS: [&str; 4] = [
+        "Command_StructureExit",
+        "Command_TransportExit",
+        "Command_BunkerExit",
+        "Command_FireBaseExit",
+    ];
+    if EXITS.contains(&slot.button.name.as_str())
+        && let Some(image) = Scheme::of(player).and_then(|s| s.image("CommandMarkerImage"))
+    {
+        return Some(image);
     }
     player
         .control_bar
@@ -3208,15 +3201,20 @@ fn generals_experience(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
 }
 
 /// A plain image push button (`W3DGadgetPushButtonImageDrawOne` without overlay states).
+/// The hilite-selected image shows while the left button, pressed on it, is held
+/// over it.
 fn gadget(
     c: &mut Canvas,
     hud: &Hud,
     at: [f32; 4],
-    [enabled, hilite, disabled]: [Option<&str>; 3],
+    [enabled, hilite, pushed, disabled]: [Option<&str>; 4],
     on: bool,
 ) {
+    let held = hud.held.is_some_and(|p| inside(p, at));
     let image = if !on {
         disabled
+    } else if hud.hot(at) && held {
+        pushed.or(hilite)
     } else if hud.hot(at) {
         hilite
     } else {
@@ -3247,7 +3245,12 @@ fn system_buttons(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
                 c,
                 hud,
                 at,
-                [image("Enable"), image("Hightlited"), image("Disabled")],
+                [
+                    image("Enable"),
+                    image("Hightlited"),
+                    image("Pushed"),
+                    image("Disabled"),
+                ],
                 on,
             );
         }
@@ -3355,6 +3358,7 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         let images = [
             pushed.or(s.image(enabled)),
             pushed.or(s.image("GeneralButtonHightlited")),
+            s.image("GeneralButtonPushed"),
             s.image("GeneralButtonDisabled"),
         ];
         gadget(c, hud, at, images, general_enabled(player));
@@ -3365,12 +3369,14 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
             [
                 s.image("ToggleButtonUpOn"),
                 s.image("ToggleButtonUpIn"),
+                s.image("ToggleButtonUpPushed"),
                 None,
             ]
         } else {
             [
                 s.image("ToggleButtonDownOn"),
                 s.image("ToggleButtonDownIn"),
+                s.image("ToggleButtonDownPushed"),
                 None,
             ]
         };
@@ -3837,16 +3843,17 @@ fn named_timers(
 /// delay: `width * (now - m_highlightUpdateStart) / TooltipFillTime`. It stops growing
 /// once past the width and the highlight band, where it no longer shows. None while
 /// still delayed.
-fn tooltip_sweep(still_ms: u32, delay: u32, width: f32) -> Option<f32> {
-    let shown = still_ms.checked_sub(delay)?.min(10 * TIP_FILL);
-    Some((width * shown as f32 / TIP_FILL as f32).floor())
+fn tooltip_sweep(still_ms: u32, delay: u32, fill: u32, width: f32) -> Option<f32> {
+    let shown = still_ms.checked_sub(delay)?.min(10 * fill);
+    Some((width * shown as f32 / fill as f32).floor())
 }
 /// A `Mouse::setCursorTooltip` call: the text, its delay in milliseconds (the window's
 /// TOOLTIPDELAY, else TooltipDelayTime) and its width factor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CursorTip {
     pub text: String,
-    pub delay: u32,
+    /// None for TooltipDelayTime.
+    pub delay: Option<u32>,
     pub width: f32,
 }
 impl CursorTip {
@@ -3854,15 +3861,15 @@ impl CursorTip {
     pub fn new(text: impl Into<String>) -> Self {
         CursorTip {
             text: text.into(),
-            delay: TIP_DELAY,
+            delay: None,
             width: 1.0,
         }
     }
 }
 /// `setCursorTooltip`'s word wrap in window pixels: TooltipWidth of the display width
 /// times the call's width, 120 when under 10 and at most the display width.
-fn tooltip_wrap(display: f32, width: f32) -> f32 {
-    let pixels = (display * TIP_WIDTH * width).trunc();
+fn tooltip_wrap(display: f32, share: f32, width: f32) -> f32 {
+    let pixels = (display * share * width).trunc();
     if pixels < 10.0 {
         120.0
     } else {
@@ -3873,20 +3880,45 @@ fn tooltip_wrap(display: f32, width: f32) -> f32 {
 /// of the cursor (left of it near the right edge, above it near the bottom), in a box
 /// two pixels larger, once the cursor has stood still for the tip's delay. The text
 /// shows up to m_highlightPos, which sweeps across the width over TooltipFillTime from
-/// when the tooltip appeared, under a 15-pixel highlight band.
+/// when the tooltip appeared, under a 15-pixel highlight band; an animated background
+/// grows with it. A tooltip given `color` (an object's) uses it as Mouse.ini's
+/// alternate text and back colors allow (`setCursorTooltip`).
 pub fn draw_cursor_tooltip(
     c: &mut Canvas,
-    font: &Font,
+    bar: &rgenerals_scenario::templates::ControlBar,
     tip: &CursorTip,
     cursor: [f32; 2],
     still_ms: u32,
-    back: [f32; 4],
+    color: Option<[f32; 3]>,
 ) {
-    if tip.text.is_empty() || tooltip_sweep(still_ms, tip.delay, 0.0).is_none() {
+    let style = &bar.tooltip;
+    let delay = tip.delay.unwrap_or(style.delay);
+    if tip.text.is_empty() || tooltip_sweep(still_ms, delay, style.fill, 0.0).is_none() {
         return;
     }
+    let font = &tooltip_font(bar);
+    let (mut text, mut back) = (style.text, style.background);
+    if let Some(c) = color {
+        let channel = |f: &dyn Fn(f32) -> f32| c.map(|v| f(v) as u8);
+        if style.alt_text {
+            let [r, g, b] = if style.adjust_alt {
+                channel(&|v| (v + 1.0) * 255.0 / 2.0)
+            } else {
+                channel(&|v| v * 255.0)
+            };
+            text = [r, g, b, style.text[3]];
+        }
+        if style.alt_back {
+            let [r, g, b] = if style.adjust_alt {
+                channel(&|v| (v * 255.0 * 0.5).round())
+            } else {
+                channel(&|v| v * 255.0)
+            };
+            back = [r, g, b, style.background[3]];
+        }
+    }
     let [px, py] = crate::text::pixel();
-    let wrap = tooltip_wrap(crate::render::WIDTH / px, tip.width) * px;
+    let wrap = tooltip_wrap(crate::render::WIDTH / px, style.width, tip.width) * px;
     let lines: Vec<String> = tip
         .text
         .lines()
@@ -3905,29 +3937,32 @@ pub fn draw_cursor_tooltip(
     if y + height + 4.0 * py > crate::render::HEIGHT {
         y -= height;
     }
-    let size = [width + 2.0 * px, height + 2.0 * py];
-    c.fill([x, y, size[0], size[1]], back);
-    box_and_border(
-        c,
-        [x, y, size[0], size[1]],
-        [0; 4],
-        TIP_BORDER.map(|v| (v * 255.0).round() as u8),
-    );
-    let sweep = tooltip_sweep(still_ms, tip.delay, width / px).unwrap_or(0.0) * px;
+    let sweep = tooltip_sweep(still_ms, delay, style.fill, width / px).unwrap_or(0.0) * px;
+    let box_width = if style.animate_background {
+        width.min(sweep)
+    } else {
+        width
+    };
+    let size = [box_width + 2.0 * px, height + 2.0 * py];
+    c.fill([x, y, size[0], size[1]], rgba(back));
+    box_and_border(c, [x, y, size[0], size[1]], [0; 4], style.border);
     let left = x + 2.0 * px;
     let band = [left + sweep - TIP_HIGHLIGHT_WIDTH * px, left + sweep];
+    let shadow = rgba(style.shadow);
     for (row, l) in lines.iter().enumerate() {
         let at = [left, y + py + row as f32 * line];
-        c.text_dropped_clipped(at, font, l, TIP_TEXT, [left, left + sweep]);
-        c.text_dropped_clipped(at, font, l, [TIP_HIGHLIGHT, TIP_TEXT[1]], band);
+        c.text_dropped_clipped(at, font, l, [rgba(text), shadow], [left, left + sweep]);
+        c.text_dropped_clipped(at, font, l, [rgba(style.highlight), shadow], band);
     }
 }
-/// The shell's tooltip font (Language.ini TooltipFontName, grown with the resolution).
+/// The tooltip font (`Mouse::reset`): Language.ini's TooltipFontName, else Mouse.ini's
+/// font, grown with the resolution.
 pub fn tooltip_font(bar: &rgenerals_scenario::templates::ControlBar) -> Font {
-    bar_language_font(bar, "TooltipFontName", true)
+    match bar.language_fonts.contains_key("TooltipFontName") {
+        true => bar_language_font(bar, "TooltipFontName", true),
+        false => crate::text::adjust(&bar.tooltip.font, bar.font_adjustment),
+    }
 }
-/// TooltipBackgroundColor.
-pub const TOOLTIP_BACK: [f32; 4] = TIP_BACK;
 /// `InGameUI` mouse-over: the object's display name, with a warehouse's remaining cash
 /// (`TOOLTIP:SupplyWarehouse`) and, in a skirmish, a playable owner's name on a second
 /// line, drawn as `Mouse::drawTooltip` while its cell is clear and the cursor has
@@ -3936,7 +3971,7 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
     if hud.drag.is_some()
         || c.fade.is_some()
-        || tooltip_sweep(hud.still_ms, TIP_DELAY, 0.0).is_none()
+        || tooltip_sweep(hud.still_ms, player.control_bar.tooltip.delay, 1, 0.0).is_none()
         || hit_test(player, view.radar.as_ref(), hud.generals, hud.cursor).is_some()
     {
         return;
@@ -3982,7 +4017,6 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     if let Some(owner) = player_name(core, &player.control_bar, owner) {
         text = format!("{text}\n{owner}");
     }
-    let font = language_font(player, "TooltipFontName", true);
     // UseTooltipAltBackColor with AdjustTooltipAltColor: half the tooltip color, at
     // TooltipBackgroundColor's alpha. A disguise shows its player's color and a
     // garrisonable container its apparent controller's; anything else its indicator
@@ -3999,19 +4033,15 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     } else {
         crate::presentation::model_house(player, o.actor.player, view.night())
     };
-    let back = if house == crate::ghost::NO_HOUSE {
-        TIP_BACK
-    } else {
-        let half = |v: f32| (v * 255.0 * 0.5).round() / 255.0;
-        [half(house[0]), half(house[1]), half(house[2]), TIP_BACK[3]]
-    };
+    let color = (house != crate::ghost::NO_HOUSE).then_some(house);
+    let tip = CursorTip::new(text);
     draw_cursor_tooltip(
         c,
-        &font,
-        &CursorTip::new(text),
+        &player.control_bar,
+        &tip,
         hud.cursor,
         hud.still_ms,
-        back,
+        color,
     );
 }
 
@@ -4071,10 +4101,10 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         veterancy_icons(c, hud, view);
     }
     // GameClient::flushTextBearingDrawables draws group numerals last, over the bars.
+    // drawsAnyUIText: selected units with a control group or a formation.
     for id in crate::input::selection(player) {
-        if let Some(digit) = hud.groups.iter().position(|g| g.contains(&id)) {
-            group_number(c, player, view, id, digit);
-        }
+        let digit = hud.groups.iter().position(|g| g.contains(&id));
+        group_number(c, player, view, id, digit);
     }
     if let Some(start) = hud.drag {
         let [x0, y0] = start;
@@ -4120,17 +4150,51 @@ fn health_region(player: &Playback, view: &View, id: u32) -> Option<([f32; 2], f
     ];
     Some((origin, width, scale))
 }
-/// `Drawable::drawUIText`: the `NUMBER:n` numeral at DrawGroupInfo's offset from the
-/// health box (`DrawPositionXPercent = -20%`, `DrawPositionYPixel = -10`), white with a
-/// black one-pixel drop shadow.
-fn group_number(c: &mut Canvas, player: &Playback, view: &View, id: u32, digit: usize) {
+/// `Drawable::drawUIText`: the `NUMBER:n` numeral at DrawGroupInfo's pixel or
+/// health-box-width offset from the health box, in its text color (or the owner's)
+/// over its drop shadow, in Language.ini's DrawGroupInfoFont else its own font.
+fn group_number(c: &mut Canvas, player: &Playback, view: &View, id: u32, digit: Option<usize>) {
+    let core = player.world.core();
+    let Some(o) = core.object(id) else {
+        return;
+    };
+    if o.actor.health <= 0.0 {
+        return;
+    }
     let Some((origin, width, scale)) = health_region(player, view, id) else {
         return;
     };
-    let x = (origin[0] - width * 0.2) * scale[0];
-    let y = (origin[1] - 10.0) * scale[1];
-    let font = language_font(player, "DrawGroupInfoFont", false);
-    c.text_dropped(x, y, &font, &digit.to_string(), TEXT);
+    let info = &player.control_bar.draw_group;
+    let font = match player.control_bar.language_fonts.get("DrawGroupInfoFont") {
+        Some(_) => language_font(player, "DrawGroupInfoFont", false),
+        None => info.font.clone(),
+    };
+    let color = if info.use_player_color {
+        let [r, g, b] = crate::presentation::house(player, o.actor.player);
+        [r, g, b, 1.0]
+    } else {
+        rgba(info.colors[0])
+    };
+    let [px, py] = crate::text::pixel();
+    let [dx, dy] = info.shadow_offset.map(|v| v as f32);
+    let mut draw = |x: f32, y: f32, text: &str| {
+        c.text(x + dx * px, y + dy * py, &font, text, rgba(info.colors[1]));
+        c.text(x, y, &font, text, color);
+    };
+    if let Some(digit) = digit {
+        let offset = |(pixel, v): (bool, f32)| if pixel { v } else { width * v };
+        let x = (origin[0] + offset(info.position[0])) * scale[0];
+        let y = (origin[1] + offset(info.position[1])) * scale[1];
+        draw(x, y, &digit.to_string());
+    }
+    if o.formation_id != 0 {
+        // LABEL:FORMATION right of the health box center: half its width at the
+        // 1.3 / zoom icon scale, plus 10 pixels.
+        let x = origin[0] + width * 0.45 + width * 1.3 * 0.5 + 10.0;
+        let y = origin[1] + 1.5;
+        let letter = crate::ingame::text(&player.control_bar, "LABEL:FORMATION");
+        draw(x * scale[0], y * scale[1], letter);
+    }
 }
 /// `Drawable::drawHealthBar` in `computeHealthRegion`'s display-pixel box, drawn on the
 /// stretched canvas.
@@ -5077,24 +5141,24 @@ mod tests {
     /// width in 250 ms.
     #[test]
     fn tooltip_waits_then_sweeps_across_its_width() {
-        let sweep = |ms| super::tooltip_sweep(ms, super::TIP_DELAY, 100.0);
+        let sweep = |ms| super::tooltip_sweep(ms, 800, 250, 100.0);
         assert_eq!(sweep(799), None);
         assert_eq!(sweep(800), Some(0.0));
         assert_eq!(sweep(925), Some(50.0));
         assert_eq!(sweep(1050), Some(100.0));
         assert!(sweep(u32::MAX).unwrap() > 115.0);
         // A window's own delay (playerTemplateListBoxTooltip's 0) shows it at once.
-        assert_eq!(super::tooltip_sweep(0, 0, 100.0), Some(0.0));
+        assert_eq!(super::tooltip_sweep(0, 0, 250, 100.0), Some(0.0));
     }
 
     /// Source-derived Mouse::setCursorTooltip: the word wrap is TooltipWidth (20%) of
     /// the display width times the call's width, 120 when tiny, at most the display.
     #[test]
     fn tooltip_wraps_at_its_share_of_the_display() {
-        assert_eq!(super::tooltip_wrap(800.0, 1.0), 160.0);
-        assert_eq!(super::tooltip_wrap(1920.0, 1.5), 576.0);
-        assert_eq!(super::tooltip_wrap(40.0, 1.0), 120.0);
-        assert_eq!(super::tooltip_wrap(800.0, 10.0), 800.0);
+        assert_eq!(super::tooltip_wrap(800.0, 0.2, 1.0), 160.0);
+        assert_eq!(super::tooltip_wrap(1920.0, 0.2, 1.5), 576.0);
+        assert_eq!(super::tooltip_wrap(40.0, 0.2, 1.0), 120.0);
+        assert_eq!(super::tooltip_wrap(800.0, 0.2, 10.0), 800.0);
     }
 
     /// Source-derived winPointInAnyChild: the deepest shown window under the point,

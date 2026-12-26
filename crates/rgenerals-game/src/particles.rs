@@ -640,22 +640,50 @@ impl Library {
         };
         for b in catalog.of_kind("GameData") {
             let names = [
-                "AutoFireParticleSmall",
-                "AutoFireParticleMedium",
-                "AutoFireParticleLarge",
-                "AutoSmokeParticleSmall",
-                "AutoSmokeParticleMedium",
-                "AutoSmokeParticleLarge",
-                "AutoAflameParticle",
+                [
+                    "AutoFireParticleSmallPrefix",
+                    "AutoFireParticleSmallSystem",
+                    "AutoFireParticleSmallMax",
+                ],
+                [
+                    "AutoFireParticleMediumPrefix",
+                    "AutoFireParticleMediumSystem",
+                    "AutoFireParticleMediumMax",
+                ],
+                [
+                    "AutoFireParticleLargePrefix",
+                    "AutoFireParticleLargeSystem",
+                    "AutoFireParticleLargeMax",
+                ],
+                [
+                    "AutoSmokeParticleSmallPrefix",
+                    "AutoSmokeParticleSmallSystem",
+                    "AutoSmokeParticleSmallMax",
+                ],
+                [
+                    "AutoSmokeParticleMediumPrefix",
+                    "AutoSmokeParticleMediumSystem",
+                    "AutoSmokeParticleMediumMax",
+                ],
+                [
+                    "AutoSmokeParticleLargePrefix",
+                    "AutoSmokeParticleLargeSystem",
+                    "AutoSmokeParticleLargeMax",
+                ],
+                [
+                    "AutoAflameParticlePrefix",
+                    "AutoAflameParticleSystem",
+                    "AutoAflameParticleMax",
+                ],
             ];
-            for (slot, name) in lib.body.iter_mut().zip(names) {
-                if let Some(v) = last(&b.fields, &format!("{name}Prefix")).and_then(text) {
+            for (slot, [prefix, system, max]) in lib.body.iter_mut().zip(names) {
+                if let Some(v) = last(&b.fields, prefix).and_then(text) {
                     slot.0 = v.to_ascii_lowercase();
                 }
-                if let Some(v) = last(&b.fields, &format!("{name}System")).and_then(text) {
+                if let Some(v) = last(&b.fields, system).and_then(text) {
                     slot.1 = v.to_owned();
                 }
-                if let Some(&n) = last(&b.fields, &format!("{name}Max"))
+                if let Some(&n) = last(&b.fields, max)
                     .map(reals)
                     .as_deref()
                     .and_then(<[f32]>::first)

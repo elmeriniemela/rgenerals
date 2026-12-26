@@ -783,8 +783,19 @@ impl Handler {
                 Some((k, v)) => (k.trim(), v.trim()),
                 None => (line.split_whitespace().next().unwrap_or_default(), ""),
             };
-            match key.to_ascii_lowercase().as_str() {
-                "windowtransition" => {
+            // INI field names match regardless of case.
+            let names = [
+                "WindowTransition",
+                "Window",
+                "WinName",
+                "Style",
+                "FrameDelay",
+                "FireOnce",
+                "End",
+            ];
+            let key = names.into_iter().find(|n| n.eq_ignore_ascii_case(key));
+            match key.unwrap_or_default() {
+                "WindowTransition" => {
                     let name = line.split_whitespace().nth(1).unwrap_or_default();
                     // getNewGroup refuses a name already defined.
                     if !groups.iter().any(|g| g.name.eq_ignore_ascii_case(name)) {
@@ -797,28 +808,28 @@ impl Handler {
                         });
                     }
                 }
-                "window" => window = Some((None, Style::Flash, 0)),
-                "winname" => {
+                "Window" => window = Some((None, Style::Flash, 0)),
+                "WinName" => {
                     if let Some(w) = &mut window {
                         w.0 = Some(value.to_owned());
                     }
                 }
-                "style" => {
+                "Style" => {
                     if let Some(w) = &mut window {
                         w.1 = Style::parse(value);
                     }
                 }
-                "framedelay" => {
+                "FrameDelay" => {
                     if let Some(w) = &mut window {
                         w.2 = value.parse().unwrap_or(0);
                     }
                 }
-                "fireonce" => {
+                "FireOnce" => {
                     if let Some(g) = groups.last_mut() {
                         g.fire_once = value.eq_ignore_ascii_case("yes");
                     }
                 }
-                "end" => {
+                "End" => {
                     if let Some((name, style, delay)) = window.take()
                         && let Some(g) = groups.last_mut()
                     {
