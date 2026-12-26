@@ -3089,3 +3089,29 @@ fn arm_the_mob_gives_rioters_their_upgraded_weapons() {
         ],
     }));
 }
+
+/// Source-derived (WeaponSetUpgrade on Tank_ChinaTankBattleMaster): the Tank General's
+/// Autoloader arms the Battlemaster with Tank_BattleMasterTankGun. It fires 13 shells
+/// in 300 frames (528 damage) where the plain gun fires 6 (396).
+#[test]
+fn autoloader_speeds_up_battlemaster_fire() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "Tank_ChinaPropagandaCenter", [700, 700, 40.0]],
+            [2, 1, "ChinaPowerPlant", [700, 1100, 40.0]],
+            [3, 1, "Tank_ChinaTankBattleMaster", [1200, 1000, 40.0]],
+            [4, 2, "AmericaWarFactory", [1400, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Tank_Upgrade_ChinaTankAutoLoader"}],
+            [1850, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1851, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 2150, "object": 3, "see": "The autoloaded Battlemaster fired 13 shells", "shots": 13},
+            {"tick": 2150, "object": 4, "see": "doing 528 damage", "health": 1472},
+        ],
+    }));
+}

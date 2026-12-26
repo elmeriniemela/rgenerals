@@ -1719,3 +1719,23 @@ fn propaganda_center_upgrades_boost_speaker_tower_and_hordes() {
         ],
     }));
 }
+
+/// Source-derived (PowerPlantUpgrade, EnergyBonus 15): the Superweapon General's
+/// Advanced Control Rods raise its power plant from 5 to 20 power.
+#[test]
+fn advanced_control_rods_boost_power_plant_output() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, 1, "SupW_AmericaPowerPlant", [700, 700, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "SupW_Upgrade_AmericaAdvancedControlRods"}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 1, "see": "The plain plant makes 5 power", "power": 5},
+            {"tick": 1000, "object": 1, "see": "the upgraded one 20", "power": 20, "money": 8500},
+        ],
+    }));
+}
