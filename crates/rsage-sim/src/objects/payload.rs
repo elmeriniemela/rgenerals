@@ -128,6 +128,9 @@ pub struct TempWeapon {
     pub reload_frames: u32,
     #[serde(default)]
     pub attack_range: f32,
+    /// The WeaponBonus lines (ExtraBonus) that `computeBonus` appends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonus: Option<crate::veterancy::BonusSet>,
     /// `WEAPON_ANTI_*` bits.
     #[serde(default)]
     pub anti: u32,
@@ -1732,7 +1735,7 @@ impl World {
             damage_type: w.damage_type,
             death_type: w.death_type.clone(),
             bonus_flags: 0,
-            bonus_set: None,
+            bonus_set: w.bonus.clone(),
             primary: blast.primary,
             orphan: false,
         })

@@ -626,20 +626,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             }
             "WeaponBonus" => {
                 let Value::Tokens(t) = v else { unreachable!() };
-                let conditions = table::names("TheWeaponBonusNames").unwrap_or_default();
-                let fields = table::names("TheWeaponBonusFieldNames").unwrap_or_default();
-                let (Some(condition), Some(field), 3) = (
-                    conditions.iter().position(|c| *c == t[0]),
-                    fields.iter().position(|f| *f == t[1]),
-                    t.len(),
-                ) else {
-                    return Err(Error(format!("unsupported bonus: {t:?}")));
-                };
-                // WeaponBonusSet::parseWeaponBonusSet: each line sets one field.
-                let table = d.bonus.get_or_insert_with(|| {
-                    rsage_sim::veterancy::BonusSet(vec![Default::default(); conditions.len()])
-                });
-                table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
+                add_weapon_bonus(&mut d.bonus, t)?;
             }
             // Presentation, or status effects with no ported reaction yet.
             // isLaser: the beam hits at once.
@@ -859,7 +846,38 @@ pub fn temp_weapon(
         reload_frames: frames("ClipReloadTime"),
         attack_range: real("AttackRange"),
         anti: anti_mask(&fields),
+        bonus: fields
+            .iter()
+            .try_fold(None, |mut bonus, e| match (&*e.token, &e.value) {
+                ("WeaponBonus", Value::Tokens(t)) => {
+                    add_weapon_bonus(&mut bonus, t).map(|()| bonus)
+                }
+                _ => Ok(bonus),
+            })
+            .ok()?,
     })
+}
+
+/// `WeaponBonusSet::parseWeaponBonusSet`: each WeaponBonus line sets one field of
+/// the weapon's ExtraBonus table.
+fn add_weapon_bonus(
+    bonus: &mut Option<rsage_sim::veterancy::BonusSet>,
+    t: &[String],
+) -> Result<()> {
+    let conditions = table::names("TheWeaponBonusNames").unwrap_or_default();
+    let fields = table::names("TheWeaponBonusFieldNames").unwrap_or_default();
+    let (Some(condition), Some(field), 3) = (
+        conditions.iter().position(|c| *c == t[0]),
+        fields.iter().position(|f| *f == t[1]),
+        t.len(),
+    ) else {
+        return Err(Error(format!("unsupported bonus: {t:?}")));
+    };
+    let table = bonus.get_or_insert_with(|| {
+        rsage_sim::veterancy::BonusSet(vec![Default::default(); conditions.len()])
+    });
+    table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
+    Ok(())
 }
 
 /// `WeaponTemplate`'s anti mask: WEAPON_ANTI_GROUND unless the Anti* fields say otherwise.
@@ -937,6 +955,24 @@ mod tests {
         let w = temp_weapon(&c, "trail").unwrap();
         assert_eq!(w.delay_frames, 8);
         assert_eq!(w.damage, 15.0);
+    }
+    /// Source-derived Weapon::computeBonus: a temporary weapon (a death weapon) keeps
+    /// its WeaponBonus lines, as the stock BombTruckHighExplosionBombDamage declares.
+    #[test]
+    fn temp_weapon_keeps_its_extra_bonus() {
+        let mut c = Catalog::empty();
+        let text =
+            "Weapon bomb\nPrimaryDamage = 2000.0\nWeaponBonus = PLAYER_UPGRADE DAMAGE 125%\nEnd\n";
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let w = temp_weapon(&c, "bomb").unwrap();
+        let conditions = table::names("TheWeaponBonusNames").unwrap();
+        let fields = table::names("TheWeaponBonusFieldNames").unwrap();
+        let upgrade = conditions
+            .iter()
+            .position(|c| *c == "PLAYER_UPGRADE")
+            .unwrap();
+        let damage = fields.iter().position(|f| *f == "DAMAGE").unwrap();
+        assert_eq!(w.bonus.unwrap().0[upgrade].0[damage], 1.25);
     }
     /// Source-derived WeaponStore::parseWeaponTemplateDefinition: a map.ini's
     /// redefinition overrides the stock weapon field by field (GLA04's HumveeGun).
