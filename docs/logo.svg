@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 400" width="1240" height="400" role="img" aria-label="rgenerals">
+  <title>rgenerals</title>
+  <defs>
+    <linearGradient id="ice" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9f1ff"/>
+      <stop offset="1" stop-color="#3f95e0"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#9fb4c9"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1240" height="400" rx="40" fill="#0a1424"/>
+
+  <!-- Emblem: blue steel gear framing three ice-blue rank chevrons -->
+  <g transform="translate(200 200)">
+    <circle r="168" fill="none" stroke="#1f5fa8" stroke-width="36" pathLength="128" stroke-dasharray="4 4"/>
+    <circle r="152" fill="#1f5fa8"/>
+    <circle r="120" fill="#0f1e33" stroke="url(#ice)" stroke-width="8"/>
+    <g fill="none" stroke="url(#ice)" stroke-width="24" stroke-linejoin="miter" stroke-linecap="butt">
+      <path d="M-62 -26 L0 -68 L62 -26"/>
+      <path d="M-62 20 L0 -22 L62 20"/>
+      <path d="M-62 66 L0 24 L62 66"/>
+    </g>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="420" y="225" font-family="'Arial Black', Impact, 'Helvetica Neue', sans-serif" font-weight="900" font-size="128" textLength="760" lengthAdjust="spacingAndGlyphs"><tspan fill="#4aa8ef">r</tspan><tspan fill="url(#steel)">generals</tspan></text>
+  <rect x="424" y="252" width="756" height="6" fill="url(#ice)"/>
+  <text x="424" y="300" font-family="'Helvetica Neue', Arial, sans-serif" font-weight="700" font-size="30" letter-spacing="9" fill="#7f9bb8" textLength="756" lengthAdjust="spacing">OPEN REIMPLEMENTATION IN RUST</text>
+</svg>
