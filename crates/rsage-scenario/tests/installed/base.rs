@@ -1739,3 +1739,36 @@ fn advanced_control_rods_boost_power_plant_output() {
         ],
     }));
 }
+
+/// Source-derived (GrantUpgradeCreate Upgrade_CostReduction, CostModifierUpgrade
+/// EffectKindOf VEHICLE -10%): owning an oil refinery makes vehicles 10% cheaper, so
+/// a Crusader costs 810 instead of 900. Player::addKindOfProductionCostChange
+/// reference-counts the equal change, so a second refinery gives no further discount.
+#[test]
+fn oil_refinery_discounts_vehicles() {
+    for (refineries, left) in [(0, 4100), (1, 4190), (2, 4190)] {
+        let mut objects = vec![
+            json!([1, 1, "AmericaWarFactory", [700, 700, 40.0]]),
+            json!([2, 1, "AmericaPowerPlant", [700, 1100, 40.0]]),
+        ];
+        for n in 0..refineries {
+            objects.push(json!([
+                3 + n,
+                1,
+                "TechOilRefinery",
+                [1200, 900 + 300 * n, 40.0]
+            ]));
+        }
+        play(json!({
+            "money": [[1, 5000]],
+            "objects": objects,
+            "messages": [
+                [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [2, 1, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}],
+            ],
+            "expect": [
+                {"tick": 10, "object": 1, "see": "The Crusader's price depends on the refinery", "queued": 1, "money": left},
+            ],
+        }));
+    }
+}

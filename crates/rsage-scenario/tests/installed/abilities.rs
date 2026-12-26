@@ -1617,3 +1617,37 @@ fn radar_van_scan_reveals_a_distant_enemy() {
         ],
     }));
 }
+
+/// A Ranger captures an enemy oil refinery: its vehicle discount moves with it
+/// (CostModifierUpgrade::onCapture), so the captor's Crusader costs 810 and the old
+/// owner's 900.
+#[test]
+fn captured_oil_refinery_discounts_the_captor() {
+    play(json!({
+        "money": [[1, 5000], [2, 5000]],
+        "objects": [
+            [1, 1, "AmericaBarracks", [1000.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [1000.0, 1300.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+            [4, 2, "TechOilRefinery", [1300.0, 1000.0, 40.0]],
+            [5, 1, "AmericaWarFactory", [700.0, 700.0, 40.0]],
+            [6, 2, "AmericaWarFactory", [1800.0, 1600.0, 40.0]],
+            [7, 2, "AmericaPowerPlant", [1800.0, 1900.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}],
+            [1700, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1701, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 4, "source": null}],
+            [2900, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [2900, 2, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [2901, 1, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}],
+            [2901, 2, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}],
+        ],
+        "expect": [
+            {"tick": 2900, "object": 4, "see": "The Ranger captured the refinery", "player": 1},
+            {"tick": 2905, "object": 5, "see": "The captor's Crusader is discounted", "queued": 1, "money": 3190},
+            {"tick": 2905, "object": 6, "see": "the old owner's is not", "queued": 1, "money": 4100},
+        ],
+    }));
+}

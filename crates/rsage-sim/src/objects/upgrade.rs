@@ -743,7 +743,10 @@ impl World {
             return 0;
         };
         let t = &self.templates[template];
-        let mut factor = 1.0f32;
+        // Player::addKindOfProductionCostChange reference-counts an equal KindOf and
+        // percent, so a second oil refinery adds no further discount;
+        // getProductionCostChangeBasedOnKindOf multiplies the distinct entries.
+        let mut changes: Vec<(&[String], f32)> = vec![];
         for o in self.objects() {
             if o.actor.player != player {
                 continue;
@@ -753,12 +756,18 @@ impl World {
                     effect: Effect::CostModifier { kinds, percent },
                     ..
                 } = &o.modules[slot]
-                    && kinds.iter().all(|k| t.is_kind_of(k))
+                    && !changes
+                        .iter()
+                        .any(|(k, p)| *k == kinds.as_slice() && *p == *percent)
                 {
-                    factor *= 1.0 + percent;
+                    changes.push((kinds, *percent));
                 }
             }
         }
+        let factor = changes
+            .iter()
+            .filter(|(kinds, _)| kinds.iter().all(|k| t.is_kind_of(k)))
+            .fold(1.0f32, |factor, (_, percent)| factor * (1.0 + percent));
         (c.specs[template].cost as f32 * factor) as u32
     }
     /// The command set an upgrade switched this object to.

@@ -259,7 +259,9 @@ its build-complete create modules (a supply stash becomes a working supply cente
 as a completed structure: power, a built building on the score, the AI player notified.
 `RadarUpgrade` and
 `CostModifierUpgrade` are read from the player's living fired modules (`has_radar`, `build_cost`),
-so deletion and capture need no bookkeeping. As `Object::onDisabledEdge` counts it, a
+so deletion and capture need no bookkeeping. Equal cost changes (KindOf and percent) count
+once, as `Player::addKindOfProductionCostChange` reference-counts them: a second oil
+refinery adds no discount (`base::oil_refinery_discounts_vehicles`). As `Object::onDisabledEdge` counts it, a
 disabled object's radar does not count, and a brown-out disables every radar that is not
 disable-proof (`Player::hasRadar`). Without radar the minimap is dark, and the local
 player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes.
