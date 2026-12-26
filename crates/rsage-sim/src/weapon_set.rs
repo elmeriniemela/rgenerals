@@ -145,6 +145,8 @@ pub struct Victim<'a> {
     pub subduable: bool,
     /// An occupied garrison clear-building attacks reach.
     pub clearable_garrison: bool,
+    /// A KINDOF_STRUCTURE under construction, which sniper damage never reaches.
+    pub structure_under_construction: bool,
 }
 impl Victim<'_> {
     /// `WeaponTemplate::estimateWeaponTemplateDamage`'s garrison case (a weapon that
@@ -160,6 +162,9 @@ impl Victim<'_> {
         }
         if damage_type == DamageType::KillGarrisoned {
             return if self.clearable_garrison { 1.0 } else { 0.0 };
+        }
+        if damage_type == DamageType::Sniper && self.structure_under_construction {
+            return 0.0;
         }
         self.armor
             .map_or(amount, |armor| armor.adjust_damage(damage_type, amount))

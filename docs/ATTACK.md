@@ -275,7 +275,10 @@ locked one). A weapon with `AllowAttackGarrisonedBldgs` or SURRENDER damage esti
 nominal 1 against an occupied, clearable garrison (so a flash-bang Ranger may target
 one); then subdual damage needs a `SubdualDamageCap`, KILL_GARRISONED estimates a
 nominal 1 against an occupied garrison that is not `ImmuneToClearBuildingAttacks`
-(the Fire Base, China Bunker, GLA Palace) and 0 otherwise. A KILL_GARRISONED hit
+(the Fire Base, China Bunker, GLA Palace) and 0 otherwise. SNIPER damage estimates 0 against a
+structure under construction, so a Pathfinder has no weapon for an unfinished Stinger Site
+and its attack fails on entry
+(`base::pathfinder_cannot_snipe_a_stinger_site_under_construction`). A KILL_GARRISONED hit
 changes no health: the first floor(amount) living riders are killed, each kill scored
 for the shooter, and the emptied structure reverts to its owner. So the Microwave Tank
 clears a garrison one rider per shot with `MicrowaveTankBuildingClearer` and subdues

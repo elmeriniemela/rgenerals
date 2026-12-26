@@ -280,10 +280,13 @@ impl World {
                 matches!(m, ModuleData::ActiveBody { subdual: Some((cap, ..)), .. } if *cap > 0.0)
             }),
             clearable_garrison: self.clearable_garrison(victim.actor.id),
+            structure_under_construction: self.templates[victim.template]
+                .is_kind_of("STRUCTURE")
+                && self.under_construction(victim.actor.id),
         }
     }
     /// The damage type of weapon slot `slot`.
-    fn slot_damage_type(
+    pub(super) fn slot_damage_type(
         &self,
         source: &Object,
         slot: usize,
@@ -295,7 +298,12 @@ impl World {
         }
     }
     /// `Weapon::estimateWeaponDamage` of weapon slot `slot` against `victim`.
-    fn estimate_weapon_damage(&self, source: &Object, victim: &Object, slot: usize) -> f32 {
+    pub(super) fn estimate_weapon_damage(
+        &self,
+        source: &Object,
+        victim: &Object,
+        slot: usize,
+    ) -> f32 {
         let Some(d) = source.weapons(&self.templates) else {
             return 0.0;
         };

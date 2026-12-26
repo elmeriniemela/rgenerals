@@ -7327,8 +7327,15 @@ impl World {
         if !self.within_target_pitch(owner, victim) {
             return None;
         }
+        // A weapon that would do no damage is skipped (unresistable ones may do none).
         let Some(slots) = &definition.weapon_slots else {
-            return Some(definition.lead_slot());
+            let slot = definition.lead_slot();
+            let unresistable = self.slot_damage_type(owner, slot)
+                == Some(crate::damage_types::DamageType::Unresistable);
+            return (unresistable
+                || self.armor_unported(victim)
+                || self.estimate_weapon_damage(owner, victim, slot) > 0.0)
+                .then_some(slot);
         };
         let victim_template = &self.templates[victim.template];
         if self.armor_unported(victim) {
@@ -9559,7 +9566,9 @@ impl World {
                     trigger,
                     ..
                 } if mux.applicable(death, level, &status)
-                    && self.death_weapon_active(index, starts_active, &trigger) =>
+                    && self.death_weapon_active(index, starts_active, &trigger)
+                    // Never until built: a cancelled or killed site doesn't go off.
+                    && !self.under_construction(id) =>
                 {
                     let position = self.objects[index].as_ref().unwrap().position;
                     self.fire_temp_weapon(&weapon, id, position);

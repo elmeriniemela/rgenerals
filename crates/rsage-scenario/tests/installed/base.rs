@@ -1543,3 +1543,58 @@ fn worker_entering_a_supply_pile_drops_its_walk() {
     }
     assert!(cleared > 0 && walked > 0, "{cleared} {walked}");
 }
+
+/// Source-derived (FireWeaponWhenDeadBehavior::onDie): a China Power Plant's death
+/// explosion never goes off before it is built, so cancelling the site spares the
+/// dozer next to it.
+#[test]
+fn cancelled_china_power_plant_does_not_explode() {
+    play(json!({
+        "money": [[1, 10000]],
+        "objects": [
+            [1, "ChinaVehicleDozer", [450, 500, 0]],
+            [1, "ChinaInfantryRedguard", [600, 590, 0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "dozer_construct", "unit": "ChinaPowerPlant", "position": [600, 500, 0], "angle": 0}],
+            [149, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [150, 1, {"type": "dozer_cancel_construct"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 140, "object": 3, "see": "The plant is going up", "unit": "ChinaPowerPlant", "health": 41},
+            {"tick": 151, "object": 3, "see": "Cancelled site removed", "removed": true},
+            {"tick": 200, "object": 1, "see": "No explosion hurt the dozer", "health": 250},
+            {"tick": 200, "object": 2, "see": "Nor the Red Guard beside it", "health": 120},
+        ],
+    }));
+}
+
+/// Source-derived (ActiveBody::estimateDamage): sniper fire estimates nothing against a
+/// structure under construction, so a Pathfinder ordered to shoot a Stinger Site still
+/// being built has no weapon for it.
+#[test]
+fn pathfinder_cannot_snipe_a_stinger_site_under_construction() {
+    play(json!({
+        "money": [[2, 10000]],
+        "objects": [
+            [2, "GLAInfantryWorker", [450, 500, 0]],
+            [2, "GLABarracks", [300, 900, 0]],
+            [1, "AmericaInfantryPathfinder", [1300, 500, 0]],
+        ],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 2, {"type": "dozer_construct", "unit": "GLAStingerSite", "position": [600, 500, 0], "angle": 0}],
+            [150, 2, {"type": "do_move_to", "position": [100, 500, 0]}],
+            [300, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [301, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 299, "object": 4, "see": "The abandoned site is still unfinished", "unit": "GLAStingerSite", "health": 39.888878},
+            {"tick": 302, "object": 3, "see": "The attack fails at once", "state": "AI_IDLE"},
+            {"tick": 700, "object": 3, "see": "The Pathfinder never fires at it", "shots": 0},
+        ],
+    }));
+}

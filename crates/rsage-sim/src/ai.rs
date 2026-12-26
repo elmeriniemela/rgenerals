@@ -3227,7 +3227,13 @@ impl Ai {
                     effects.weapon_calls.push(fire);
                 }
             }
-            if self.dead || !turret_runs {
+            // TurretAIIdleScanState and TurretAIRecenterTurretState hold still on an
+            // object under construction.
+            let held = matches!(
+                self.turrets[i].snapshot().machine.current,
+                Some(crate::turret::IDLE_SCAN | crate::turret::RECENTER)
+            ) && world.facts(id).is_some_and(|f| f.constructing);
+            if self.dead || !turret_runs || held {
                 continue;
             }
             let turret = &mut self.turrets[i];
