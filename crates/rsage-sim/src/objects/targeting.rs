@@ -151,6 +151,8 @@ impl World {
             || victim_template.is_kind_of("UNATTACKABLE")
             // MinefieldBehavior's OBJECT_STATUS_NO_ATTACK_FROM_AI.
             || (command == CommandSource::Ai && self.mine_data_of(victim).is_some())
+            // Inside an enclosing container it cannot be attacked directly.
+            || self.enclosed(victim.actor.id)
         {
             return CanAttack::NotPossible;
         }
