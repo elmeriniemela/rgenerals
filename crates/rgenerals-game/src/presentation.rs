@@ -668,6 +668,16 @@ pub fn message_text(r: &rgenerals_sim::objects::MessageRecord) -> String {
             if *new_group { "" } else { " ADD" }
         ),
         Message::DestroySelectedGroup => "DESELECT".into(),
+        Message::CreateTeam { hotkey, objects } => format!(
+            "CREATE TEAM {hotkey} [{}]",
+            objects
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+        Message::SelectTeam { hotkey } => format!("SELECT TEAM {hotkey}"),
+        Message::AddTeam { hotkey } => format!("ADD TEAM {hotkey}"),
         Message::RemoveFromSelectedGroup { objects } => format!(
             "DESELECT [{}]",
             objects

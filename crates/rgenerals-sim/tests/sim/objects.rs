@@ -1954,3 +1954,43 @@ fn map_script_disables_and_indestructible_body_survive_restore() {
     assert_eq!(disabled.object(7).unwrap().actor.health, 180.0);
     assert!(disabled.object(91).unwrap().disabled(200));
 }
+/// Source-derived Player hotkey squads: MSG_CREATE_TEAMn moves the found objects out
+/// of any other squad, MSG_SELECT_TEAMn replaces the selection with the squad's live
+/// objects and MSG_ADD_TEAMn appends them; the squads persist in a save.
+#[test]
+fn hotkey_squads_create_select_add_and_save() {
+    let (mut s, t) = setup();
+    let team = |tick, message| order(tick, 2, message);
+    s.messages = vec![
+        team(
+            0,
+            Message::CreateTeam {
+                hotkey: 3,
+                objects: vec![7, 42, 999],
+            },
+        ),
+        team(
+            0,
+            Message::CreateTeam {
+                hotkey: 5,
+                objects: vec![42],
+            },
+        ),
+        team(1, Message::SelectTeam { hotkey: 3 }),
+        team(2, Message::AddTeam { hotkey: 5 }),
+        team(3, Message::SelectTeam { hotkey: 0 }),
+    ];
+    let mut w = World::new(&s, t).unwrap();
+    w.step(|_| {});
+    assert_eq!(w.squad_live_objects(2, 3), [7]);
+    assert_eq!(w.squad_number(2, 42), Some(5));
+    assert_eq!(w.squad_number(1, 42), None);
+    w.step(|_| {});
+    assert_eq!(w.selection(2), [7]);
+    let restored = w.restore(&w.save()).unwrap();
+    assert_eq!(restored.squad_number(2, 7), Some(3));
+    w.step(|_| {});
+    assert_eq!(w.selection(2), [7, 42]);
+    w.step(|_| {});
+    assert!(w.selection(2).is_empty());
+}

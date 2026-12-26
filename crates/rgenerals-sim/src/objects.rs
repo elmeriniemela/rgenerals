@@ -1563,6 +1563,8 @@ fn is_zero(v: &f32) -> bool {
 fn is_zero_i32(v: &i32) -> bool {
     *v == 0
 }
+/// `NUM_HOTKEY_SQUADS`.
+pub const NUM_HOTKEY_SQUADS: usize = 10;
 /// The ported GameMessage types (logicMessageDispatcher cases).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -1581,6 +1583,14 @@ pub enum Message {
     CreateSelectedGroup { new_group: bool, objects: Vec<u32> },
     /// MSG_DESTROY_SELECTED_GROUP: clear the selection.
     DestroySelectedGroup,
+    /// MSG_CREATE_TEAM0..9 (Ctrl+digit): `Player::processCreateTeamGameMessage` empties
+    /// the hotkey squad and moves each found object into it from any other squad.
+    CreateTeam { hotkey: usize, objects: Vec<u32> },
+    /// MSG_SELECT_TEAM0..9: `processSelectTeamGameMessage` replaces the selection with
+    /// the squad's selectable objects.
+    SelectTeam { hotkey: usize },
+    /// MSG_ADD_TEAM0..9: `processAddTeamGameMessage` appends them.
+    AddTeam { hotkey: usize },
     /// MSG_REMOVE_FROM_SELECTED_GROUP: deselect these objects.
     RemoveFromSelectedGroup { objects: Vec<u32> },
     /// MSG_PURCHASE_SCIENCE.
@@ -2949,6 +2959,9 @@ pub struct World {
     messages: Vec<MessageRecord>,
     /// Player::m_currentSelection (Squad object IDs in order), per player index.
     selections: BTreeMap<u32, Vec<u32>>,
+    /// Player::m_squads: the ten hotkey squads' object IDs in order, per player index.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    squads: BTreeMap<u32, [Vec<u32>; NUM_HOTKEY_SQUADS]>,
     /// AI::m_nextGroupID (AIGroups are created per network message and selection).
     next_group_id: u32,
     /// Team joins so far, stamping `Object::team_joined`.
@@ -4282,6 +4295,7 @@ impl World {
             random: RandomStreams::new(s.seed),
             messages: s.messages.clone(),
             selections: BTreeMap::new(),
+            squads: BTreeMap::new(),
             next_group_id: 0,
             team_joins: 0,
             tick: 0,
@@ -5183,6 +5197,25 @@ impl World {
     }
     pub fn selection(&self, player: u32) -> &[u32] {
         self.selections.get(&player).map_or(&[], Vec::as_slice)
+    }
+    /// `Squad::getLiveObjects` of a hotkey squad: its existing, selectable objects
+    /// (`getAllObjects` prunes the missing ones).
+    pub fn squad_live_objects(&self, player: u32, hotkey: usize) -> Vec<u32> {
+        self.squads
+            .get(&player)
+            .and_then(|s| s.get(hotkey))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&id| self.selectable(id))
+            .collect()
+    }
+    /// `Player::getSquadNumberForObject`: the first hotkey squad holding the object.
+    pub fn squad_number(&self, player: u32, id: u32) -> Option<usize> {
+        self.squads
+            .get(&player)?
+            .iter()
+            .position(|s| s.contains(&id))
     }
     pub fn next_group_id(&self) -> u32 {
         self.next_group_id
@@ -8123,6 +8156,37 @@ impl World {
             }
             Message::DestroySelectedGroup => {
                 self.selections.remove(&player);
+            }
+            Message::CreateTeam { hotkey, objects } => {
+                if hotkey >= NUM_HOTKEY_SQUADS {
+                    return;
+                }
+                let found: Vec<u32> = objects
+                    .into_iter()
+                    .filter(|&id| self.object(id).is_some())
+                    .collect();
+                let squads = self.squads.entry(player).or_default();
+                squads[hotkey].clear();
+                for id in found {
+                    // removeObjectFromHotkeySquad: each squad loses its first copy.
+                    for squad in squads.iter_mut() {
+                        if let Some(at) = squad.iter().position(|&s| s == id) {
+                            squad.remove(at);
+                        }
+                    }
+                    squads[hotkey].push(id);
+                }
+            }
+            Message::SelectTeam { hotkey } | Message::AddTeam { hotkey } => {
+                if hotkey >= NUM_HOTKEY_SQUADS {
+                    return;
+                }
+                let live = self.squad_live_objects(player, hotkey);
+                let selection = self.selections.entry(player).or_default();
+                if matches!(record.message, Message::SelectTeam { .. }) {
+                    selection.clear();
+                }
+                selection.extend(live);
             }
             Message::RemoveFromSelectedGroup { objects } => {
                 // GameLogic::deselectObject: each found object leaves a fresh group.

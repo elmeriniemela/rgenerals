@@ -155,8 +155,6 @@ struct App<'a> {
     overlay: Option<render::Canvas>,
     volume_overrides: usize,
     volume_drag: Option<usize>,
-    /// Control groups (Ctrl+digit assigns, digit recalls).
-    groups: [Vec<u32>; 10],
     /// SelectionXlat's last group key (logic frame, group) for the double-tap look.
     last_group: Option<(u32, usize)>,
     /// LookAtXlat's camera bookmarks (Ctrl+F1-F8 save, F1-F8 recall).
@@ -1570,23 +1568,25 @@ impl App<'_> {
     /// same select or add key again within 20 logic frames looks at the group's last
     /// member instead.
     fn group_key(&mut self, digit: usize, kind: GroupKey) {
+        use rgenerals_sim::objects::Message;
         let core = self.player.world.core();
-        let alive: Vec<u32> = self.groups[digit]
-            .iter()
-            .copied()
-            .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
-            .collect();
+        let local = self.player.local;
+        let alive = local.map_or_else(Vec::new, |p| core.squad_live_objects(p, digit));
         let last = alive
             .last()
             .and_then(|&id| core.object(id))
             .map(|o| [o.position[0], o.position[1]]);
         if kind == GroupKey::Create {
-            // Player::processCreateTeamGameMessage moves the members out of other squads.
-            let members = input::selection(&self.player);
-            for group in &mut self.groups {
-                group.retain(|id| !members.contains(id));
-            }
-            self.groups[digit] = members;
+            // SelectionXlat's MSG_META_CREATE_TEAM: the selected, locally controlled
+            // objects become the squad (processCreateTeamGameMessage).
+            let objects = input::selection(&self.player)
+                .into_iter()
+                .filter(|&id| core.object(id).map(|o| Some(o.actor.player)) == Some(local))
+                .collect();
+            self.send(Message::CreateTeam {
+                hotkey: digit,
+                objects,
+            });
             return;
         }
         if kind == GroupKey::View {
@@ -1616,20 +1616,15 @@ impl App<'_> {
                 .and_then(|&id| core.object(id))
                 .is_some_and(|o| self.player.templates[o.template].is_kind_of("STRUCTURE"));
             if structure {
-                self.send(rgenerals_sim::objects::Message::DestroySelectedGroup);
+                self.send(Message::DestroySelectedGroup);
             }
-            if !alive.is_empty() {
-                self.send(rgenerals_sim::objects::Message::CreateSelectedGroup {
-                    new_group: false,
-                    objects: alive,
-                });
-            }
-        } else if !alive.is_empty() {
-            // Player::processSelectTeamGameMessage: recordControlGroupsUsed.
-            self.player.academy.control_groups_used += 1;
-            self.select(alive);
+            self.send(Message::AddTeam { hotkey: digit });
         } else {
-            self.send(rgenerals_sim::objects::Message::DestroySelectedGroup);
+            // Player::processSelectTeamGameMessage: recordControlGroupsUsed.
+            if !alive.is_empty() {
+                self.player.academy.control_groups_used += 1;
+            }
+            self.send(Message::SelectTeam { hotkey: digit });
         }
     }
     /// A keyboard selection that also looks at its unit.
@@ -2412,7 +2407,6 @@ impl ApplicationHandler for App<'_> {
                         drag,
                         generals: self.generals,
                         options: self.options,
-                        groups: &self.groups,
                         radar_events: &self.triggers.radar.events,
                         attack_glow: self.triggers.radar.glowing(),
                         radar_movie: self.radar_movie.as_ref().map(|m| &m.frame),
@@ -4384,7 +4378,6 @@ impl<'a> Host<'a> {
             radar_movie: None,
             volume_overrides: 0,
             volume_drag: None,
-            groups: Default::default(),
             last_group: None,
             views: [None; 8],
             replay_camera: None,

@@ -50,7 +50,7 @@ machine slows the game, as in GameEngine::update.
 | Command buttons or their letter | The selected object's stock command set (below) |
 | Production queue button | Cancel that entry |
 | General button (top right of the bar) | Open/close the generals' promotions |
-| Ctrl+digit, digit, Shift+digit, Alt+digit | Assign, select, add to the selection, look at a control group (a second select or add press within 20 frames looks at it; Alt+0 does nothing, as in `SelectionXlat`) |
+| Ctrl+digit, digit, Shift+digit, Alt+digit | Assign, select, add to the selection, look at a control group (a second select or add press within 20 frames looks at it; Alt+0 does nothing, as in `SelectionXlat`); the groups are the Player's hotkey squads, sent as MSG_CREATE_TEAMn, MSG_SELECT_TEAMn and MSG_ADD_TEAMn and kept in saves |
 | E | Add the selection's equivalent types (`isEquivalentTo`: reskins and build variations, so every Technical chassis; any car bomb with a car bomb) on screen, else across the map, saying GUI:SelectedAcrossScreen, SelectedAcrossMap or NothingSelected (`selectUnitsMatchingCurrentSelection`) |
 | Q / W | Select all units / all aircraft on screen, else across the map (no dozers, harvesters or IGNORES_SELECT_ALL) |
 | Ctrl+Right/Left, Ctrl+Up/Down | Select and look at the next/previous unit or worker |

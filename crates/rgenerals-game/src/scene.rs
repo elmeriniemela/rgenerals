@@ -506,8 +506,6 @@ pub struct Hud<'a> {
     /// The promotions window is open.
     pub generals: bool,
     pub options: Option<Options>,
-    /// The local player's hotkey squads (`Player::m_squads`).
-    pub groups: &'a [Vec<u32>; 10],
     /// `Radar::m_event`.
     pub radar_events: &'a [crate::sounds::RadarEvent],
     /// WinUAttack is disabled by the radar attack glow.
@@ -542,7 +540,6 @@ impl<'a> Hud<'a> {
             held: None,
             generals: false,
             options: None,
-            groups: &NO_GROUPS,
             radar_events: &[],
             attack_glow: false,
             radar_movie: None,
@@ -4152,8 +4149,12 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     }
     // GameClient::flushTextBearingDrawables draws group numerals last, over the bars.
     // drawsAnyUIText: selected units with a control group or a formation.
+    // Drawable::drawUIText: the controlling player's getSquadNumberForObject.
+    let core = player.world.core();
     for id in crate::input::selection(player) {
-        let digit = hud.groups.iter().position(|g| g.contains(&id));
+        let digit = core
+            .object(id)
+            .and_then(|o| core.squad_number(o.actor.player, id));
         group_number(c, player, view, id, digit);
     }
     if let Some(start) = hud.drag {
@@ -4163,8 +4164,6 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         c.open_rect(at, [0.0, 1.0, 0.0, 1.0]);
     }
 }
-#[cfg(test)]
-static NO_GROUPS: [Vec<u32>; 10] = [const { Vec::new() }; 10];
 /// `computeHealthRegion`: the health box's top-left corner and width in display pixels,
 /// and the canvas units per display pixel.
 fn health_region(player: &Playback, view: &View, id: u32) -> Option<([f32; 2], f32, [f32; 2])> {
