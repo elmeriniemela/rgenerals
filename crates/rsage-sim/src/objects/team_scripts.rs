@@ -4250,21 +4250,26 @@ mod tests {
         w.execute_actions(
             &mut engine,
             2,
-            &[
-                Action::AttackTeam {
-                    attacker: "hero".into(),
-                    named: true,
-                    victim: "attackers".into(),
-                },
-                Action::NamedTransferOwnership {
-                    unit: "hero".into(),
-                    player: "".into(),
-                },
-            ],
+            &[Action::AttackTeam {
+                attacker: "hero".into(),
+                named: true,
+                victim: "attackers".into(),
+            }],
         );
         let ai = w.object(1).unwrap().ai.as_ref().unwrap();
         assert_eq!(ai.state(), Some(crate::ai::AI_ATTACK_SQUAD));
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[Action::NamedTransferOwnership {
+                unit: "hero".into(),
+                player: "".into(),
+            }],
+        );
         assert_eq!(w.object(1).unwrap().actor.player, 1000);
+        // Object::setOrRestoreTeam runs onCapture, whose aiIdle stops the attack.
+        let ai = w.object(1).unwrap().ai.as_ref().unwrap();
+        assert_eq!(ai.state(), Some(crate::ai::AI_IDLE));
         // Transferred, the unit still sights the AI's rock, but no longer as an ally.
         w.scripts = Some(engine);
         let before = counter(&w);
