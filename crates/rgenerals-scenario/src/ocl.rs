@@ -85,6 +85,13 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         put_in_container: text(fields, "PutInContainer"),
         skip_if_airborne: boolean(fields, "SkipIfSignificantlyAirborne", false),
         ignore_primary: boolean(fields, "IgnorePrimaryObstacle", false),
+        fade: if boolean(fields, "FadeOut", false) {
+            Some((false, uint(fields, "FadeTime", 0)))
+        } else if boolean(fields, "FadeIn", false) {
+            Some((true, uint(fields, "FadeTime", 0)))
+        } else {
+            None
+        },
         anim_sets: fields
             .iter()
             .filter(|e| e.token == "AnimationSet")
@@ -162,6 +169,9 @@ fn delivery(fields: &[Entry]) -> Delivery {
         drop_variance: coord("DropVariance"),
         drop_delay: uint(fields, "DropDelay", 0),
         delay_max: uint(fields, "DelayDeliveryMax", 0),
+        sub_object: text(fields, "VisibleSubObjectBaseName"),
+        drop_bone: text(fields, "VisibleDropBoneBaseName"),
+        drop_bones: vec![],
         fire_weapon: boolean(fields, "FireWeapon", false),
         self_destruct: boolean(fields, "SelfDestructObject", false),
         visible_bones: int(fields, "VisibleNumBones", 0),
@@ -208,6 +218,9 @@ pub fn module_delivery(fields: &[Entry]) -> Delivery {
         max_attempts: int(fields, "MaxAttempts", 0),
         drop_delay: uint(fields, "DropDelay", 0),
         delay_max: 0,
+        sub_object: None,
+        drop_bone: None,
+        drop_bones: vec![],
         drop_offset: coord("DropOffset"),
         drop_variance: coord("DropVariance"),
         decal: fields.iter().any(|e| e.token == "DeliveryDecal").then(|| {

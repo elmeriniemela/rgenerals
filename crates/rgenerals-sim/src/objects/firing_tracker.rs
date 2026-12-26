@@ -72,13 +72,15 @@ impl World {
         let sleep = self.firing_tracker_sleep(index);
         self.wake_firing_tracker(index, sleep);
     }
-    /// `FiringTracker::speedUp`: MEAN, then FAST (the VoiceRapidFire sound is client
-    /// side); the bonus flags are exclusive.
+    /// `FiringTracker::speedUp`: MEAN, then FAST with the VoiceRapidFire sound; the
+    /// bonus flags are exclusive.
     fn speed_up(&mut self, index: usize) {
         if self.continuous_bonus(index, FAST) {
             return;
         }
         if self.continuous_bonus(index, MEAN) {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            self.sound(id, SoundSource::PerUnit("VoiceRapidFire"), None, None);
             self.set_bonus_condition(index, FAST, true);
             self.set_bonus_condition(index, MEAN, false);
             self.objects[index].as_mut().unwrap().continuous_fire = MODEL_FAST;

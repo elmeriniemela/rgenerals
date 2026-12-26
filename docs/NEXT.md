@@ -8,11 +8,9 @@ definitions' fields that no port reads, and is the next measure.
 ## Outcome
 
 - Its gameplay entries ported, or exempt with the source that shows they change
-  nothing: ThingTemplate `BuildCompletion` (calcTimeToBuild), OCL `FadeTime` and the
-  DeliverPayload `VisibleDropBoneBaseName`/`VisibleSubObjectBaseName` bombs,
-  `ParticleSystem::IsOneShot`, `AudioEvent::MinVolume`, `AIData::ForceSkirmishAI`, the
-  unit voice and sound fields (`UnitSpecificSounds`, `VoiceTaskUnable`,
-  `SoundStealthOn`), then the client settings (GameData, Mouse, ControlBarScheme).
+  nothing: `Locomotor::MaximumWheelCompression`, the CommandMap key bindings
+  (`MetaEventTranslator`), WindowTransition, then the client settings (GameData,
+  Mouse, ControlBarScheme).
 - Each zero-read field found on the way goes to `EXEMPT` with its source file.
 
 ## First reads

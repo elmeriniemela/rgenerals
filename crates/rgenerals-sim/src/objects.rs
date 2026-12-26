@@ -2324,6 +2324,12 @@ pub struct Object {
     /// transport's late start).
     #[serde(default)]
     default_disabled_until: u32,
+    /// OBJECT_STATUS_DETECTED as StealthUpdate last set it (the stealth sounds).
+    #[serde(default)]
+    detected_status: bool,
+    /// An OCL FadeIn/FadeOut on the drawable: (start frame, FadeTime, fading in).
+    #[serde(default)]
+    drawable_fade: Option<(u32, u32, bool)>,
     /// PhysicsBehavior `m_ignoreCollisionsWith` (an OCL IgnorePrimaryObstacle source).
     #[serde(default)]
     ignore_collisions_with: Option<u32>,
@@ -2530,6 +2536,18 @@ impl Object {
         self.current_slot.get()
     }
     /// `Object::isDisabled`: power, damage, hacking, unmanned or freefall disables.
+    /// `Drawable::setDrawableOpacity` from an OCL fade at frame `now`: elapsed over
+    /// FadeTime fading in, the rest fading out; `None` is fully opaque. A finished fade
+    /// out stays transparent.
+    pub fn drawable_opacity(&self, now: u32) -> Option<f32> {
+        let (start, frames, fade_in) = self.drawable_fade?;
+        let elapsed = now.saturating_sub(start);
+        if elapsed > frames {
+            return (!fade_in).then_some(0.0);
+        }
+        let numer = if fade_in { elapsed } else { frames - elapsed };
+        Some(numer as f32 / frames.max(1) as f32)
+    }
     pub fn disabled(&self, now: u32) -> bool {
         self.underpowered
             || self.script_status.disabled
@@ -4888,6 +4906,8 @@ impl World {
             default_disabled: false,
             default_disabled_until: 0,
             ignore_collisions_with: None,
+            drawable_fade: None,
+            detected_status: false,
             wet: false,
             wave_guide: None,
             heal_soonest: BTreeMap::new(),

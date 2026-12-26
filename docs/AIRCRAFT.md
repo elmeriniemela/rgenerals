@@ -67,7 +67,9 @@ is owned.
 `HeightDieUpdate` and weapons fired by name carry paradrops, bombs and cargo planes;
 FireWeaponWhenDamagedBehavior and similar continuous weapons fire from their
 modules. Each delivery transport is script-targetable, and DelayDeliveryMax holds it
-disabled for a random time first (Artillery Barrage cannons fire one after another).
+disabled for a random time first (Artillery Barrage cannons fire one after another). Visible payloads
+(VisibleSubObjectBaseName) show on the transport and hide as each drops from its
+VisibleDropBoneBaseName bone.
 
 ## Spectre Gunship
 

@@ -336,10 +336,14 @@ impl World {
             if g.dies_on_bad_land {
                 self.kill_on_bad_land(id);
             }
-            // FadeIn/FadeOut: the drawable fade is client presentation; each plays
-            // FadeSound at the source.
+            // FadeIn/FadeOut: each plays FadeSound at the source and fades the
+            // drawable (`drawable_opacity`).
             for sound in &g.fade_sounds {
                 self.sound(source, SoundSource::Named(sound.clone()), None, None);
+            }
+            if let (Some((fade_in, frames)), Some(index)) = (g.fade, self.index(id)) {
+                let now = self.tick;
+                self.objects[index].as_mut().unwrap().drawable_fade = Some((now, frames, fade_in));
             }
         }
         if let Some(chute) = container {
@@ -824,5 +828,40 @@ mod tests {
         world.create_ocl("kick", 1);
         world.create_ocl("kick", 999);
         assert!(world.boundaries().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+    use crate::objects::bonus::tests::world;
+
+    /// Source-derived Drawable::fadeIn/fadeOut from an OCL's FadeIn/FadeOut (the Rebel
+    /// Ambush's 3000 ms FadeTime): the opacity is the elapsed share of FadeTime fading
+    /// in, the remaining share fading out; a finished fade in is opaque again and a
+    /// finished fade out stays transparent.
+    #[test]
+    fn ocl_fade_sets_the_drawable_opacity_over_fade_time() {
+        let unit = ThingTemplate {
+            name: "rebel".into(),
+            ..Default::default()
+        };
+        let sphere = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: false,
+            major: 5.0,
+            minor: 5.0,
+        };
+        let mut w = world(vec![unit], &[sphere], &[("rebel", [50.0, 50.0, 0.0])]);
+        let index = w.index(1).unwrap();
+        let o = w.objects[index].as_mut().unwrap();
+        o.drawable_fade = Some((10, 90, true));
+        assert_eq!(o.drawable_opacity(10), Some(0.0));
+        assert_eq!(o.drawable_opacity(55), Some(0.5));
+        assert_eq!(o.drawable_opacity(100), Some(1.0));
+        assert_eq!(o.drawable_opacity(101), None);
+        o.drawable_fade = Some((10, 90, false));
+        assert_eq!(o.drawable_opacity(10), Some(1.0));
+        assert_eq!(o.drawable_opacity(101), Some(0.0));
     }
 }

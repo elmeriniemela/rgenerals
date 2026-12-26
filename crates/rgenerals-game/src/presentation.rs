@@ -445,14 +445,23 @@ const VERY_TRANSPARENT: f32 = 0.001;
 const HEAT_FADE: f32 = 0.8;
 /// Each stealthy drawable's look, effective opacity and heat vision pass, stepped
 /// once a logic frame (presentation only).
+/// The second map holds the explicit drawable opacity of fading OCL creations.
 #[derive(Debug, Default)]
-pub struct Stealth(std::collections::HashMap<u32, Look>);
+pub struct Stealth(
+    std::collections::HashMap<u32, Look>,
+    std::collections::HashMap<u32, f32>,
+);
 impl Stealth {
     /// The detector's and the hint's `setSecondMaterialPassOpacity(1)`, then
     /// StealthUpdate::update's pulse (`setEffectiveOpacity(0.5 + sin(phase) * 0.5)`,
     /// phase += 0.2) and `setStealthLook`, then `Drawable::draw`'s fade.
     pub fn step(&mut self, core: &rgenerals_sim::objects::World, local: Option<u32>) {
         self.0.retain(|id, _| core.object(*id).is_some());
+        let now = core.tick();
+        self.1 = core
+            .objects()
+            .filter_map(|o| Some((o.actor.id, o.drawable_opacity(now)?)))
+            .collect();
         for o in core.objects() {
             let Some(friendly) = o.modules.iter().find_map(|m| match m {
                 ModuleData::Stealth {
@@ -522,18 +531,20 @@ impl Stealth {
             };
         }
     }
-    /// The instance look: `[1 - getEffectiveOpacity, heat pass opacity, heat only, 0]`.
-    /// VISIBLE_DETECTED with a heat pass draws only that pass
-    /// (RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY).
+    /// The instance look: `[1 - getEffectiveOpacity, heat pass opacity, heat only, 0]`,
+    /// the explicit drawable opacity times the stealth one. VISIBLE_DETECTED with a
+    /// heat pass draws only that pass (RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY).
     pub fn look(&self, id: u32) -> [f32; 4] {
+        let explicit = self.1.get(&id).copied().unwrap_or(1.0);
         let Some(e) = self.0.get(&id) else {
-            return [0.0; 4];
+            return [1.0 - explicit, 0.0, 0.0, 0.0];
         };
-        let opacity = if e.look == StealthLook::None && !e.fading {
-            1.0
-        } else {
-            e.opacity
-        };
+        let opacity = explicit
+            * if e.look == StealthLook::None && !e.fading {
+                1.0
+            } else {
+                e.opacity
+            };
         let only = e.look == StealthLook::VisibleDetected && e.heat != 0.0;
         [1.0 - opacity, e.heat, f32::from(u8::from(only)), 0.0]
     }

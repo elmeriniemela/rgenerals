@@ -138,7 +138,8 @@ custom options set what the client draws.
 
 Stock sounds, speech, EVA and music through the default output device: AudioEvent
 definitions, random picks, who hears (`shouldPlayLocally`), volumes and 3D attenuation,
-FX list sound nuggets, unit voices and script music.
+FX list sound nuggets, unit voices (VoiceRapidFire, stealth on/off, the dozer's
+UnderConstruction loop, riders' SoundFallingFromPlane) and script music.
 
 ## Particles
 
@@ -166,7 +167,8 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
 - Online play and the map transfer bars' house color.
 - Camera-aligned and oriented meshes in picking; the options menu's network panel,
   keyboard options button and version label (hidden).
-- JetAIUpdate's LockonTickSound (no stock jet sets it).
+- JetAIUpdate's LockonTickSound (no stock jet sets it); force-move mode and its
+  VoiceCrush (stock CommandMap comments the binding out).
 - Camera culling of off-screen emitters and the predictive particle LOD.
 - The camera's field of view and edge constraint are approximations of W3D's.
 

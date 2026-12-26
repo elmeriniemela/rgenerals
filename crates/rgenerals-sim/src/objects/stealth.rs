@@ -500,11 +500,20 @@ impl World {
         let allowed =
             slaves_hidden && rules.can_stealth && self.allowed_to_stealth(o, rules.forbidden);
         let o = self.objects[index].as_mut().unwrap();
+        let id = o.actor.id;
+        // SoundStealthOn on entering stealth and on leaving it of its own will.
         if allowed {
             if o.stealth_allowed <= now {
-                o.stealthed = true;
+                if !o.stealthed {
+                    self.sound(id, SoundSource::Field("SoundStealthOn"), None, None);
+                }
+                self.objects[index].as_mut().unwrap().stealthed = true;
             }
         } else {
+            if o.stealthed {
+                self.sound(id, SoundSource::Field("SoundStealthOn"), None, None);
+            }
+            let o = self.objects[index].as_mut().unwrap();
             // Unsigned: the UINT_MAX default delay wraps to the frame before.
             o.stealth_allowed = now.wrapping_add(rules.delay);
             o.stealthed = false;
@@ -517,6 +526,19 @@ impl World {
                     object,
                     owner_only: true,
                 });
+            }
+        }
+        // OBJECT_STATUS_DETECTED follows the detection timer: a new detection plays
+        // SoundStealthOff for all, its end SoundStealthOn for the owner only.
+        let o = self.objects[index].as_mut().unwrap();
+        let detected = o.detected_until > now;
+        if detected != o.detected_status {
+            o.detected_status = detected;
+            let player = o.actor.player;
+            if detected {
+                self.sound(id, SoundSource::Field("SoundStealthOff"), None, None);
+            } else {
+                self.sound(id, SoundSource::Field("SoundStealthOn"), None, Some(player));
             }
         }
         SLEEP_NONE

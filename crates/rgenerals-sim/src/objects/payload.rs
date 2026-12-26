@@ -1911,6 +1911,13 @@ impl World {
                 facing: [0.0; 3],
             },
         );
+        // Each visible bone's subobject shows until its payload drops.
+        let flight = &self.flights[&transport].data;
+        if let (Some(base), Some(index)) = (flight.sub_object.clone(), self.index(transport)) {
+            for n in 1..=flight.visible_bones {
+                self.show_sub_object(index, &format!("{base}{n:02}"), true);
+            }
+        }
         self.enter_delivery_state(transport, State::Approach);
     }
     /// The transport's DeliverPayloadAIUpdate module data, if it has the module.
@@ -2520,20 +2527,31 @@ impl World {
         let mut drops = data.visible_per_interval;
         while drops > 0 && self.flights[&id].visible_delivered < data.visible_bones {
             drops -= 1;
-            self.drop_visible(id, &data, target);
+            let n = self.flights[&id].visible_delivered + 1;
+            if let (Some(base), Some(index)) = (&data.sub_object, self.index(id)) {
+                self.show_sub_object(index, &format!("{base}{n:02}"), false);
+            }
+            self.drop_visible(id, &data, target, n);
             self.flights.get_mut(&id).unwrap().visible_delivered += 1;
         }
         Step::Continue
     }
     /// The visible payload: a missile fired at the target, or a bomb let go with the
     /// transport's velocity as a motive force, set back by one frame's movement.
-    fn drop_visible(&mut self, id: u32, data: &Delivery, target: [f32; 3]) {
+    /// The `n`th drops at the transport's VisibleDropBoneBaseName bone, if it has one.
+    fn drop_visible(&mut self, id: u32, data: &Delivery, target: [f32; 3], n: i32) {
         let Some(name) = &data.visible_template else {
             return;
         };
-        let Some((player, position)) = self.object(id).map(|o| (o.actor.player, o.position)) else {
+        let Some((player, mut position)) = self.object(id).map(|o| (o.actor.player, o.position))
+        else {
             return;
         };
+        if let Some(Some(bone)) = data.drop_bones.get(n as usize - 1) {
+            let m = self.object_transform(id).unwrap_or(crate::matrix::IDENTITY);
+            let r = m.rotate_vector(*bone);
+            position = [position[0] + r[0], position[1] + r[1], position[2] + r[2]];
+        }
         let angle = self.object(id).map_or(0.0, |o| o.angle);
         let angle = self
             .partition

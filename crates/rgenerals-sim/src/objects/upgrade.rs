@@ -512,20 +512,9 @@ impl World {
                     return;
                 }
                 Effect::SubObjects { show, hide } => {
-                    let visibility =
-                        &mut self.objects[index].as_mut().unwrap().subobject_visibility;
-                    // Drawable::showSubObject updates a repeated name in place,
-                    // preserving hierarchy-operation order across module activations.
                     for (names, hidden) in [(show, false), (hide, true)] {
                         for name in names.into_iter().filter(|n| !n.is_empty()) {
-                            if let Some((_, value)) = visibility
-                                .iter_mut()
-                                .find(|(n, _)| n.eq_ignore_ascii_case(&name))
-                            {
-                                *value = hidden;
-                            } else {
-                                visibility.push((name.to_ascii_lowercase(), hidden));
-                            }
+                            self.show_sub_object(index, &name, !hidden);
                         }
                     }
                 }
@@ -775,6 +764,19 @@ impl World {
         self.object(id)?.command_set_override.as_deref()
     }
     /// `ActiveBody::setMaxHealth(max + add, change)`.
+    /// `Drawable::showSubObject`: a repeated name is updated in place, preserving
+    /// hierarchy-operation order across requests.
+    pub(super) fn show_sub_object(&mut self, index: usize, name: &str, show: bool) {
+        let visibility = &mut self.objects[index].as_mut().unwrap().subobject_visibility;
+        if let Some((_, hidden)) = visibility
+            .iter_mut()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            *hidden = !show;
+        } else {
+            visibility.push((name.to_ascii_lowercase(), !show));
+        }
+    }
     fn add_max_health(&mut self, index: usize, add: f32, change: u8) {
         let maximum = self.objects[index].as_ref().unwrap().max_health + add;
         self.set_max_health(index, maximum, change);

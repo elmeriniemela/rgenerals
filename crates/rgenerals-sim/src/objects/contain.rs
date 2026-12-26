@@ -2098,7 +2098,7 @@ impl World {
         if data.as_ref().is_some_and(|d| d.railed) {
             self.railed_contain_removed(container);
         }
-        // doUnloadSound and OpenContain::onRemoving's SoundExit and SoundFalling.
+        // doUnloadSound and OpenContain::onRemoving's SoundExit and SoundFallingFromPlane.
         if !parachute {
             self.notices.push(Notice::Removed { container, rider });
         }

@@ -227,6 +227,70 @@ fn source_literals() -> (std::collections::BTreeSet<String>, Vec<Vec<String>>) {
 /// that shows it.
 const EXEMPT: &[(&str, &str)] = &[
     (
+        "Object::EditorSorting",
+        "W3DView.cpp: only the debug audio-location overlay reads it",
+    ),
+    (
+        "Terrain::Class",
+        "TerrainTypes.cpp: copied between terrain types, otherwise WorldBuilder only",
+    ),
+    (
+        "Object::BuildCompletion",
+        "ThingTemplate.cpp calcTimeToBuild: it only selects the MultipleFactory bonus, 1.0 in stock data",
+    ),
+    (
+        "ParticleSystem::IsOneShot",
+        "ParticleSys.cpp: copied into m_isOneShot, never read",
+    ),
+    (
+        "AIData::ForceSkirmishAI",
+        "AI.cpp: a development switch, No in stock data",
+    ),
+    (
+        "AIData::InfantryPathfindDiameter",
+        "AI.cpp: m_infantryPathfindDiameter is parsed, never read",
+    ),
+    (
+        "AIData::VehiclePathfindDiameter",
+        "AI.cpp: m_vehiclePathfindDiameter is parsed, never read",
+    ),
+    (
+        "AudioEvent::MinVolume",
+        "AudioEventInfo.h: m_minVolume is read only by WorldBuilder",
+    ),
+    (
+        "Video::Comment",
+        "Video.cpp: m_commentForWB is for WorldBuilder only",
+    ),
+    (
+        "Object::VoiceGroupSelect",
+        "ThingTemplate.cpp: TTAUDIO_voiceGroupSelect has no reader",
+    ),
+    (
+        "Object::VoiceMeetEnemy",
+        "ThingTemplate.cpp: TTAUDIO_voiceMeetEnemy has no reader",
+    ),
+    (
+        "Object::VoiceSelectElite",
+        "ThingTemplate.cpp: TTAUDIO_voiceSelectElite has no reader",
+    ),
+    (
+        "Object::VoiceTaskUnable",
+        "ThingTemplate.cpp: TTAUDIO_voiceTaskUnable has no reader",
+    ),
+    (
+        "Object::SoundCreated",
+        "ThingTemplate.cpp: TTAUDIO_soundCreated has no reader",
+    ),
+    (
+        "Object::UnitSpecificSounds::TurretMoveStart",
+        "TurretAI.cpp asks only for TurretMoveLoop",
+    ),
+    (
+        "Object::UnitSpecificSounds::VoiceCrush",
+        "CommandXlat.cpp: only in force-move mode, whose CommandMap entries stock data comments out",
+    ),
+    (
         "StealthUpdate::FriendlyOpacityMax",
         "StealthUpdate.cpp: m_friendlyOpacityMax is parsed, never read",
     ),
@@ -535,14 +599,6 @@ fn definition_field_backlogs() {
 }
 
 const DEFINITION_BACKLOGS: &str = r"
-1832 Object::EditorSorting
-1087 ParticleSystem::IsOneShot
- 351 Object::BuildCompletion
- 292 Terrain::Class
- 247 AudioEvent::MinVolume
- 205 Object::UnitSpecificSounds::TurretMoveStart
- 203 Object::UnitSpecificSounds::UnderConstruction
- 138 Object::UnitSpecificSounds::VoiceCrush
   96 CommandMap::Key
   96 CommandMap::Modifiers
   96 CommandMap::Transition
@@ -550,14 +606,9 @@ const DEFINITION_BACKLOGS: &str = r"
   73 CommandMap::Category
   56 WindowTransition::Window::FrameDelay
   54 WindowTransition::Window::WinName
-  47 Object::SoundStealthOff
-  47 Object::SoundStealthOn
-  41 Video::Comment
   39 Locomotor::MaximumWheelCompression
   27 Bridge::ScaffoldObjectName
   27 Bridge::ScaffoldSupportObjectName
-  23 Object::UnitSpecificSounds::VoiceRapidFire
-  19 ObjectCreationList::CreateObject::FadeTime
   15 ControlBarScheme::BeaconButtonPushed
   15 ControlBarScheme::BeaconLR
   15 ControlBarScheme::BeaconUL
@@ -588,10 +639,6 @@ const DEFINITION_BACKLOGS: &str = r"
   15 PlayerTemplate::OldFaction
   14 Animation::NumberImages
   14 PlayerTemplate::LoadScreenImage
-  11 Object::VoiceGroupSelect
-   8 Object::SoundFallingFromPlane
-   6 ObjectCreationList::DeliverPayload::VisibleDropBoneBaseName
-   6 ObjectCreationList::DeliverPayload::VisibleSubObjectBaseName
    6 WebpageURL::URL
    5 Object::InstanceScaleFuzziness
    4 DynamicGameLOD::DebrisSkipMask
@@ -616,9 +663,6 @@ const DEFINITION_BACKLOGS: &str = r"
    2 Bridge::TransitionToFX
    2 Bridge::TransitionToOCL
    2 GameData::MapName
-   1 AIData::ForceSkirmishAI
-   1 AIData::InfantryPathfindDiameter
-   1 AIData::VehiclePathfindDiameter
    1 AudioSettings::AudioFootprintInBytes
    1 AudioSettings::Default2DSpeakerType
    1 AudioSettings::Default3DSpeakerType
@@ -887,10 +931,6 @@ const DEFINITION_BACKLOGS: &str = r"
    1 MultiplayerSettings::StartCountdownTimer
    1 Object::DisplayColor
    1 Object::IsPrerequisite
-   1 Object::SoundCreated
-   1 Object::VoiceMeetEnemy
-   1 Object::VoiceSelectElite
-   1 Object::VoiceTaskUnable
    1 OnlineChatColors::AcceptFalse
    1 OnlineChatColors::AcceptTrue
    1 OnlineChatColors::ChatBuddy
@@ -918,3 +958,36 @@ const DEFINITION_BACKLOGS: &str = r"
    1 PlayerTemplate::IsObserver
    1 Terrain::BlendEdges
 ";
+
+/// Source-derived DeliverPayloadAIUpdate VisibleDropBoneBaseName: the A-10 Missile
+/// Strike's missiles start at the jet's WeaponA01 and WeaponA02 wing bones
+/// (`getPristineBonePositions("WeaponA", n)`), on either side of its center; the
+/// Artillery Barrage's invisible cannon has no RootTransform01 and drops from its
+/// position.
+#[test]
+fn delivery_drop_bones_resolve_on_the_transport_model() {
+    let Some(vfs) = vfs() else { return };
+    let store = rgenerals_scenario::templates::Store::new(vfs).unwrap();
+    let bones = |name: &str| {
+        let mut list = rgenerals_scenario::ocl::load(store.catalog(), name)
+            .unwrap()
+            .unwrap();
+        store.prepare_deliveries(vfs, &mut list);
+        list.nuggets
+            .iter()
+            .find_map(|n| match n {
+                rgenerals_sim::ocl::Nugget::DeliverPayload(d) => Some(d.drop_bones.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let a10 = bones("SUPERWEAPON_A10ThunderboltMissileStrike1");
+    assert!(a10.len() >= 2, "{a10:?}");
+    let (left, right) = (a10[0].unwrap(), a10[1].unwrap());
+    assert!(left[1] * right[1] < 0.0, "{left:?} {right:?}");
+    assert!(
+        bones("SUPERWEAPON_ArtilleryBarrage1")
+            .iter()
+            .all(Option::is_none)
+    );
+}

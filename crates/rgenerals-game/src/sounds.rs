@@ -1204,7 +1204,7 @@ impl Triggers {
                 }
                 self.once(audio, world, template, "SoundExit", container);
                 if let Some(r) = world.object(rider) {
-                    self.once(audio, world, r.template, "SoundFalling", rider);
+                    self.once(audio, world, r.template, "SoundFallingFromPlane", rider);
                 }
             }
             Notice::RallyPoint {

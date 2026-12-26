@@ -63,6 +63,10 @@ pub struct Generic {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_in_container: Option<String>,
     pub skip_if_airborne: bool,
+    /// `FadeIn`/`FadeOut` over `FadeTime` frames: the creation's drawable fades
+    /// (`Drawable::fadeIn`/`fadeOut`; FadeOut wins when both are set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade: Option<(bool, u32)>,
     /// `IgnorePrimaryObstacle`: the creation's physics ignores the source.
     #[serde(default)]
     pub ignore_primary: bool,
@@ -104,6 +108,17 @@ pub struct Delivery {
     pub drop_variance: [f32; 3],
     /// `DropDelay` in frames.
     pub drop_delay: u32,
+    /// VisibleSubObjectBaseName: the transport shows `<name>NN` for each visible bone
+    /// and hides it as that payload drops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_object: Option<String>,
+    /// VisibleDropBoneBaseName's pristine `<name>NN` positions, one per visible bone
+    /// (host-prepared; a missing bone drops from the transport's position).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drop_bones: Vec<Option<[f32; 3]>>,
+    /// VisibleDropBoneBaseName.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_bone: Option<String>,
     /// `DelayDeliveryMax` in frames: each transport starts disabled for up to this long.
     #[serde(default)]
     pub delay_max: u32,

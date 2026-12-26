@@ -1284,11 +1284,25 @@ impl Store {
             .collect()
     }
     /// Fill a DeliverPayload nugget's values that belong to its transport's template.
-    pub fn prepare_deliveries(&self, list: &mut rgenerals_sim::ocl::Ocl) {
+    /// VisibleDropBoneBaseName becomes the transport's pristine `<name>NN` bones.
+    pub fn prepare_deliveries(&self, vfs: &VirtualFileSystem, list: &mut rgenerals_sim::ocl::Ocl) {
         for nugget in &mut list.nuggets {
             let rgenerals_sim::ocl::Nugget::DeliverPayload(d) = nugget else {
                 continue;
             };
+            if let Some(base) = d.drop_bone.clone() {
+                d.drop_bones = (1..=d.visible_bones.max(0))
+                    .map(|n| {
+                        self.pristine_bone(
+                            vfs,
+                            &d.transport,
+                            &format!("{base}{n:02}").to_ascii_lowercase(),
+                        )
+                        .ok()
+                        .flatten()
+                    })
+                    .collect();
+            }
             if let Ok(Some(spec)) = self.move_spec(&d.transport) {
                 d.speed = spec.locomotor.speed;
                 d.turn_rate = spec.locomotor.turn_rate;

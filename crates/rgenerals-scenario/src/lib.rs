@@ -584,7 +584,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             .flat_map(|w| w.fire_ocl.iter().flatten().cloned())
         {
             if let Some(mut list) = ocl::load(&store.catalog, &list_name)? {
-                store.prepare_deliveries(&mut list);
+                store.prepare_deliveries(vfs, &mut list);
                 wanted.extend(
                     ocl::templates(&store.catalog, &list)
                         .into_iter()
@@ -718,7 +718,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .collect();
             for name in &detonations {
                 if let Some(mut list) = ocl::load(&store.catalog, name)? {
-                    store.prepare_deliveries(&mut list);
+                    store.prepare_deliveries(vfs, &mut list);
                     wanted.extend(
                         ocl::templates(&store.catalog, &list)
                             .into_iter()
@@ -750,7 +750,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             let powers = store.special_power_lists(&name)?;
             for list_name in &powers {
                 if let Some(mut list) = ocl::load(&store.catalog, list_name)? {
-                    store.prepare_deliveries(&mut list);
+                    store.prepare_deliveries(vfs, &mut list);
                     // A template the world cannot run stays out; the nugget reports it.
                     wanted.extend(
                         ocl::templates(&store.catalog, &list)
@@ -856,7 +856,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 };
                 for name in names {
                     if let Some(mut list) = ocl::load(&store.catalog, name)? {
-                        store.prepare_deliveries(&mut list);
+                        store.prepare_deliveries(vfs, &mut list);
                         wanted.extend(
                             ocl::templates(&store.catalog, &list)
                                 .into_iter()

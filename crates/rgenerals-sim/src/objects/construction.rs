@@ -1198,6 +1198,9 @@ impl World {
                         == Some(ai::AI_IDLE)
                 {
                     task.subtask = 2;
+                    // startBuildingSound: the site's UnderConstruction loop, stopped
+                    // only when the construction completes.
+                    self.sound_loop(task.target, SoundSource::PerUnit("UnderConstruction"), true);
                 }
                 if task.subtask == 2 {
                     let target_index = self.index(task.target).unwrap();
@@ -1250,6 +1253,12 @@ impl World {
                             self.power_brown_out(player, brown_out);
                         }
                         self.supply_build_complete(task.target);
+                        // finishBuildingSound.
+                        self.sound_loop(
+                            task.target,
+                            SoundSource::PerUnit("UnderConstruction"),
+                            false,
+                        );
                         // A rebuild hole's reconstruction is a rebuild.
                         let rebuild = self.objects().any(|o| {
                             o.hole
