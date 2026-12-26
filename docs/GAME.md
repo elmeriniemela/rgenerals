@@ -168,8 +168,7 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
 
 ## Not ported
 
-- Diplomacy's buddy page; the radius cursor over the radar window; finer load-screen
-  steps inside the map and object load.
+- Diplomacy's buddy page; finer load-screen steps inside the map and object load.
 - Online play.
 - Camera-aligned and oriented meshes in picking; the options menu's network panel (LAN
   and online IP choices, firewall refresh).

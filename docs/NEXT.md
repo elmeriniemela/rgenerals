@@ -9,15 +9,14 @@ detail.
 
 ## Outcome
 
-- The presentation entries a player can see, ported in this order: GAME's radius
-  cursor over the radar window and the options menu's LAN IP choice, then TERRAIN
-  and MODELS drawing details.
+- The presentation entries a player can see, ported in this order: GAME's options
+  menu LAN IP choice, then TERRAIN and MODELS drawing details.
 - Each entry left unported keeps the stock reason it changes nothing for the player.
 
 ## First reads
 
 - The owning feature doc's "Not ported" section and the original classes it names
-  (`InGameUI::handleRadiusCursor`, `OptionsMenuInit`).
+  (`OptionsMenuInit`).
 
 ## Acceptance
 

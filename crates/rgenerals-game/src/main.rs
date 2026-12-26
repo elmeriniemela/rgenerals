@@ -2567,9 +2567,22 @@ impl ApplicationHandler for App<'_> {
                             Some((frames as f32 * 0.1).min(1.0)),
                         ))
                     });
+                    // Over a working radar, the cursor stands for the radar's world
+                    // point (Radar::screenPixelToWorld).
                     let shown = hint.or_else(|| {
                         let cursor = input::radius_cursor(&self.player, &self.mode)?;
-                        let at = input::ground(&self.terrain, &self.player, self.cursor)?;
+                        let radar = self.terrain.radar.as_ref();
+                        let at = match scene::radar_look(&self.player, radar, self.cursor) {
+                            Some([x, y]) => {
+                                let core = self.player.world.core();
+                                let z = core
+                                    .terrain()
+                                    .and_then(|t| t.sample(x, y).ok())
+                                    .map_or(0.0, |s| s.height);
+                                [x, y, z]
+                            }
+                            None => input::ground(&self.terrain, &self.player, self.cursor)?,
+                        };
                         Some((cursor, at, None))
                     });
                     // The logic's decals (Spectre targeting, payload delivery, stealth

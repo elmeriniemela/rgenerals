@@ -317,7 +317,7 @@ fn queue_window(index: usize) -> String {
 
 /// `LeftHUDInput`: a click on the radar image looks at `Radar::localPixelToRadar`'s
 /// world point. Without a radar (and not forced on) the window eats the click.
-fn radar_look(player: &Playback, radar: Option<&Radar>, cursor: [f32; 2]) -> Option<[f32; 2]> {
+pub fn radar_look(player: &Playback, radar: Option<&Radar>, cursor: [f32; 2]) -> Option<[f32; 2]> {
     let w = window(player, &format!("{BAR}LeftHUD"))?;
     if !inside(cursor, rect(w)) {
         return None;
