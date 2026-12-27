@@ -9182,9 +9182,17 @@ impl World {
             }
         } else if o.actor.health > 0.0 {
             let maximum = o.max_health;
-            if let Some(hit) = self.hit_or_kill(index, maximum, damage_type, true)
-                && hit.died
-            {
+            let Some(hit) = self.hit_or_kill(index, maximum, damage_type, true) else {
+                return;
+            };
+            // ActiveBody::attemptDamage: the damage modules' onDamage precede onDie, so
+            // a killed (or immortal) body still fires its FireWeaponWhenDamaged weapon.
+            self.auto_heal_on_damage(index);
+            self.warehouse_crippling_on_damage(index);
+            if hit.health < hit.before {
+                self.damage_weapon_on_damage(index, damage_type, hit.damage);
+            }
+            if hit.died {
                 self.on_die(
                     index,
                     None,

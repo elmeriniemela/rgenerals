@@ -57,7 +57,8 @@ the original draws; CreateObject/CreateDebris nuggets make real hulks and debris
 tumble, rest and sink. An IgnorePrimaryObstacle creation (drones, bailing Rangers)
 never collides with its source, and FadeIn/FadeOut creations (Rebel Ambush, Terror
 Cell) fade their drawable over FadeTime. Kept quirks: `parseDebrisObjectNames` keeps every
-other name; `Object::kill` takes all health whatever the armor.
+other name; `Object::kill` takes all health whatever the armor and reaches the damage
+modules' `onDamage` (an immortal FireWeaponWhenDamaged target still fires).
 
 ### Pilots
 

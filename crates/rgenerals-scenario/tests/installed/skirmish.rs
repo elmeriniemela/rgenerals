@@ -1029,6 +1029,27 @@ fn shell_map_keeps_its_sides_teams_and_scripts() {
     }));
 }
 
+/// The shell map's battleship bombardment (`Fire Spot One`..`Six`): each script
+/// creates an AmericaBattleshipBogusTarget at the next `Target_N` waypoint for
+/// Battleship_One to shell, and NAMED_KILLs the previous one. Its InvulnerableArmor
+/// shrugs off the shells, but Object::kill's unresistable damage reaches
+/// FireWeaponWhenDamagedBehavior::onDamage, so BattleshipTargetDamagedWeapon (100
+/// within 30) blasts the beach while the ImmortalBody target stays.
+#[test]
+fn shell_map_battleship_targets_blast_the_beach() {
+    play(json!({
+        "terrain": {"map": "maps/shellmapmd/shellmapmd.map", "active_boundary": 0},
+        "map_objects": true,
+        "map_sides": true,
+        "objects": [{"id": 900, "player": 1003, "unit": "GLAInfantryRebel",
+            "position": [1318.2, 500.0, 0.0], "team": "teamPlyrGLA"}],
+        "expect": [
+            {"tick": 100, "object": 900, "see": "A rebel stands on Target_2", "health": 120},
+            {"tick": 300, "object": 900, "see": "The blast at Target_2 hits it", "max_health": 20, "near": [1318, 500]},
+        ],
+    }));
+}
+
 /// Source-derived GameLogic::startNewGame on an obsolete map (Generals' GLA08): an
 /// object without `originalOwner` reads the empty name (Dict::getAsciiString) and joins
 /// the neutral default team (PlayerList::validateTeam); a team asking for more
