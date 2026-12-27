@@ -38,6 +38,9 @@ pub(super) struct Data {
     rally: MoveState,
     enter_frame: u32,
     next_action_frame: u32,
+    /// AIDockProcessDockState's cached `m_droneID`.
+    #[serde(default)]
+    drone: Option<u32>,
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Run {
@@ -79,6 +82,7 @@ impl Run {
                 rally: MoveState::default(),
                 enter_frame: 0,
                 next_action_frame: 0,
+                drone: None,
             },
         }
     }
@@ -342,7 +346,12 @@ impl<W: World> DockBound<'_, '_, W> {
             return false;
         };
         self.effects.heals.push((id, rate, self.goal));
-        if let Some(drone) = self.world.my_drone(id)
+        // findMyDrone: the cached drone while it exists (whoever owns it now), else the
+        // owner's drone, cached.
+        let cached = self.data.drone.filter(|&d| self.world.facts(d).is_some());
+        let drone = cached.or_else(|| self.world.my_drone(id));
+        self.data.drone = drone.or(self.data.drone);
+        if let Some(drone) = drone
             && let Some(f) = self.world.facts(drone)
         {
             self.effects.heals.push((drone, f.max_health, self.goal));
