@@ -108,7 +108,8 @@ never collides in flight.
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its cargo plane on a timer; crates parachute onto the zone and
-`CrateCollide` modules (money, veterancy, salvage) act on contact.
+`CrateCollide` modules (money, veterancy, salvage) act on contact; a mod crate's
+HumanOnly refuses computer pickers and its ExecuteFX plays at the picker.
 
 ## Particle Cannon
 

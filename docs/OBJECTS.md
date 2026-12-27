@@ -97,7 +97,8 @@ POST_COLLAPSE rubble.
 
 `calcDamageState` thresholds drive damaged models and, from
 MovementPenaltyDamageState, damaged locomotor speeds. Dead structures become rubble
-cells without collisions. TechBuildingBehavior hands the wreck to the neutral player.
+cells without collisions. TechBuildingBehavior hands the wreck to the neutral player; while a playable side
+owns one, a mod's PulseFX plays every PulseFXRate.
 
 ## Poison
 

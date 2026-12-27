@@ -528,6 +528,34 @@ const EXEMPT: &[(&str, &str)] = &[
         "W3DModelDraw.cpp: it makes a bone public to name lookups; rgenerals finds every bone by name",
     ),
     (
+        "W3DOverlordTankDraw::ExtraPublicBone",
+        "W3DModelDraw.cpp: it makes a bone public to name lookups; rgenerals finds every bone by name",
+    ),
+    (
+        "W3DOverlordAircraftDraw::ExtraPublicBone",
+        "W3DModelDraw.cpp: it makes a bone public to name lookups; rgenerals finds every bone by name",
+    ),
+    (
+        "UnitCrateCollide::ExecuteAnimationFades",
+        "CrateCollide.cpp: m_executeAnimationFades is parsed, never read",
+    ),
+    (
+        "SalvageCrateCollide::ExecuteAnimationFades",
+        "CrateCollide.cpp: m_executeAnimationFades is parsed, never read",
+    ),
+    (
+        "HealCrateCollide::ExecuteAnimationFades",
+        "CrateCollide.cpp: m_executeAnimationFades is parsed, never read",
+    ),
+    (
+        "VeterancyCrateCollide::ExecuteAnimationFades",
+        "CrateCollide.cpp: m_executeAnimationFades is parsed, never read",
+    ),
+    (
+        "EMPUpdate::VictimForbiddenKindOf",
+        "EMPUpdate.cpp: the victim KindOf test that reads it is commented out",
+    ),
+    (
         "ControlBarScheme::GenBarButtonIn",
         "ControlBarScheme.cpp: m_genBarButtonIn is parsed, never read",
     ),

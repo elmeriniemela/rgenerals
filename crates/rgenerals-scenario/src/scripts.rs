@@ -482,13 +482,21 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
     }
 }
 
-/// The ObjectStatusMaskType names stock scripts test.
+/// The ObjectStatusMaskType names scripts can test (stock tests the first four).
 fn object_status(name: &str) -> Option<ObjectStatus> {
     match name {
         "IS_FIRING_WEAPON" => Some(ObjectStatus::Firing),
         "IS_ATTACKING" => Some(ObjectStatus::Attacking),
         "IS_CARBOMB" => Some(ObjectStatus::CarBomb),
         "DESTROYED" => Some(ObjectStatus::Destroyed),
+        "SOLD" => Some(ObjectStatus::Sold),
+        "UNDER_CONSTRUCTION" => Some(ObjectStatus::UnderConstruction),
+        "AFLAME" => Some(ObjectStatus::Aflame),
+        "BURNED" => Some(ObjectStatus::Burned),
+        "WET" => Some(ObjectStatus::Wet),
+        "STEALTHED" => Some(ObjectStatus::Stealthed),
+        "DETECTED" => Some(ObjectStatus::Detected),
+        "PARACHUTING" => Some(ObjectStatus::Parachuting),
         _ => None,
     }
 }

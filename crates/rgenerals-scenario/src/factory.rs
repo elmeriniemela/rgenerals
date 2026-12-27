@@ -1922,6 +1922,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         building_pickup: boolean(fields, "BuildingPickup", false),
                         forbid_owner: boolean(fields, "ForbidOwnerPlayer", false),
                         science: field_text(fields, "PickupScience"),
+                        human_only: boolean(fields, "HumanOnly", false),
+                        execute_fx: field_text(fields, "ExecuteFX"),
                         kind: match m.module.name.as_str() {
                             "MoneyCrateCollide" => {
                                 rgenerals_sim::objects::payload::CrateKind::Money {
@@ -2293,7 +2295,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 upgrade: field_text(fields, "UpgradeToRemove").unwrap_or_default(),
             },
             // FX and particles only (no stock TransitionDamageFX creates an OCL).
-            "TechBuildingBehavior" => ModuleData::TechBuilding { tag },
+            "TechBuildingBehavior" => ModuleData::TechBuilding {
+                tag,
+                pulse_fx: field_text(fields, "PulseFX"),
+                pulse_rate: uint(fields, "PulseFXRate", 0),
+            },
             "FXListDie" => ModuleData::FxListDie {
                 tag,
                 mux: die_mux(fields)?,
@@ -3275,10 +3281,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn every_generated_constructor_effect_is_ported() {
-        let thing = Thing::default();
-        let globals = Globals {
+    fn globals() -> Globals {
+        Globals {
             base_regen_health_percent_per_second: 0.0,
             base_regen_delay: 0,
             max_tunnel_capacity: 0,
@@ -3307,7 +3311,51 @@ mod tests {
             movement_penalty: rgenerals_sim::objects::body::BodyDamage::ReallyDamaged,
             minefield_distance: 40.0,
             minefield_density: 0.01,
+        }
+    }
+    /// Source-derived (CrateCollide, TechBuildingBehavior): a crate's HumanOnly and
+    /// ExecuteFX, and a tech building's PulseFX and PulseFXRate (a duration, in
+    /// frames), as a mod sets them; no stock template does.
+    #[test]
+    fn crate_and_tech_building_fx_fields_parse() {
+        let mut c = Catalog::empty();
+        let text = "Object Box\nBehavior = MoneyCrateCollide c\nHumanOnly = Yes\nExecuteFX = FX_Box\nMoneyProvided = 50\nEnd\nEnd\nObject Tower\nBehavior = TechBuildingBehavior t\nPulseFX = FX_Pulse\nPulseFXRate = 1000\nEnd\nEnd\n";
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let things = rgenerals_assets::data::objects::Things::build(&c).unwrap();
+        let module = |name: &str| {
+            template(&c, &globals(), things.get(name).unwrap())
+                .unwrap()
+                .modules
+                .into_iter()
+                .map(|m| m.data)
+                .find(|m| {
+                    matches!(
+                        m,
+                        ModuleData::Crate { .. } | ModuleData::TechBuilding { .. }
+                    )
+                })
+                .unwrap()
         };
+        let ModuleData::Crate { data, .. } = module("Box") else {
+            panic!("crate")
+        };
+        assert!(data.human_only);
+        assert_eq!(data.execute_fx.as_deref(), Some("FX_Box"));
+        let ModuleData::TechBuilding {
+            pulse_fx,
+            pulse_rate,
+            ..
+        } = module("Tower")
+        else {
+            panic!("tech building")
+        };
+        assert_eq!(pulse_fx.as_deref(), Some("FX_Pulse"));
+        assert_eq!(pulse_rate, 30);
+    }
+    #[test]
+    fn every_generated_constructor_effect_is_ported() {
+        let thing = Thing::default();
+        let globals = globals();
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).
         let behaviors = rgenerals_assets::data::tables::MODULES

@@ -1892,6 +1892,8 @@ impl World {
         // score keeper, TransportContain::onCapture, and "the skirmish ai doesn't know
         // what to do with captured faction buildings except sell them."
         if old != player {
+            // TechBuildingBehavior::onCapture re-evaluates next frame.
+            self.wake_tech_building(index);
             self.idle_object(target);
             self.score_captured(target, player);
             self.transport_on_capture(index);

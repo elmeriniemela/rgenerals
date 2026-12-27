@@ -92,7 +92,9 @@ uses each track's MP3 length from its header.
 - Map-embedded player scripts' behavior beyond the ported subset, object upgrades from
   scripts and the build list's object script (no stock map sets one).
 - Command-button kinds other than those above (boundary notes).
-- Vision changes from crates, and statuses no stock script tests.
+- Vision changes from crates, and object statuses other than IS_FIRING_WEAPON,
+  IS_ATTACKING, IS_CARBOMB, DESTROYED, SOLD, UNDER_CONSTRUCTION, AFLAME, BURNED, WET,
+  STEALTHED, DETECTED and PARACHUTING (no stock or ShockWave script tests another).
 - Cross-map lifetime of the infantry lighting override (only the Generals campaign maps
   that Campaign.ini never starts set it) and of scripted cameras.
 - DisableCameraMovement (set only by the `-noMoveCamera` command line; stock GameData

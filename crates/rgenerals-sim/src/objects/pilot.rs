@@ -92,6 +92,12 @@ impl World {
             && !Self::effectively_dead(other)
             && (!airborne || building)
             && !(data.forbid_owner && other.actor.player == me.actor.player)
+            && !(data.human_only
+                && self
+                    .players
+                    .as_ref()
+                    .and_then(|r| r.player(other.actor.player))
+                    .is_some_and(|p| p.kind != crate::players::Kind::Human))
             && !t.is_kind_of("PARACHUTE")
             && data
                 .science

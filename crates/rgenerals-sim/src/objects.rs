@@ -907,10 +907,15 @@ pub enum ModuleData {
         clip_size: i32,
         weapon_slot: usize,
     },
-    /// TechBuildingBehavior: CAPTURED while a playable side owns it (`model_flags`;
-    /// no stock building sets PulseFX); dying returns it to the neutral player.
+    /// TechBuildingBehavior: CAPTURED while a playable side owns it (`model_flags`),
+    /// when it plays PulseFX every PulseFXRate frames (no stock building sets one);
+    /// dying returns it to the neutral player.
     TechBuilding {
         tag: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pulse_fx: Option<String>,
+        #[serde(default)]
+        pulse_rate: u32,
     },
     /// An original module that is not ported: constructed and registered, inert.
     /// It records a boundary once it would act (`World::stub_reached`).
@@ -1043,7 +1048,7 @@ impl ModuleData {
             | Self::WarehouseCrippling { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
-            | Self::TechBuilding { tag }
+            | Self::TechBuilding { tag, .. }
             | Self::Stub { tag, .. }
             | Self::Delegated { tag, .. } => tag,
         }
@@ -9038,7 +9043,14 @@ impl World {
                 }
                 ModuleData::ClientOnly { .. } => SLEEP_FOREVER,
                 ModuleData::Parachute { .. } => self.update_parachute(index),
-                ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
+                ModuleData::TechBuilding {
+                    ref pulse_fx,
+                    pulse_rate,
+                    ..
+                } => {
+                    let fx = pulse_fx.clone();
+                    self.update_tech_building(index, fx, pulse_rate)
+                }
                 // NeutronBlastBehavior::update does nothing.
                 ModuleData::NeutronBlast { .. } => SLEEP_FOREVER,
                 ModuleData::NeutronMissile { ref data, .. } => {
@@ -10010,6 +10022,34 @@ impl World {
         let c = &mut self.objects[index].as_mut().unwrap().conditions;
         c.front_crushed = crush == TOTAL || crush == FRONT;
         c.back_crushed = crush == TOTAL || crush == BACK;
+    }
+    /// `TechBuildingBehavior::update`: while a playable side owns it, its PulseFX
+    /// plays every PulseFXRate frames; otherwise it sleeps until a capture wakes it.
+    fn update_tech_building(&mut self, index: usize, fx: Option<String>, rate: u32) -> u32 {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let captured = self.model_flags(id).contains(&"CAPTURED");
+        match fx {
+            Some(fx) if rate > 0 && captured => {
+                self.death_fx(id, &fx, true);
+                rate
+            }
+            _ => SLEEP_FOREVER,
+        }
+    }
+    /// `TechBuildingBehavior::onCapture`: setWakeFrame(UPDATE_SLEEP_NONE).
+    fn wake_tech_building(&mut self, index: usize) {
+        let slots: Vec<usize> = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| matches!(m, ModuleData::TechBuilding { .. }))
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in slots {
+            self.wake_module(index, slot);
+        }
     }
     /// TechBuildingBehavior::onDie: setTeam(the neutral player's default team), so no
     /// player keeps a bonus from the dead building.

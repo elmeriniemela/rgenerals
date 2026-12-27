@@ -1642,7 +1642,7 @@ pub enum Action {
         name: String,
     },
 }
-/// The object statuses stock scripts test (ObjectStatusMaskType names).
+/// The ObjectStatusMaskType bits scripts can test here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ObjectStatus {
     /// IS_FIRING_WEAPON (includes the turret FIRE state).
@@ -1654,6 +1654,22 @@ pub enum ObjectStatus {
     /// DESTROYED: the destroy list is processed before scripts run, so a script
     /// never sees it.
     Destroyed,
+    /// SOLD: the structure is being sold.
+    Sold,
+    /// UNDER_CONSTRUCTION.
+    UnderConstruction,
+    /// AFLAME.
+    Aflame,
+    /// BURNED.
+    Burned,
+    /// WET.
+    Wet,
+    /// STEALTHED.
+    Stealthed,
+    /// DETECTED.
+    Detected,
+    /// PARACHUTING.
+    Parachuting,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

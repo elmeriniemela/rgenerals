@@ -172,7 +172,7 @@ impl World {
         EMPTY_HULK_CHECK_DELAY
     }
     /// Wake module `slot` of the object now.
-    fn wake_module(&mut self, index: usize, slot: usize) {
+    pub(super) fn wake_module(&mut self, index: usize, slot: usize) {
         let o = self.objects[index].as_ref().unwrap();
         if let Some(h) = o
             .handles

@@ -282,6 +282,12 @@ pub struct CrateData {
     /// PickupScience the picker's player must have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub science: Option<String>,
+    /// HumanOnly: only a PLAYER_HUMAN picker (a mission crate).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub human_only: bool,
+    /// ExecuteFX, played at the picker (`doFXObj`) when the crate is spent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execute_fx: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -1244,6 +1250,10 @@ impl World {
             sound,
         });
         if spent {
+            // The picker, not the neutral crate, so only its player sees it.
+            if let Some(fx) = &data.execute_fx {
+                self.death_fx(other, fx, true);
+            }
             self.queue_destroy(id);
         }
     }

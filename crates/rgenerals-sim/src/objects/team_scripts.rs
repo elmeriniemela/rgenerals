@@ -404,6 +404,14 @@ impl World {
             ObjectStatus::Attacking => o.ai.as_ref().is_some_and(|ai| ai.attacking()),
             ObjectStatus::CarBomb => o.car_bomb,
             ObjectStatus::Destroyed => false,
+            ObjectStatus::Sold => o.sold,
+            ObjectStatus::UnderConstruction => self.under_construction_site(o.actor.id),
+            ObjectStatus::Aflame => o.flame.aflame,
+            ObjectStatus::Burned => o.flame.burned,
+            ObjectStatus::Wet => o.wet,
+            ObjectStatus::Stealthed => o.stealthed,
+            ObjectStatus::Detected => self.detected(o.actor.id),
+            ObjectStatus::Parachuting => self.parachuting(o.actor.id),
         }
     }
     /// evaluateTeamHasObjectStatus: some (or every) member has the status.
@@ -4180,6 +4188,8 @@ mod tests {
                     128,
                 ),
                 bit("destroyed", status(ObjectStatus::Destroyed, false), 256),
+                bit("sold", status(ObjectStatus::Sold, false), 1 << 12),
+                bit("wet", status(ObjectStatus::Wet, false), 1 << 13),
                 sequence,
             ],
             &[],
@@ -4190,12 +4200,13 @@ mod tests {
         let rock = w.index(3).unwrap();
         let o = w.objects[rock].as_mut().unwrap();
         o.car_bomb = true;
+        o.sold = true;
         o.contain = Some(crate::objects::contain::ContainState {
             entered: Some((2, 0)),
             ..Default::default()
         });
         w.step(|_| {});
-        assert_eq!(counter(&w), 1 + 2 + 4 + 16 + 32 + 128);
+        assert_eq!(counter(&w), 1 + 2 + 4 + 16 + 32 + 128 + (1 << 12));
         let mut engine = w.scripts.take().unwrap();
         w.execute_actions(
             &mut engine,
@@ -4235,7 +4246,7 @@ mod tests {
         // The entered mask showed to one script pass only.
         assert_eq!(
             counter(&w) - before,
-            (1 << 10) + (1 << 11) + 1 + 4 + 16 + 32 + 128
+            (1 << 10) + (1 << 11) + (1 << 12) + 1 + 4 + 16 + 32 + 128
         );
         assert!(w.script_engine().unwrap().sequential.is_empty());
         let sets = &w.teams.as_ref().unwrap().attack_sets;
