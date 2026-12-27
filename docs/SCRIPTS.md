@@ -94,7 +94,8 @@ uses each track's MP3 length from its header.
 - A scripted Tomahawk's event log entry and last-leg precise-Z setting.
 - Command-button kinds other than those above (boundary notes).
 - Vision changes from crates, and statuses no stock script tests.
-- Cross-map lifetime of the infantry lighting override and of scripted cameras.
+- Cross-map lifetime of the infantry lighting override (only the Generals campaign maps
+  that Campaign.ini never starts set it) and of scripted cameras.
 - DisableCameraMovement (set only by the `-noMoveCamera` command line; stock GameData
   leaves it off) and the real-zoom projection branch (nothing calls
   `cameraEnableRealZoomMode`).

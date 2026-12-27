@@ -219,7 +219,7 @@ pub fn light(
 pub type TypeData = (Mesh, Option<rgenerals_assets::texture::Image>);
 
 /// `W3DToppleState`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Topple {
     Upright,
     Falling,
@@ -232,7 +232,7 @@ const TREE_RADIUS: f32 = 7.0;
 const ANGULAR_LIMIT: f32 = PI / 2.0 - PI / 64.0;
 
 /// One `TTree`, with its push-aside and topple state.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tree {
     pub kind: usize,
     pub location: [f32; 3],
@@ -404,6 +404,26 @@ impl Forest {
         forest.types = Arc::new(types);
         forest.initial = Arc::new(forest.trees.clone());
         forest
+    }
+    /// `W3DTreeBuffer::xfer` on load: the saved trees with their topple and sink state
+    /// (`addTree` starts each one's push-aside afresh).
+    pub fn load_trees(&mut self, trees: Vec<Tree>) {
+        self.trees = trees
+            .into_iter()
+            .filter(|t| t.kind < self.types.len())
+            .map(|t| {
+                let fresh = Tree::new(t.kind, t.location, t.angle, t.scale);
+                Tree {
+                    push: fresh.push,
+                    push_delta: fresh.push_delta,
+                    push_cos: fresh.push_cos,
+                    push_sin: fresh.push_sin,
+                    push_source: None,
+                    ..t
+                }
+            })
+            .collect();
+        self.revision = self.revision.wrapping_add(1);
     }
     /// A restarted game's untouched trees.
     pub fn reset(&mut self) {
@@ -894,7 +914,7 @@ mod tests {
     /// Source-derived applyTopplingForce/updateTopplingTree: MinimumToppleSpeed 0.5 at
     /// 20% start velocity and 1% acceleration falls away from the crusher until just
     /// under 90 degrees, bounces back by 30% (BounceFX past 0.03), settles, then sinks
-    /// SinkDistance over SinkTime and is removed.
+    /// SinkDistance over SinkTime and is removed; a save keeps the fallen tree.
     #[test]
     fn toppled_tree_falls_away_bounces_settles_sinks_and_goes() {
         let mut d = draw();
@@ -915,6 +935,11 @@ mod tests {
         }
         assert_eq!(f.trees[0].state, Topple::Down, "{frames}");
         assert!(fx.iter().any(|(n, _)| n == "Bounce"));
+        // W3DTreeBuffer::xfer: a loaded save keeps the fallen tree down.
+        let saved = serde_json::to_value(&f.trees).unwrap();
+        let mut loaded = forest(f.types[0].0.clone());
+        loaded.load_trees(serde_json::from_value(saved).unwrap());
+        assert_eq!(loaded.trees, f.trees);
         // Fallen along +x: the top of the trunk lies on the ground to the east.
         let top = f.trees[0].transform([0.0, 0.0, 20.0]);
         assert!(top[0] > 119.0 && (top[2] - 5.0).abs() < 2.0, "{top:?}");

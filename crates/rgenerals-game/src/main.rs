@@ -263,7 +263,10 @@ impl App<'_> {
         };
         let dir = std::path::Path::new(persist::SAVE_DIR);
         let world = self.player.world.core().save();
-        let client = serde_json::json!({ "ghosts": &self.terrain.ghosts });
+        let client = serde_json::json!({
+            "ghosts": &self.terrain.ghosts,
+            "trees": &self.terrain.forest.trees,
+        });
         match persist::write_save_with(
             dir,
             file.as_deref(),
@@ -4288,10 +4291,15 @@ impl<'a> Host<'a> {
             if let Some(view) = persist::read_save_info(&path).ok().and_then(|i| i.view) {
                 app.terrain.camera.restore_view(view);
             }
-            if let Some(ghosts) = persist::read_save_client(&path)
-                .and_then(|c| serde_json::from_value(c["ghosts"].clone()).ok())
-            {
+            let client = persist::read_save_client(&path).unwrap_or_default();
+            if let Ok(ghosts) = serde_json::from_value(client["ghosts"].clone()) {
                 app.terrain.ghosts = app.terrain.loaded_ghosts(ghosts);
+            }
+            if let Ok(trees) = serde_json::from_value(client["trees"].clone()) {
+                app.terrain.forest.load_trees(trees);
+            }
+            if let Some(particles) = &mut app.player.particles {
+                particles.restore_damage = true;
             }
             // `latest_session_traces_marks` restores the same save from the session's
             // own copy, which a later save under the same name cannot overwrite.

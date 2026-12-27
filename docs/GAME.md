@@ -120,8 +120,12 @@ takes the setup catalogs from a fresh world built from the same setup. A replay 
 setup scenario with the recorded command list. The game client keeps saves in
 `artifacts/Save/` (`NNNNNNNN.sav`) through PopupSaveLoad.wnd; campaign saves keep
 CampaignManager's block. Every save keeps CHUNK_TacticalView's camera angle and
-look-at point (`View::xfer`) and CHUNK_GhostObject's ghosts, each draw's model,
-placement and hidden meshes, re-created in its bind pose (`W3DGhostObject::xfer`).
+look-at point (`View::xfer`), CHUNK_GhostObject's ghosts, each draw's model,
+placement and hidden meshes, re-created in its bind pose (`W3DGhostObject::xfer`), and
+the tree buffer's toppled, sinking and removed trees (`W3DTreeBuffer::xfer`). Instead of
+CHUNK_ParticleSystem's saved particles, a loaded game re-attaches each damaged object's
+TransitionDamageFX systems fresh; other running effects restart from their sources or
+end.
 
 ## Input path
 

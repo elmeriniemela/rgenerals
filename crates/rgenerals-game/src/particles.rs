@@ -1987,6 +1987,9 @@ pub struct Particles {
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
+    /// A loaded save's next frame re-attaches each damaged object's TransitionDamageFX
+    /// systems (CHUNK_ParticleSystem and the module's `m_particleSystemID` keep them).
+    pub restore_damage: bool,
     /// Per object: ActiveBody's body state (damage, aflame, under construction) and
     /// its `m_particleSystems`.
     body: HashMap<u32, (BodyKey, Vec<u32>)>,
@@ -2032,6 +2035,7 @@ impl Particles {
             scorches: Default::default(),
             sounds: vec![],
             damage: HashMap::new(),
+            restore_damage: false,
             body: HashMap::new(),
             bone_systems: HashMap::new(),
             bone_fx: HashMap::new(),
@@ -2567,9 +2571,34 @@ impl Particles {
     /// transitions: the old state's systems go, and a worse state plays its FX lists
     /// at the local effect positions and attaches its particle systems there.
     fn damage_transitions(&mut self, scene: &Scene) {
+        use rgenerals_sim::objects::body::BodyDamage;
         let core = scene.core;
         let lib = self.lib.clone();
-        for tr in core.transitions() {
+        // A loaded save: each damaged object's systems, as if it had just entered its
+        // state, without the state's FX lists.
+        let restored: Vec<_> = if std::mem::take(&mut self.restore_damage) {
+            core.objects()
+                .filter_map(|o| {
+                    let new = core.body_damage(o.actor.id)?;
+                    let mut transform = core.object_transform(o.actor.id)?;
+                    for (k, v) in o.position.iter().enumerate() {
+                        transform.0[k][3] = *v;
+                    }
+                    (new != BodyDamage::Pristine).then_some(rgenerals_sim::objects::Transition {
+                        damage_type: None,
+                        object: o.actor.id,
+                        template: o.template,
+                        old: BodyDamage::Pristine,
+                        new,
+                        transform,
+                    })
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        let transitions = core.transitions().iter().map(|t| (t, false));
+        for (tr, systems_only) in transitions.chain(restored.iter().map(|t| (t, true))) {
             let (old, new) = (tr.old as usize, tr.new as usize);
             let systems = self.damage.entry(tr.object).or_default();
             for system in std::mem::take(&mut systems[old]) {
@@ -2618,7 +2647,7 @@ impl Particles {
                         self.systems[i].set_position(local);
                         self.damage.get_mut(&tr.object).unwrap()[new].push(s);
                     }
-                } else {
+                } else if !systems_only {
                     let r = m.rotate_vector(local);
                     let pos = [at[0] + r[0], at[1] + r[1], at[2] + r[2]];
                     self.fx_at(&t.name, pos, &IDENTITY, scene, None);
@@ -4167,15 +4196,36 @@ mod tests {
         bind_models(&mut player, vfs);
         let mut posed_muzzle = false;
         let mut recoiled = false;
+        let mut restored = false;
         for _ in 0..900 {
             player.single_step();
-            let core = player.world.core();
             if let Some(systems) = player.particles.as_ref().unwrap().damage.get(&2) {
                 // The REALLY_DAMAGED smoke column stays attached until the RUBBLE change.
                 let state = player.world.core().body_damage(2).map(|d| d as usize);
                 smoked |= state == Some(2) && systems[2].len() == 1;
                 assert!(state != Some(3) || systems[2].is_empty());
+                // A loaded save re-attaches it (CHUNK_ParticleSystem kept it).
+                if smoked && !restored {
+                    restored = true;
+                    let p = player.particles.as_mut().unwrap();
+                    for system in std::mem::take(&mut p.damage)
+                        .into_values()
+                        .flatten()
+                        .flatten()
+                    {
+                        p.destroy(system);
+                    }
+                    p.restore_damage = true;
+                    player.single_step();
+                    let systems = &player.particles.as_ref().unwrap().damage[&2];
+                    assert!(
+                        player.world.core().body_damage(2)
+                            != Some(rgenerals_sim::objects::body::BodyDamage::ReallyDamaged)
+                            || systems[2].len() == 1
+                    );
+                }
             }
+            let core = player.world.core();
             deaths.extend(core.effects().iter().map(|e| (core.tick(), e.fx.clone())));
             let ps = player.particles.as_ref().unwrap();
             if core.shots().iter().any(|s| s.source == 2) {
