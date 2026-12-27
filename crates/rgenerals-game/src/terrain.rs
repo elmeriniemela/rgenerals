@@ -129,16 +129,21 @@ fn box_triangles(center: [f32; 3], axes: [[f32; 3]; 3]) -> impl Iterator<Item = 
 /// [`Instance::occlusion`]'s potential occluder (a STRUCTURE) and occludee roles.
 pub const OCCLUDER: u32 = 1;
 pub const OCCLUDEE: u32 = 2;
-/// The stencil's shadow volume count bits and occluded player color bits (the
-/// occluder bit is 0x80).
+/// The stencil's shadow volume count bits and the first seven occluded player color
+/// bits (the eighth color takes bit 3; the occluder bit is 0x80).
 const SHADOW_BITS: u32 = 0x0f;
 const OCCLUDED_BITS: u32 = 0x70;
-/// Player colors the three stencil bits hold.
-pub const MAX_OCCLUDED_COLORS: usize = 7;
+/// MAX_PLAYER_COUNT's colors index 1-8 in four stencil bits.
+pub const MAX_OCCLUDED_COLORS: usize = 8;
+/// `playerIndexToColorIndex(k + 1) << 3`: the k-th occluded color's index with its
+/// four bits flipped, so the first seven leave bit 3 to the shadow volumes.
+pub fn occluded_stencil(k: usize) -> u32 {
+    ((k as u32 + 1).reverse_bits() >> 28) << 3
+}
 /// GameData's OccludedColorLuminanceScale.
 const OCCLUDED_LUMINANCE_SCALE: f32 = 0.5;
 /// flushOccludedObjectsIntoStencil's colors: each player with a potential occludee,
-/// in player order (the first seven), and its marker color, the player color with
+/// in player order, and its marker color, the player color with
 /// its HSV value scaled by OccludedColorLuminanceScale at alpha 0.5.
 pub fn occluded_colors<'a>(
     instances: impl IntoIterator<Item = &'a Instance>,
@@ -3702,7 +3707,9 @@ pub struct Gpu {
     /// `_PresetAlphaShader` for SHADOW_ALPHA_DECAL terrain decals.
     alpha_decal_pipeline: wgpu::RenderPipeline,
     /// renderShadows' increment and decrement passes.
-    volume_pipelines: [wgpu::RenderPipeline; 2],
+    /// The volume passes with up to seven occluded colors, then with eight.
+    volume_pipelines: [[wgpu::RenderPipeline; 2]; 2],
+    occluded_clear_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     occluded_pipeline: wgpu::RenderPipeline,
     occluded_colors: wgpu::Buffer,
@@ -4539,13 +4546,19 @@ impl Gpu {
         // Bits 4-6 hold an occluded player color, bit 7 a potential occluder: the
         // volumes count in bits 0-3 only where no player color is stored (the
         // original's GREATEREQUAL against the potential occluder bit).
-        let face = |pass_op| wgpu::StencilFaceState {
-            compare: wgpu::CompareFunction::Equal,
+        // With eight colors the clear pass leaves only the MSB on occluded player
+        // pixels (stencil mask 0x80808080): the volumes count where it is clear.
+        let face = |pass_op, eight| wgpu::StencilFaceState {
+            compare: if eight {
+                wgpu::CompareFunction::NotEqual
+            } else {
+                wgpu::CompareFunction::Equal
+            },
             fail_op: wgpu::StencilOperation::Keep,
             depth_fail_op: wgpu::StencilOperation::Keep,
             pass_op,
         };
-        let volume_pass = |cull, op| {
+        let volume_pass = |cull, op, eight| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("shadow volumes"),
                 layout: Some(&pipeline_layout),
@@ -4565,9 +4578,9 @@ impl Gpu {
                     depth_write_enabled: Some(false),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState {
-                        front: face(op),
-                        back: face(op),
-                        read_mask: OCCLUDED_BITS,
+                        front: face(op, eight),
+                        back: face(op, eight),
+                        read_mask: if eight { 0x80 } else { OCCLUDED_BITS },
                         write_mask: SHADOW_BITS,
                     },
                     bias: Default::default(),
@@ -4587,10 +4600,66 @@ impl Gpu {
                 cache: None,
             })
         };
-        let volume_pipelines = [
-            volume_pass(wgpu::Face::Back, wgpu::StencilOperation::IncrementWrap),
-            volume_pass(wgpu::Face::Front, wgpu::StencilOperation::DecrementClamp),
-        ];
+        let volume_pipelines = [false, true].map(|eight| {
+            [
+                volume_pass(
+                    wgpu::Face::Back,
+                    wgpu::StencilOperation::IncrementWrap,
+                    eight,
+                ),
+                volume_pass(
+                    wgpu::Face::Front,
+                    wgpu::StencilOperation::DecrementClamp,
+                    eight,
+                ),
+            ]
+        });
+        // renderStenciledPlayerColor(0, 0, TRUE) once eight colors show: pixels whose
+        // stencil is above the bare occluder bit (an occluded player color) keep only
+        // that bit, every other pixel is cleared, and nothing is drawn.
+        let clear = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Less,
+            fail_op: wgpu::StencilOperation::Zero,
+            depth_fail_op: wgpu::StencilOperation::Replace,
+            pass_op: wgpu::StencilOperation::Replace,
+        };
+        let occluded_clear_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("behind building stencil clear"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Never),
+                    stencil: wgpu::StencilState {
+                        front: clear,
+                        back: clear,
+                        read_mask: 0xff,
+                        write_mask: 0xff,
+                    },
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_volume"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::empty(),
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
         let shaded = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::LessEqual,
             fail_op: wgpu::StencilOperation::Keep,
@@ -4943,6 +5012,7 @@ impl Gpu {
             decal_binds,
             decal_draws: vec![],
             volume_pipelines,
+            occluded_clear_pipeline,
             shadow_pipeline,
             occluded_pipeline,
             occluded_colors,
@@ -5338,7 +5408,7 @@ impl Gpu {
         }
         for &(m, instances, posed) in models.iter().filter(|(m, ..)| m.occlusion == OCCLUDEE) {
             for (k, (p, _)) in occluded.iter().enumerate() {
-                pass.set_stencil_reference((k as u32 + 1) << 4);
+                pass.set_stencil_reference(occluded_stencil(k));
                 m.draw_where(&mut pass, instances, posed, camera, |i| {
                     i.occlusion == [OCCLUDEE, *p, 0, 0]
                 });
@@ -5365,12 +5435,19 @@ impl Gpu {
                 i.occlusion[0] != OCCLUDER
             });
         }
+        // `numVisiblePlayerColors >= 8 && m_useShadowVolumes`.
+        let eight = occluded.len() >= MAX_OCCLUDED_COLORS;
         if !occluded.is_empty() {
             pass.set_pipeline(&self.occluded_pipeline);
             pass.set_vertex_buffer(0, self.occluded_colors.slice(..));
-            for k in 0..occluded.len() as u32 {
-                pass.set_stencil_reference(((k + 1) << 4) | 0x80);
-                pass.draw(0..3, k..k + 1);
+            for k in 0..occluded.len() {
+                pass.set_stencil_reference(occluded_stencil(k) | 0x80);
+                pass.draw(0..3, k as u32..k as u32 + 1);
+            }
+            if eight && self.volume_count > 0 {
+                pass.set_pipeline(&self.occluded_clear_pipeline);
+                pass.set_stencil_reference(0x80);
+                pass.draw(0..3, 0..1);
             }
         }
         pass.set_stencil_reference(0);
@@ -5397,7 +5474,10 @@ impl Gpu {
             pass.set_bind_group(1, &self.empty_bind, &[]);
             pass.set_bind_group(2, &self.texture_bind, &[]);
             pass.set_vertex_buffer(0, self.volume_vertices.slice(..));
-            for pipeline in &self.volume_pipelines {
+            if eight {
+                pass.set_stencil_reference(0x80);
+            }
+            for pipeline in &self.volume_pipelines[usize::from(eight)] {
                 pass.set_pipeline(pipeline);
                 pass.draw(0..self.volume_count, 0..1);
             }
@@ -5467,6 +5547,16 @@ impl Gpu {
 
 #[cfg(test)]
 mod tests {
+    /// Source-derived playerIndexToColorIndex: color indices 1-8 with their four bits
+    /// flipped, shifted into bits 3-6; only the eighth reaches the volume count bits.
+    #[test]
+    fn occluded_colors_flip_their_index_bits_and_the_eighth_takes_bit_three() {
+        let refs: Vec<u32> = (0..super::MAX_OCCLUDED_COLORS)
+            .map(super::occluded_stencil)
+            .collect();
+        assert_eq!(refs, [0x40, 0x20, 0x60, 0x10, 0x50, 0x30, 0x70, 0x08]);
+        assert!(refs[..7].iter().all(|r| r & super::SHADOW_BITS == 0));
+    }
     /// Synthetic CollisionMath: a ray hits a triangle from either side within it,
     /// and a box from outside at its near face.
     #[test]
