@@ -2548,7 +2548,7 @@ impl Shell {
             "map_objects": true,
             "map_sides": true,
             "difficulty": self.campaigns.difficulty,
-            "rank_points": self.campaigns.rank_points,
+            "rank_points": self.campaigns.start_rank_points(),
             "tick_limit": 432000,
             "messages": [],
         });
@@ -6148,9 +6148,10 @@ mod tests {
         let source: serde_json::Value =
             serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
         assert_eq!(source["terrain"]["map"], "maps/md_usa02/md_usa02.map");
-        assert_eq!(source["rank_points"], 300);
+        // getRankPoints: the next mission still starts at rank 0.
+        assert_eq!(source["rank_points"], 0);
         // The won mission left a mission save of the next one; loading it in a fresh
-        // shell starts that mission with the campaign's difficulty and rank points.
+        // shell starts that mission with the campaign's difficulty and keeps the rank points.
         let saves = persist::saves(&dir.join("Save"));
         assert_eq!(saves.len(), 1);
         let info = &saves[0].info;

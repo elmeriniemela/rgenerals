@@ -152,6 +152,12 @@ pub struct Manager {
     pub rank_points: i32,
 }
 impl Manager {
+    /// CampaignManager::getRankPoints: every campaign and Generals' Challenge mission
+    /// starts at rank 0 whatever `m_currentRankPoints` holds, since the maps were not
+    /// designed with rank persistence in mind.
+    pub fn start_rank_points(&self) -> i32 {
+        0
+    }
     /// CampaignManager::init over Campaign.ini (INI_LOAD_OVERWRITE): a redefined
     /// campaign or mission replaces the earlier one.
     pub fn load(catalog: &Catalog) -> Self {
