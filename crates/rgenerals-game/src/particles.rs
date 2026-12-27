@@ -39,7 +39,7 @@ pub const SOUND: &str = "Sound";
 pub const STREAM_DRAW: &str = "W3DProjectileStreamDraw";
 
 /// `ParticleShaderType`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Shader {
     Invalid,
     Additive,
@@ -48,7 +48,7 @@ pub enum Shader {
     Multiply,
 }
 /// `ParticleType`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Invalid,
     Particle,
@@ -59,11 +59,11 @@ pub enum Kind {
 }
 
 /// A `GameClientRandomVariable`: every stock distribution draws uniformly.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Range(pub f32, pub f32);
 
 /// A `ParticleSystemTemplate` (ParticleSystemInfo fields in INI order).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Template {
     pub name: String,
     pub priority: u8,
@@ -1348,6 +1348,7 @@ impl Particles {
 }
 
 /// `GameClientRandomValueReal` from a client-only generator.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Random(pub(crate) u64);
 impl Random {
     pub(crate) fn real(&mut self, low: f32, high: f32) -> f32 {
@@ -1433,7 +1434,7 @@ struct Info {
 }
 
 /// `Particle`.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Particle {
     pub pos: [f32; 3],
     vel: [f32; 3],
@@ -1621,6 +1622,7 @@ impl Particle {
 }
 
 /// `ParticleSystem`.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Emitter {
     pub id: u32,
     pub template: Arc<Template>,
@@ -1942,6 +1944,7 @@ struct FxContext {
 }
 
 /// One tracked projectile: its weapon and the exhaust system attached to it.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Tracked {
     weapon: Option<String>,
     level: usize,
@@ -1987,9 +1990,6 @@ pub struct Particles {
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
-    /// A loaded save's next frame re-attaches each damaged object's TransitionDamageFX
-    /// systems (CHUNK_ParticleSystem and the module's `m_particleSystemID` keep them).
-    pub restore_damage: bool,
     /// Per object: ActiveBody's body state (damage, aflame, under construction) and
     /// its `m_particleSystems`.
     body: HashMap<u32, (BodyKey, Vec<u32>)>,
@@ -2035,7 +2035,6 @@ impl Particles {
             scorches: Default::default(),
             sounds: vec![],
             damage: HashMap::new(),
-            restore_damage: false,
             body: HashMap::new(),
             bone_systems: HashMap::new(),
             bone_fx: HashMap::new(),
@@ -2052,6 +2051,70 @@ impl Particles {
             vehicles: HashMap::new(),
             w3d: Default::default(),
         }
+    }
+    /// CHUNK_ParticleSystem (`ParticleSystemManager::xfer`) with each drawable
+    /// module's saved system IDs: the running systems, their particles and which
+    /// object effects own them.
+    pub fn save(&self) -> serde_json::Value {
+        serde_json::json!({
+            "systems": &self.systems,
+            "rng": &self.rng,
+            "next_id": self.next_id,
+            "serial": self.serial,
+            "frame": self.frame,
+            "generations": self.generations,
+            "tracked": &self.tracked,
+            "damage": &self.damage,
+            "body": &self.body,
+            "bone_systems": self.bone_systems.iter().collect::<Vec<_>>(),
+            "bone_fx": &self.bone_fx,
+            "stream_starts": &self.stream_starts,
+            "firestorms": &self.firestorms,
+            "ropes": &self.ropes,
+            "special": &self.special,
+            "traces": &self.traces,
+            "hit_times": &self.hit_times,
+            "leaflets": &self.leaflets,
+            "vehicles": self.vehicles.iter().collect::<Vec<_>>(),
+        })
+    }
+    /// Restores a `save`; false (keeping the fresh state) when it does not read.
+    pub fn load(&mut self, v: &serde_json::Value) -> bool {
+        fn read<T: serde::de::DeserializeOwned>(v: &serde_json::Value, key: &str) -> Option<T> {
+            serde_json::from_value(v.get(key)?.clone()).ok()
+        }
+        let pairs = |key| read::<Vec<((u32, usize), _)>>(v, key).map(HashMap::from_iter);
+        let Some(loaded) = (|| {
+            Some(Particles {
+                systems: read(v, "systems")?,
+                rng: read(v, "rng")?,
+                next_id: read(v, "next_id")?,
+                serial: read(v, "serial")?,
+                frame: read(v, "frame")?,
+                generations: read(v, "generations")?,
+                tracked: read(v, "tracked")?,
+                damage: read(v, "damage")?,
+                body: read(v, "body")?,
+                bone_systems: pairs("bone_systems")?,
+                bone_fx: read(v, "bone_fx")?,
+                stream_starts: read(v, "stream_starts")?,
+                firestorms: read(v, "firestorms")?,
+                ropes: read(v, "ropes")?,
+                special: read(v, "special")?,
+                traces: read(v, "traces")?,
+                hit_times: read(v, "hit_times")?,
+                leaflets: read(v, "leaflets")?,
+                vehicles: read::<Vec<((u32, usize), u32)>>(v, "vehicles")
+                    .map(HashMap::from_iter)?,
+                ..Particles::new(self.lib.clone())
+            })
+        })() else {
+            return false;
+        };
+        let max_particles = self.max_particles;
+        *self = loaded;
+        self.max_particles = max_particles;
+        true
     }
     pub fn reset(&mut self) {
         self.w3d = Default::default();
@@ -2571,34 +2634,9 @@ impl Particles {
     /// transitions: the old state's systems go, and a worse state plays its FX lists
     /// at the local effect positions and attaches its particle systems there.
     fn damage_transitions(&mut self, scene: &Scene) {
-        use rgenerals_sim::objects::body::BodyDamage;
         let core = scene.core;
         let lib = self.lib.clone();
-        // A loaded save: each damaged object's systems, as if it had just entered its
-        // state, without the state's FX lists.
-        let restored: Vec<_> = if std::mem::take(&mut self.restore_damage) {
-            core.objects()
-                .filter_map(|o| {
-                    let new = core.body_damage(o.actor.id)?;
-                    let mut transform = core.object_transform(o.actor.id)?;
-                    for (k, v) in o.position.iter().enumerate() {
-                        transform.0[k][3] = *v;
-                    }
-                    (new != BodyDamage::Pristine).then_some(rgenerals_sim::objects::Transition {
-                        damage_type: None,
-                        object: o.actor.id,
-                        template: o.template,
-                        old: BodyDamage::Pristine,
-                        new,
-                        transform,
-                    })
-                })
-                .collect()
-        } else {
-            vec![]
-        };
-        let transitions = core.transitions().iter().map(|t| (t, false));
-        for (tr, systems_only) in transitions.chain(restored.iter().map(|t| (t, true))) {
+        for tr in core.transitions() {
             let (old, new) = (tr.old as usize, tr.new as usize);
             let systems = self.damage.entry(tr.object).or_default();
             for system in std::mem::take(&mut systems[old]) {
@@ -2647,7 +2685,7 @@ impl Particles {
                         self.systems[i].set_position(local);
                         self.damage.get_mut(&tr.object).unwrap()[new].push(s);
                     }
-                } else if !systems_only {
+                } else {
                     let r = m.rotate_vector(local);
                     let pos = [at[0] + r[0], at[1] + r[1], at[2] + r[2]];
                     self.fx_at(&t.name, pos, &IDENTITY, scene, None);
@@ -4204,25 +4242,25 @@ mod tests {
                 let state = player.world.core().body_damage(2).map(|d| d as usize);
                 smoked |= state == Some(2) && systems[2].len() == 1;
                 assert!(state != Some(3) || systems[2].is_empty());
-                // A loaded save re-attaches it (CHUNK_ParticleSystem kept it).
+                // A loaded save keeps it and every other running system
+                // (CHUNK_ParticleSystem).
                 if smoked && !restored {
                     restored = true;
-                    let p = player.particles.as_mut().unwrap();
-                    for system in std::mem::take(&mut p.damage)
-                        .into_values()
-                        .flatten()
-                        .flatten()
-                    {
-                        p.destroy(system);
-                    }
-                    p.restore_damage = true;
-                    player.single_step();
-                    let systems = &player.particles.as_ref().unwrap().damage[&2];
-                    assert!(
-                        player.world.core().body_damage(2)
-                            != Some(rgenerals_sim::objects::body::BodyDamage::ReallyDamaged)
-                            || systems[2].len() == 1
-                    );
+                    let p = player.particles.as_ref().unwrap();
+                    let saved = serde_json::to_string(&p.save()).unwrap();
+                    let mut loaded = Particles::new(p.lib.clone());
+                    assert!(loaded.load(&serde_json::from_str(&saved).unwrap()));
+                    assert_eq!(loaded.damage, p.damage);
+                    assert_eq!(loaded.systems.len(), p.systems.len());
+                    let positions = |p: &Particles| -> Vec<[f32; 3]> {
+                        p.systems
+                            .iter()
+                            .flat_map(|s| &s.particles)
+                            .map(|q| q.pos)
+                            .collect()
+                    };
+                    assert_eq!(positions(&loaded), positions(p));
+                    player.particles = Some(loaded);
                 }
             }
             let core = player.world.core();

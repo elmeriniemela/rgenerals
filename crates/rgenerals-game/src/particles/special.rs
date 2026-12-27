@@ -271,6 +271,7 @@ impl Library {
         self.lasers.values().map(|l| l.texture.clone()).collect()
     }
 }
+#[derive(serde::Serialize, serde::Deserialize)]
 struct CannonState {
     status: CannonStatus,
     systems: Vec<u32>,
@@ -283,6 +284,7 @@ struct CannonState {
     beam: Option<rgenerals_sim::objects::payload::Beam>,
     aborted: Option<u32>,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Line {
     name: String,
     points: [[f32; 3]; 2],
@@ -290,6 +292,7 @@ struct Line {
 }
 /// A laser drawable of `Weapon::createLaser` or `makeFeedbackLaser`: its LaserUpdate
 /// parent and parent bone, fixed end, muzzle and target systems and deletion frame.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct LaserObject {
     /// The logic special object a SpecialAbilityUpdate laser lives as (until it is
     /// destroyed); `None` for a client-only laser that lives its LifetimeUpdate.
@@ -302,7 +305,7 @@ struct LaserObject {
     systems: Vec<u32>,
     death: u32,
 }
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct State {
     cannons: HashMap<u32, CannonState>,
     lines: Vec<Line>,

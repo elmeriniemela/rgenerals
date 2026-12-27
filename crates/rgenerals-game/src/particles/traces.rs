@@ -12,7 +12,7 @@ fn real(fields: &[Entry], name: &str, default: f32) -> f32 {
         .and_then(|v| reals(v).first().copied())
         .unwrap_or(default)
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Data {
     speed: f32,
     decay: f32,
@@ -103,7 +103,7 @@ impl ShakeData {
         out
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Tracer {
     at: [f32; 3],
     dir: [f32; 3],

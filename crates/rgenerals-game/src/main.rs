@@ -267,6 +267,7 @@ impl App<'_> {
             "ghosts": &self.terrain.ghosts,
             "trees": &self.player.forest.trees,
             "radar": &self.triggers.radar,
+            "particles": self.player.particles.as_ref().map(|p| p.save()),
             "animations": self.player.model_states.iter()
                 .map(|(unit, b)| (unit, b.animation_fractions()))
                 .collect::<Vec<_>>(),
@@ -4320,7 +4321,7 @@ impl<'a> Host<'a> {
                 app.player.forest.load_trees(trees);
             }
             if let Some(particles) = &mut app.player.particles {
-                particles.restore_damage = true;
+                particles.load(&client["particles"]);
             }
             app.triggers.loaded = true;
             if let Ok(saved) = serde_json::from_value::<Vec<(String, Vec<(u32, f32)>)>>(

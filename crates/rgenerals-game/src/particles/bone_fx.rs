@@ -103,7 +103,7 @@ impl Spec {
 }
 
 /// One object's BoneFXUpdate state.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     state: usize,
     active: bool,

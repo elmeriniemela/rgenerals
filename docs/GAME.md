@@ -128,10 +128,10 @@ progress outside transitions (`W3DModelDraw::xfer`'s fraction of the last frame)
 sounds, captions, flashes and camera moves are not played again, and script-hidden
 superweapon timers stay hidden. Loading announces nothing:
 veterans, disabled structures and ready superweapons count as already seen
-(`m_evaReadyPlayed`). Instead of
-CHUNK_ParticleSystem's saved particles, a loaded game re-attaches each damaged object's
-TransitionDamageFX systems fresh; other running effects restart from their sources or
-end.
+(`m_evaReadyPlayed`). CHUNK_ParticleSystem's running systems and particles carry
+on with the effects that own them (damage, body, bone and vehicle systems, missile
+exhausts, ropes, tracers and beams); W3D emitter render objects, dynamic lights and
+scorch marks start fresh.
 
 ## Input path
 

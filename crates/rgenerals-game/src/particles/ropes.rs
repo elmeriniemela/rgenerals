@@ -12,7 +12,7 @@ use std::f32::consts::TAU;
 pub const DRAW: &str = "W3DRopeDraw";
 
 /// One rope drawable's `W3DRopeDraw` state.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rope {
     top: [f32; 3],
     length: f32,
