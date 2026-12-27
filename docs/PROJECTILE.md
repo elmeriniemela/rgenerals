@@ -39,8 +39,11 @@ construction (`isAbleToAttack`).
 
 ## Not ported
 
-- The launch pose is the state's first animation frame, not the animation's current
-  frame; client-only conditions (NIGHT, SNOW, GARRISONED) are not held at the shot.
+- Client-only conditions (NIGHT, SNOW, CAPTURED, GARRISONED) are not held at the
+  shot: the stock launchers' models in those states keep the default launch bones
+  (`templates::tests::stock_night_and_snow_launchers_keep_their_launch_bones`). As
+  in `validateCachedBones`, the launch pose is the state's first animation's first
+  (or, with PRISTINE_BONE_POS_IN_FINAL_FRAME, last) frame.
 - Temp weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate (no stock
   death, collide, update or OCL weapon has one; the Spectre's howitzer fires its own
   way).

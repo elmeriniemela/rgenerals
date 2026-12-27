@@ -4897,6 +4897,59 @@ mod tests {
             assert!(bone.is_some_and(|b| b != [0.0; 3]), "{plane}: {bone:?}");
         }
     }
+    /// Local integration: the stock launchers' NIGHT and SNOW models keep the default
+    /// model's launch bones, so the client-only conditions a shot does not hold move
+    /// no stock launch.
+    #[test]
+    fn stock_night_and_snow_launchers_keep_their_launch_bones() {
+        let Some(install) = install::local() else {
+            return;
+        };
+        let mut session = crate::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let store = Store::new(vfs).unwrap();
+        // Every stock weapon carrier with NIGHT, SNOW or GARRISONED states.
+        let launchers = [
+            "AmericaAircraftCarrier",
+            "GLASneakAttackTunnelNetwork",
+            "GLASneakAttackTunnelNetworkStart",
+            "Chem_GLASneakAttackTunnelNetwork",
+            "Demo_GLABarracks",
+            "TechArtilleryPlatform",
+        ];
+        let mut compared = 0;
+        for name in launchers {
+            let thing = store.thing(name).unwrap();
+            let mut bones = vec![];
+            for m in &thing.draws {
+                for e in &m.module.fields {
+                    if let ("DefaultConditionState", Value::Block { fields, .. }) =
+                        (&e.token[..], &e.value)
+                    {
+                        for f in fields {
+                            if let ("WeaponLaunchBone", Value::Tokens(t)) = (&f.token[..], &f.value)
+                                && let Some(bone) = t.get(1)
+                            {
+                                bones.extend([bone.clone(), format!("{bone}01")]);
+                            }
+                        }
+                    }
+                }
+            }
+            for bone in &bones {
+                let Some(day) = store.state_bone(vfs, name, "", bone).unwrap() else {
+                    continue;
+                };
+                for state in ["NIGHT", "SNOW", "CAPTURED", "GARRISONED"] {
+                    if let Some(other) = store.state_bone(vfs, name, state, bone).unwrap() {
+                        assert_eq!(other, day, "{name} {state} {bone}");
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 0);
+    }
     /// Local integration: the GarrisonGun drawable draws its EXGunBrrl barrel always
     /// and its EXMzlFlash muzzle flash only in FIRING_A (its default state has none).
     #[test]
