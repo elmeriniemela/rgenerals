@@ -47,9 +47,11 @@ Each game keeps a session in `artifacts/sessions/` (earlier ones move into a fol
 named by the local time and are never deleted): the scenario with its commands,
 `game.log` (the `--mod` folder on its first line, commands, speed changes, reached
 boundaries, AI state changes, developer marks with Ctrl+Shift+M, victory, and why a
-save failed to load), `perf.log` (slow frames and 10-second summaries
-per phase) and `loaded.sav`. To look into a marked moment, trace it headlessly
-before changing simulation code; it writes `trace.log` beside the session:
+save failed to load), `perf.log` (slow frames and 10-second summaries per phase) and
+`loaded.sav`. `client.log` beside them holds this run's terminal messages with their
+times (data and model warnings, failed starts and loads, network and save errors, a
+crash's panic); the next run replaces it. To look into a marked moment, trace it
+headlessly before changing simulation code; it writes `trace.log` beside the session:
 
 ```bash
 cargo test --profile checked --locked -p rgenerals-game --bin rgenerals installed_team_preparation::latest_session_traces_marks -- --exact --nocapture

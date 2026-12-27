@@ -301,7 +301,7 @@ impl Shell {
         if let Some(socket) = &s.socket
             && let Err(error) = socket.exchange(&mut s.lan)
         {
-            eprintln!("LAN: {error}");
+            crate::report!("LAN: {error}");
         }
         let events = std::mem::take(&mut s.lan.events);
         for event in events {
@@ -993,7 +993,7 @@ impl Shell {
                 self.enter_map_transfer(&game, transfer);
             }
             Err(error) => {
-                eprintln!("Network: {error}");
+                crate::report!("Network: {error}");
                 self.finish_map_transfers(false);
             }
         }
@@ -1133,7 +1133,7 @@ impl Shell {
         let written = std::fs::create_dir_all(&self.dir)
             .and_then(|_| std::fs::write(&path, scenario.to_string()));
         if let Err(error) = written {
-            eprintln!("LAN scenario: {error}");
+            crate::report!("LAN scenario: {error}");
             return;
         }
         self.launched = None;

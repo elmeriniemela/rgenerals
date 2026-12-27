@@ -54,7 +54,7 @@ impl Library {
         match Stream::new(data.into()) {
             Ok(stream) => Some(stream),
             Err(error) => {
-                eprintln!("Movie {label}: {error}");
+                crate::report!("Movie {label}: {error}");
                 None
             }
         }
@@ -153,7 +153,7 @@ impl Stream {
             {
                 Ok(()) => rendered = true,
                 Err(error) => {
-                    eprintln!("Movie frame {}: {error}", self.index);
+                    crate::report!("Movie frame {}: {error}", self.index);
                     self.failed = true;
                 }
             }

@@ -236,7 +236,7 @@ impl Art {
                         textures.insert(file.clone(), t.image);
                     }
                     Err(e) => {
-                        eprintln!("HUD image {name}: {e}");
+                        crate::report!("HUD image {name}: {e}");
                         continue;
                     }
                 }

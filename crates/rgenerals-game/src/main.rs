@@ -252,7 +252,7 @@ impl App<'_> {
         }
         if let Err(error) = result {
             let line = format!("Session save failed: {error}");
-            eprintln!("{line}");
+            crate::report!("{line}");
             self.log.line(&self.player, &line);
         }
     }
@@ -293,7 +293,7 @@ impl App<'_> {
         ) {
             Ok(_) => self.message("GUI:GameSaveComplete"),
             Err(error) => {
-                eprintln!("Saving the game: {error}");
+                crate::report!("Saving the game: {error}");
                 let bar = &self.player.control_bar;
                 let mut message =
                     scene::MessageBox::new(bar, false, "GUI:Error", "GUI:ErrorSavingGame", false);
@@ -338,7 +338,7 @@ impl App<'_> {
                 CursorGrabMode::None
             };
             if let Err(error) = window.set_cursor_grab(mode) {
-                eprintln!("Game client cursor grab {mode:?}: {error}");
+                crate::report!("Game client cursor grab {mode:?}: {error}");
             }
         }
     }
@@ -424,7 +424,7 @@ impl App<'_> {
                         rgenerals_sim::objects::Message::SelfDestruct { transfer: true },
                     )
                 {
-                    eprintln!("Surrender: {error}");
+                    crate::report!("Surrender: {error}");
                 }
             }
             Action::Restart => {
@@ -465,7 +465,7 @@ impl App<'_> {
                     player.faster();
                 }
                 let line = format!("Playback speed {}", player.speed_label());
-                eprintln!("{line}");
+                crate::report!("{line}");
                 self.log.line(player, &line);
             }
             Action::Slot(slot) => {
@@ -618,7 +618,7 @@ impl App<'_> {
                         player,
                         rgenerals_sim::objects::Message::SelfDestruct { transfer: true },
                     ) {
-                        eprintln!("Exit: {error}");
+                        crate::report!("Exit: {error}");
                     }
                     player.leave_network();
                 }
@@ -702,17 +702,17 @@ impl App<'_> {
                 if let Some(values) = self.options.take() {
                     self.audio.set_preferences(values.volumes);
                     if let Err(error) = save_audio_preferences(values.volumes) {
-                        eprintln!("Audio options: {error}");
+                        crate::report!("Audio options: {error}");
                     }
                     self.apply_controls(values.controls);
                     if let Err(error) = save_controls(values.controls) {
-                        eprintln!("Mouse options: {error}");
+                        crate::report!("Mouse options: {error}");
                     }
                     self.display = values.accepted_display();
                     let presets = display::Presets::load(&self.player.control_bar);
                     self.display_settings = self.display.settings(&presets);
                     if let Err(error) = save_display(&self.display) {
-                        eprintln!("Display options: {error}");
+                        crate::report!("Display options: {error}");
                     }
                 }
                 self.volume_drag = None;
@@ -760,7 +760,7 @@ impl App<'_> {
             zoom,
         };
         if let Err(error) = input::send(&mut self.player, message) {
-            eprintln!("replay camera: {error}");
+            crate::report!("replay camera: {error}");
         }
     }
     /// GameLogicDispatch's MSG_SET_REPLAY_CAMERA in a replay with UseCameraInReplays:
@@ -785,7 +785,7 @@ impl App<'_> {
             }
             Err(error) => format!("input rejected: {error}"),
         };
-        eprintln!("{line}");
+        crate::report!("{line}");
         self.log.line(&self.player, &line);
     }
     /// A loaded save: the scripts' earlier speech, sounds, volume overrides,
@@ -2182,7 +2182,7 @@ impl ApplicationHandler for App<'_> {
                             }
                             None => "Mark: no ground under the cursor".to_string(),
                         };
-                        eprintln!("{line}");
+                        crate::report!("{line}");
                         None
                     }
                     KeyCode::KeyR if ctrl && shift => Some(Action::Restart),
@@ -3014,9 +3014,10 @@ fn prepare_reporting(
             Ok(model) => model,
             Err(error) => {
                 if !rgenerals_assets::w3d::absent_in_original(&error) {
-                    eprintln!(
+                    crate::report!(
                         "not drawn: {}: model {}: {error}",
-                        template.name, draw.model
+                        template.name,
+                        draw.model
                     );
                 }
                 continue;
@@ -3160,7 +3161,7 @@ fn prepare_reporting(
     let water = player.control_bar.radar_water.unwrap_or([140, 140, 255]);
     let bridges = radar::working_bridges(core, &player.control_bar.radar_bridges);
     view.radar = radar::Radar::new(&view.map, boundary, water, None, &bridges)
-        .map_err(|e| eprintln!("radar terrain: {e}"))
+        .map_err(|e| crate::report!("radar terrain: {e}"))
         .ok();
     (view.radar_water, view.radar_boundary) = (water, boundary);
     view.radar_bridges = core.working_bridges();
@@ -3485,7 +3486,9 @@ fn prepare_model_anim(
                     clips.insert(animation.name.clone(), clip);
                 }
                 Err(error) if rgenerals_assets::w3d::absent_in_original(&error) => {}
-                Err(error) => eprintln!("not animated: {} {}: {error}", model.name, animation.name),
+                Err(error) => {
+                    crate::report!("not animated: {} {}: {error}", model.name, animation.name)
+                }
             }
         }
     }
@@ -3888,8 +3891,8 @@ fn beacon_text_length(player: &playback::Playback) -> usize {
 fn save_capture(renderer: &mut Renderer) {
     if let Some(shot) = renderer.captured.take() {
         match save_screenshot(shot) {
-            Ok(path) => eprintln!("Screenshot: {}", path.display()),
-            Err(error) => eprintln!("Screenshot: {error}"),
+            Ok(path) => crate::report!("Screenshot: {}", path.display()),
+            Err(error) => crate::report!("Screenshot: {error}"),
         }
     }
 }
@@ -3935,12 +3938,12 @@ const USER_MAP_DIR: &str = "artifacts/Maps";
 fn load_options<T: serde::de::DeserializeOwned + Default>(path: &str, what: &str) -> T {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            eprintln!("{what}: {error}");
+            crate::report!("{what}: {error}");
             T::default()
         }),
         Err(error) => {
             if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("{what}: {error}");
+                crate::report!("{what}: {error}");
             }
             T::default()
         }
@@ -3981,6 +3984,14 @@ fn execute(args: Args, session: &mut rgenerals_scenario::Session) -> Result<(), 
         install = install.with_mod(path)?;
     }
     let _ = log::MOD.set(args.mod_path.clone());
+    log::open_client(&args.export.with_file_name("client.log"));
+    crate::report!(
+        "rgenerals {}, mod {}",
+        env!("CARGO_PKG_VERSION"),
+        args.mod_path
+            .as_deref()
+            .map_or("none".into(), |p| p.display().to_string())
+    );
     let vfs = session.mount_with_user_maps(&install, std::path::Path::new(USER_MAP_DIR))?;
     let controls: scene::Controls = load_options(CONTROLS, "Mouse options");
     let mut host = Host {
@@ -4141,10 +4152,10 @@ impl<'a> Host<'a> {
         match std::fs::read("artifacts/audio-options.json") {
             Ok(bytes) => match serde_json::from_slice::<[f32; 3]>(&bytes) {
                 Ok(values) => audio.set_preferences(values),
-                Err(error) => eprintln!("Audio options: {error}"),
+                Err(error) => crate::report!("Audio options: {error}"),
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => eprintln!("Audio options: {error}"),
+            Err(error) => crate::report!("Audio options: {error}"),
         }
         audio
     }
@@ -4227,7 +4238,7 @@ impl<'a> Host<'a> {
                         .map_err(|error| error.to_string())
                 }) {
                     Ok(app) => self.backdrop = app.map(Box::new),
-                    Err(error) => eprintln!("Shell map: {error}"),
+                    Err(error) => crate::report!("Shell map: {error}"),
                 }
                 if let Some(mut renderer) = self.renderer.take() {
                     self.upload_shell(&mut renderer);
@@ -4304,12 +4315,12 @@ impl<'a> Host<'a> {
         };
         match failed {
             Failed::Start => {
-                eprintln!("Starting the skirmish: {error}");
+                crate::report!("Starting the skirmish: {error}");
                 shell.requests.clear();
                 shell.start_failed(error);
             }
             Failed::Load => {
-                eprintln!("Loading {}: {error}", path.display());
+                crate::report!("Loading {}: {error}", path.display());
                 shell.forget_launch();
                 shell.load_failed(&path.display().to_string());
             }
@@ -4443,7 +4454,7 @@ impl<'a> Host<'a> {
             // own copy, which a later save under the same name cannot overwrite.
             let copy = self.export.with_file_name("loaded.sav");
             if let Err(error) = std::fs::copy(&path, &copy) {
-                eprintln!("Copying {} to {}: {error}", path.display(), copy.display());
+                crate::report!("Copying {} to {}: {error}", path.display(), copy.display());
             }
             app.log.line(&app.player, &format!("Loaded save {name}"));
         }
@@ -4498,7 +4509,7 @@ impl<'a> Host<'a> {
         text::begin_frame();
         let canvas = shell.draw();
         if let Err(error) = renderer.draw(&canvas, None) {
-            eprintln!("Load screen: {error}");
+            crate::report!("Load screen: {error}");
         }
     }
     /// A game's App over its loaded scenario, without devices; `backdrop` is the shell map's
@@ -4853,15 +4864,15 @@ impl<'a> Host<'a> {
                         audio.set_preferences(values.volumes);
                     }
                     if let Err(error) = save_audio_preferences(values.volumes) {
-                        eprintln!("Audio options: {error}");
+                        crate::report!("Audio options: {error}");
                     }
                     self.controls = values.controls;
                     if let Err(error) = save_controls(values.controls) {
-                        eprintln!("Mouse options: {error}");
+                        crate::report!("Mouse options: {error}");
                     }
                     self.display = values.accepted_display();
                     if let Err(error) = save_display(&self.display) {
-                        eprintln!("Display options: {error}");
+                        crate::report!("Display options: {error}");
                     }
                 }
             }
@@ -4984,7 +4995,7 @@ impl ApplicationHandler for Host<'_> {
         })();
         match result {
             Ok((window, mut renderer)) => {
-                eprintln!("Game client adapter: {}", renderer.adapter);
+                crate::report!("Game client adapter: {}", renderer.adapter);
                 let cursors = match (&mut self.app, &mut self.cursors) {
                     (Some(app), _) => &mut app.cursors,
                     (None, Some(cursors)) => cursors,

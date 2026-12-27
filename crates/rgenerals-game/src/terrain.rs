@@ -1905,7 +1905,7 @@ impl View {
         let bridges = crate::radar::working_bridges(core, &player.control_bar.radar_bridges);
         match crate::radar::Radar::new(&self.map, boundary, self.radar_water, water, &bridges) {
             Ok(new) => *radar = new,
-            Err(e) => eprintln!("radar terrain: {e}"),
+            Err(e) => crate::report!("radar terrain: {e}"),
         }
         self.art.write(crate::radar::IMAGE, &radar.rgba);
         self.art_dirty = true;

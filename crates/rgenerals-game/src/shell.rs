@@ -1049,7 +1049,7 @@ impl Shell {
         if let Ok(bytes) = vfs.read("data/ini/credits.ini")
             && let Err(error) = credits_catalog.load_file(&bytes, "data/ini/credits.ini")
         {
-            eprintln!("Credits.ini: {error}");
+            crate::report!("Credits.ini: {error}");
         }
         let credits_data = Credits::parse(
             credits_catalog
@@ -1900,7 +1900,7 @@ impl Shell {
                 };
                 self.enter_multiplayer_load(request, &map, seed);
             }
-            Err(error) => eprintln!("Skirmish scenario: {error}"),
+            Err(error) => crate::report!("Skirmish scenario: {error}"),
         }
     }
     /// The host could not prepare the written scenario (an unported boundary of the
@@ -2560,7 +2560,7 @@ impl Shell {
         let written = std::fs::create_dir_all(&self.dir)
             .and_then(|_| std::fs::write(&path, scenario.to_string()));
         if let Err(error) = written {
-            eprintln!("Campaign scenario: {error}");
+            crate::report!("Campaign scenario: {error}");
             return;
         }
         self.campaign_game = true;
@@ -3501,7 +3501,7 @@ impl Shell {
             "{}",
         ) {
             Ok(_) => self.hide(&format!("{SCORE}StaticTextGameSaveComplete"), false),
-            Err(error) => eprintln!("Mission save: {error}"),
+            Err(error) => crate::report!("Mission save: {error}"),
         }
     }
     /// The running game's campaign state for its saves.
@@ -5797,12 +5797,12 @@ fn read_json<T: serde::de::DeserializeOwned + Default>(file: &std::path::Path) -
     let path = file.display();
     match std::fs::read(file) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            eprintln!("{path}: {error}");
+            crate::report!("{path}: {error}");
             T::default()
         }),
         Err(error) => {
             if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("{path}: {error}");
+                crate::report!("{path}: {error}");
             }
             T::default()
         }
@@ -5813,7 +5813,7 @@ fn write_json<T: serde::Serialize>(dir: &std::path::Path, name: &str, value: &T)
     let result = std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(&path, serde_json::to_vec_pretty(value).unwrap_or_default()));
     if let Err(error) = result {
-        eprintln!("{}: {error}", path.display());
+        crate::report!("{}: {error}", path.display());
     }
 }
 

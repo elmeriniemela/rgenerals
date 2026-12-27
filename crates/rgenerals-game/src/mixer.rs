@@ -172,7 +172,7 @@ impl Mixer {
                 Some(sink)
             }
             Err(error) => {
-                eprintln!("audio disabled: {error}");
+                crate::report!("audio disabled: {error}");
                 None
             }
         };

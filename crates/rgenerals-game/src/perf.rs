@@ -82,7 +82,7 @@ impl Perf {
     pub fn create(path: &std::path::Path) -> Self {
         let out = std::fs::File::create(path)
             .map(|f| Box::new(std::io::LineWriter::new(f)) as Box<dyn Write>)
-            .map_err(|error| eprintln!("Perf log {}: {error}", path.display()))
+            .map_err(|error| crate::report!("Perf log {}: {error}", path.display()))
             .ok();
         Self::to(out)
     }

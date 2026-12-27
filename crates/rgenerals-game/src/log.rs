@@ -22,6 +22,51 @@ pub const MARK_RADIUS: f32 = 200.0;
 /// The trace of a mark covers the ticks this long before it (15 s).
 #[cfg(test)]
 pub const TRACE_TICKS: u32 = 450;
+/// The game client's own log (`client.log` beside the sessions, one per run): every
+/// terminal message, timed, so a load error or crash outlives the terminal.
+static CLIENT: std::sync::Mutex<Option<std::io::LineWriter<std::fs::File>>> =
+    std::sync::Mutex::new(None);
+/// Starts `client.log` at `path` for this run, and records panics in it.
+pub fn open_client(path: &std::path::Path) {
+    let created = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::File::create(path));
+    match created {
+        Ok(file) => {
+            *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(std::io::LineWriter::new(file));
+        }
+        Err(error) => return eprintln!("Client log {}: {error}", path.display()),
+    }
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        client_line(&format!("panic: {info}"));
+        previous(info);
+    }));
+}
+/// One `client.log` line, prefixed with the local time.
+fn client_line(text: &str) {
+    let mut client = CLIENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(out) = client.as_mut() {
+        let time = jiff::Zoned::now().strftime("%H:%M:%S");
+        if writeln!(out, "{time} {text}").is_err() {
+            *client = None;
+        }
+    }
+}
+/// A message for the terminal, also kept in `client.log`.
+pub fn report(text: &str) {
+    eprintln!("{text}");
+    client_line(text);
+}
+/// `eprintln!` that also writes `client.log`.
+#[macro_export]
+macro_rules! report {
+    ($($arg:tt)*) => {
+        $crate::log::report(&format!($($arg)*))
+    };
+}
 /// The game client's `--mod` folder, written at the top of every debug log so a
 /// session replays with the same data (`setup_mod` reads it back).
 pub static MOD: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
@@ -43,11 +88,11 @@ impl Log {
             .and_then(|()| std::fs::File::create(path));
         match file {
             Ok(file) => {
-                eprintln!("Debug log: {}", path.display());
+                crate::report!("Debug log: {}", path.display());
                 Self::to(Box::new(std::io::LineWriter::new(file)))
             }
             Err(error) => {
-                eprintln!("Debug log {}: {error}", path.display());
+                crate::report!("Debug log {}: {error}", path.display());
                 Self::default()
             }
         }
@@ -177,7 +222,7 @@ pub fn keep_previous(export: &std::path::Path) {
     }
     let kept = dir.join(jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string());
     if let Err(error) = std::fs::create_dir_all(&kept) {
-        return eprintln!("Keeping the session in {}: {error}", kept.display());
+        return crate::report!("Keeping the session in {}: {error}", kept.display());
     }
     let session = export.file_name().and_then(|n| n.to_str());
     for name in session.into_iter().chain(SESSION_FILES) {
@@ -185,7 +230,7 @@ pub fn keep_previous(export: &std::path::Path) {
         if from.exists()
             && let Err(error) = std::fs::rename(&from, kept.join(name))
         {
-            eprintln!("Keeping {}: {error}", from.display());
+            crate::report!("Keeping {}: {error}", from.display());
         }
     }
 }
@@ -317,6 +362,24 @@ pub fn marks(log: &str) -> Vec<(u32, Vec<u32>)> {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+    /// Synthetic: a terminal message is also a timed `client.log` line.
+    #[test]
+    fn reports_reach_the_client_log() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("target/client-log-test/client.log");
+        super::open_client(&path);
+        crate::report!(
+            "Loading {}: {}",
+            "a.sav",
+            "the save was made with another setup"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let line = text
+            .lines()
+            .find(|l| l.ends_with(" Loading a.sav: the save was made with another setup"))
+            .unwrap();
+        assert_eq!(line.as_bytes()[2], b':', "{line}");
+    }
     struct Shared(Arc<Mutex<Vec<u8>>>);
     impl std::io::Write for Shared {
         fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {

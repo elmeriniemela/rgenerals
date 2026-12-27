@@ -134,7 +134,7 @@ impl Network {
     /// Sends and drains the socket (`liteupdate`, as the map transfer screen does).
     pub fn exchange(&mut self) {
         if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {
-            eprintln!("Network: {error}");
+            crate::report!("Network: {error}");
         }
     }
     #[cfg(test)]
@@ -151,7 +151,7 @@ impl Network {
         self.peer
             .set_clock(self.started.elapsed().as_millis() as u64);
         if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {
-            eprintln!("Network: {error}");
+            crate::report!("Network: {error}");
         }
         let now = self.started.elapsed().as_millis() as u64;
         let ran = self.peer.update(world, now, |event| recent.push(event));
@@ -159,7 +159,7 @@ impl Network {
             && let Some(desync) = self.peer.desync()
         {
             self.reported = true;
-            eprintln!("Network: CRC mismatch {desync:?}");
+            crate::report!("Network: CRC mismatch {desync:?}");
         }
         ran
     }
@@ -350,7 +350,7 @@ impl Playback {
                 .peer
                 .exchange_udp(&network.socket, &mut network.addresses)
             {
-                eprintln!("Network: {error}");
+                crate::report!("Network: {error}");
             }
         }
     }
@@ -362,7 +362,7 @@ impl Playback {
                 .peer
                 .exchange_udp(&network.socket, &mut network.addresses)
             {
-                eprintln!("Network: {error}");
+                crate::report!("Network: {error}");
             }
         }
     }
@@ -482,7 +482,7 @@ impl Playback {
                 rgenerals_sim::objects::Message::EnableRetaliationMode { enabled: option },
             )
         {
-            eprintln!("input rejected: {error}");
+            crate::report!("input rejected: {error}");
         }
         self.sounds.frame(self.world.core());
         self.laps.lap("audio");

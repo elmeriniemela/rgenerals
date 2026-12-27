@@ -111,7 +111,7 @@ impl Transfer {
         let written =
             std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(folder.join(name), data));
         if let Err(error) = written {
-            eprintln!("Map transfer: {file}: {error}");
+            crate::report!("Map transfer: {file}: {error}");
         }
     }
     /// One pass of doFileTransfer's loop at host time `now` (ms): the network
@@ -156,7 +156,7 @@ impl Transfer {
                         c.id = id;
                     }
                 } else {
-                    eprintln!("Not sending file '{file}' to {:X}", self.mask);
+                    crate::report!("Not sending file '{file}' to {:X}", self.mask);
                 }
             }
             let current = self.current.as_ref()?;
