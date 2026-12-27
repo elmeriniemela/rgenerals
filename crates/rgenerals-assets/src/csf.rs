@@ -80,6 +80,20 @@ mod tests {
     }
 }
 
+/// `GameTextManager::init`: `data/generals.str` when there is one (a mod's text
+/// file; the release game reads it first), else `data/english/generals.csf`. The
+/// string file's bytes are characters as they are (`translateCopy`).
+pub fn game_text(vfs: &crate::vfs::VirtualFileSystem) -> BTreeMap<String, String> {
+    if let Ok(bytes) = vfs.read("data/generals.str") {
+        let text: String = bytes.iter().map(|&b| char::from(b)).collect();
+        return parse_map_strings(&text);
+    }
+    vfs.read("data/english/generals.csf")
+        .ok()
+        .and_then(|bytes| parse(&bytes).ok())
+        .unwrap_or_default()
+}
+
 /// `GameTextManager::parseMapStringFile`: a map's map.str, label then a quoted string
 /// (`\n` escapes, runs of spaces collapsed) up to END; `//` lines are comments.
 /// Labels are lowercased.

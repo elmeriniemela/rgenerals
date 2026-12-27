@@ -234,6 +234,42 @@ fn a_mod_mounts_over_the_installations() {
     );
 }
 
+/// Source-derived GameTextManager::init: a mod's `data/generals.str` replaces the
+/// compiled `generals.csf` (labels without case, its bytes read as Latin-1), so the
+/// mod's own labels (and their `&` hotkeys) resolve.
+#[test]
+fn a_string_file_replaces_the_compiled_game_text() {
+    let temp = Temp::new();
+    let install = installation(&temp);
+    let mut csf = b" FSC".to_vec();
+    for v in [3u32, 1, 1, 0, 0] {
+        csf.extend(v.to_le_bytes());
+    }
+    csf.extend(b" LBL");
+    csf.extend(1u32.to_le_bytes());
+    csf.extend(6u32.to_le_bytes());
+    csf.extend(b"GUI:Ok");
+    csf.extend(b" RTS");
+    csf.extend(2u32.to_le_bytes());
+    for unit in "Go".encode_utf16() {
+        csf.extend((!unit).to_le_bytes());
+    }
+    temp.write("zh/Data/English/generals.csf", &csf);
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
+    assert_eq!(rgenerals_assets::csf::game_text(&vfs)["gui:ok"], "Go");
+    temp.write(
+        "zh/Data/generals.str",
+        b"// mod text\nCONTROLBAR:AIRF_Patriot\n\"Advanced Patriot &Missile\\nSyst\xe8me\"\nEND\n",
+    );
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
+    let text = rgenerals_assets::csf::game_text(&vfs);
+    assert_eq!(
+        text["controlbar:airf_patriot"],
+        "Advanced Patriot &Missile\nSyst\u{e8}me"
+    );
+    assert!(!text.contains_key("gui:ok"));
+}
+
 #[test]
 fn the_players_overrides_load_after_every_definition() {
     use rgenerals_assets::data::{Catalog, Value};

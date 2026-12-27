@@ -1754,11 +1754,7 @@ impl Store {
             Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
             _ => None,
         };
-        let strings = vfs
-            .read("data/english/generals.csf")
-            .ok()
-            .and_then(|bytes| rgenerals_assets::csf::parse(&bytes).ok())
-            .unwrap_or_default();
+        let strings = rgenerals_assets::csf::game_text(vfs);
         let translate = |label: &str| strings.get(&label.to_ascii_lowercase()).cloned();
         let last = |fields: &[Entry], key: &str| {
             fields
@@ -1784,8 +1780,8 @@ impl Store {
                 .or_default()
                 .extend(block.fields.iter().cloned());
         }
-        // TheGameText: every generals.csf string (the interface's, the scripts'
-        // captions and messages).
+        // TheGameText: every generals.str or generals.csf string (the interface's,
+        // the scripts' captions and messages).
         bar.text
             .extend(strings.iter().map(|(l, v)| (l.clone(), v.clone())));
         for b in self.catalog.of_kind("MultiplayerColor") {
