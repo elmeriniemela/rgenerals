@@ -654,7 +654,7 @@ pub fn rally_path(player: &crate::playback::Playback, id: u32) -> Option<RallyPa
     let spec = system.specs.get(o.template)?.as_ref()?;
     if !matches!(
         spec.exit,
-        Exit::SupplyCenter | Exit::Default | Exit::Queue(_)
+        Exit::SupplyCenter | Exit::Default | Exit::Queue(_) | Exit::Parking(_)
     ) {
         return None;
     }
@@ -667,6 +667,16 @@ pub fn rally_path(player: &crate::playback::Playback, id: u32) -> Option<RallyPa
         .and_then(|t| t.sample(rally[0], rally[1]).ok())
     {
         rally[2] = sample.height;
+    }
+    // ParkingPlaceBehavior's exit and natural rally point are both its HeliPark01
+    // bone, so the line runs straight from it without wrapping the footprint; an
+    // airfield without the bone draws no line, only the marker.
+    if let Exit::Parking(parking) = &spec.exit {
+        let Some((bone, _)) = parking.heli_park else {
+            return Some((vec![rally], vec![]));
+        };
+        let pad = world(bone);
+        return Some((vec![pad, rally], vec![pad]));
     }
     let exit = world(spec.create_point);
     let natural = world(spec.natural_rally);

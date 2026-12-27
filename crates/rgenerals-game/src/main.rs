@@ -7760,6 +7760,43 @@ mod installed_team_preparation {
         assert_eq!(crate::terrain::rally_marker(&player), None);
     }
 
+    /// Local integration: an Airfield's rally point (ParkingPlaceBehavior::getRallyPoint)
+    /// shows the RallyPointMarker like a factory's, with W3DWaypointBuffer's straight
+    /// line from its HeliPark01 bone (both its exit and natural rally point).
+    #[test]
+    fn rally_point_marker_shows_for_a_selected_airfield() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let prepared = rgenerals_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 20,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaAirfield", "position": [500.0, 500.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 2, "player": 1, "message": {"type": "set_rally_point", "object": 1, "position": [750.0, 300.0, 0.0]}}
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        for _ in 0..5 {
+            player.single_step();
+        }
+        let at = crate::terrain::rally_marker(&player).expect("the selected airfield's flag");
+        assert_eq!([at[0], at[1]], [750.0, 300.0]);
+        let (points, nodes) = crate::terrain::selection_path(&player, false, 1).unwrap();
+        assert_eq!(points.len(), 2, "{points:?}");
+        assert_eq!(nodes, [points[0]]);
+        assert_ne!(
+            [points[0][0], points[0][1]],
+            [500.0, 500.0],
+            "from the pad's bone"
+        );
+    }
+
     /// Local integration: an armed FIRE_WEAPON button shows its weapon-radius cursor
     /// (`InGameUI::setRadiusCursor`): once upgraded, the Comanche rocket pods'
     /// ATTACK_SCATTER_AREA spans the tertiary weapon's ScatterRadius plus
