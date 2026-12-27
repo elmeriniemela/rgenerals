@@ -2922,7 +2922,13 @@ fn prepare_reporting(
                 template.name
             )
         })?;
-        drawable.push((t, load_model(vfs, template, draw)?));
+        // A model the original draws nothing for (missing, or an empty HLOD) leaves
+        // the unit undrawn.
+        let path = format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase());
+        match rgenerals_assets::w3d::load(vfs, &path) {
+            Err(e) if rgenerals_assets::w3d::absent_in_original(&e) => continue,
+            _ => drawable.push((t, load_model(vfs, template, draw)?)),
+        }
     }
     if drawable.is_empty() {
         return Err("the scenario presents no unit".into());
@@ -3246,11 +3252,12 @@ fn load_auxiliary_models(
             // W3DModelDraw::setModelState keeps a null render object for a missing
             // model (release builds only assert), so that state draws nothing: stock
             // GLAVehicleCombatBike's RIDER5 states name an absent UITer_Local_SKN.
-            if vfs.source(&path).is_err() {
-                continue;
-            }
-            let model = rgenerals_assets::w3d::load(vfs, &path)
-                .map_err(|e| format!("{key}: {name}: {e}"))?;
+            // A model with nothing visible (a mod's empty HLOD) draws nothing too.
+            let model = match rgenerals_assets::w3d::load(vfs, &path) {
+                Ok(model) => model,
+                Err(e) if rgenerals_assets::w3d::absent_in_original(&e) => continue,
+                Err(e) => return Err(format!("{key}: {name}: {e}")),
+            };
             let plan = model::prepare(&model);
             view.static_models.push(terrain::StaticModel {
                 unit: if name.eq_ignore_ascii_case(&draw.model) {

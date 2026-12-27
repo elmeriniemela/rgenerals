@@ -113,10 +113,9 @@ impl<'a> Reader<'a> {
             .iter()
             .position(|v| *v == 0)
             .ok_or_else(|| Error("unterminated W3D name".into()))?;
-        if !b[..end].is_ascii() {
-            return Err(Error("non-ASCII W3D name unsupported".into()));
-        }
-        Ok(String::from_utf8(b[..end].to_vec()).unwrap())
+        // The original keeps the raw chars; a byte outside ASCII (a mod's model) reads
+        // as its Latin-1 character.
+        Ok(b[..end].iter().map(|&c| char::from(c)).collect())
     }
     fn done(&self) -> Result<()> {
         if self.pos != self.data.len() {
@@ -848,7 +847,10 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
         return Err(Error("unsupported W3D mesh version".into()));
     }
     let attributes = r.u32()?;
-    if !matches!(attributes & 0xff0000, 0 | 0x20000) {
+    // NORMAL, CAMERA_ALIGNED, SKIN and CAMERA_ORIENTED (MeshModelClass's ALIGNED and
+    // ORIENTED flags stay in `attributes`; the client does not yet turn such a mesh
+    // to the camera).
+    if !matches!(attributes & 0xff0000, 0 | 0x10000 | 0x20000 | 0x60000) {
         return Err(Error("unsupported W3D geometry type".into()));
     }
     let name = r.name(16)?;
