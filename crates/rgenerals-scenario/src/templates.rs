@@ -930,10 +930,34 @@ impl Store {
                 .find(|e| e.token == token)
                 .map(|e| e.value.clone())
         };
+        // getObjectExitInterface: the first behavior with an exit interface wins, so a
+        // ParkingPlaceBehavior listed before a production exit update is the exit.
+        let parking_first = thing
+            .behaviors
+            .iter()
+            .find(|m| {
+                matches!(
+                    m.module.name.as_str(),
+                    "SupplyCenterProductionExitUpdate"
+                        | "DefaultProductionExitUpdate"
+                        | "QueueProductionExitUpdate"
+                        | "SpawnPointProductionExitUpdate"
+                        | "ParkingPlaceBehavior"
+                        | "FlightDeckBehavior"
+                )
+            })
+            .is_some_and(|m| {
+                matches!(
+                    m.module.name.as_str(),
+                    "ParkingPlaceBehavior" | "FlightDeckBehavior"
+                )
+            });
+        let exit_module = |class: &str| module(class).filter(|_| !parking_first);
+        let spawn_point = spawn_point.filter(|_| !parking_first);
         let (exit_kind, exit) = match (
-            module("SupplyCenterProductionExitUpdate"),
-            module("DefaultProductionExitUpdate"),
-            module("QueueProductionExitUpdate"),
+            exit_module("SupplyCenterProductionExitUpdate"),
+            exit_module("DefaultProductionExitUpdate"),
+            exit_module("QueueProductionExitUpdate"),
         ) {
             (Some(m), None, None) => (Exit::SupplyCenter, m),
             (None, Some(m), None) => (Exit::Default, m),
@@ -4961,6 +4985,30 @@ mod tests {
         assert!(bone("Explosion01").is_some());
         assert!(bone("Splash01").is_some());
         assert_eq!(bone("Explosion02"), None);
+    }
+    /// Local integration with the ShockWave mod: its America Helipad lists
+    /// ParkingPlaceBehavior before a DefaultProductionExitUpdate, and
+    /// getObjectExitInterface takes the first, so helicopters leave by the HeliPark01
+    /// bone and the pad heals them.
+    #[test]
+    fn shockwave_helipad_exits_by_its_parking_place() {
+        let shockwave =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/Mods/ShockWave");
+        let Some(install) = install::local().filter(|_| shockwave.is_dir()) else {
+            return;
+        };
+        let install = install.with_mod(&shockwave).unwrap();
+        let mut session = crate::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let store = Store::new(vfs).unwrap();
+        let spec = store
+            .production_spec(vfs, "AirF_AmericaHelipad")
+            .unwrap()
+            .unwrap();
+        let rgenerals_sim::production::Exit::Parking(parking) = spec.exit else {
+            panic!("{:?}", spec.exit);
+        };
+        assert!(parking.heli_park.is_some());
     }
     /// Local integration: the paradrop and Daisy Cutter planes' TransportContain
     /// ExitBone (WeaponA01, the bomb bay) is in their default models, so riders leave

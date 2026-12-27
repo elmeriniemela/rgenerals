@@ -628,13 +628,15 @@ impl World {
                 q.bursts_used += 1;
             }
         }
-        // SupplyTruckAIInterface::setForceWantingState(true).
-        if let Some(truck) = self.objects[created_index]
-            .as_mut()
-            .unwrap()
-            .ai
-            .as_mut()
-            .and_then(Ai::truck_mut)
+        // SupplyCenterProductionExitUpdate's setForceWantingState(true); other exits
+        // leave a supply AI idle at the rally point.
+        if spec.exit == prod::Exit::SupplyCenter
+            && let Some(truck) = self.objects[created_index]
+                .as_mut()
+                .unwrap()
+                .ai
+                .as_mut()
+                .and_then(Ai::truck_mut)
         {
             truck.force_wanting = true;
         }
