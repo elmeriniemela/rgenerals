@@ -1622,3 +1622,116 @@ fn map_match_backlogs() {
     let actual: String = results.into_inner().unwrap().concat();
     assert_eq!(actual, "", "\n{actual}");
 }
+
+/// ShockWave (local integration; skips without `assets/Mods/ShockWave`): each of the
+/// mod's fifteen playable factions plays a Hard AI (paired with the fifth faction after
+/// it) for 48,000 frames on Tournament Desert, Tournament Lake or Barren Badlands, and
+/// reaches no unported boundary, does not panic and builds up (ScoreKeeper above
+/// 2,000). Each Campaign.ini mission loads with only the missing campeademo map
+/// unported, as in `mission_backlogs`.
+#[test]
+#[ignore = "48,000-frame AI matches; run with --ignored when AI, script or mod code changes"]
+fn shockwave_match_backlogs() {
+    let Some(vfs) = crate::common::shockwave_vfs() else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&vfs.read("data/ini/campaign.ini").unwrap()).into_owned();
+    let mut missions: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Map "))
+        .map(|m| {
+            m.trim_start_matches([' ', '='])
+                .trim()
+                .replace('\\', "/")
+                .to_ascii_lowercase()
+        })
+        .collect();
+    missions.sort();
+    missions.dedup();
+    let mut actual = String::new();
+    for map in missions {
+        for gap in rgenerals_scenario::mission_gaps(vfs, &map).unwrap().keys() {
+            if !gap.contains("campeademo") {
+                actual += &format!("{map}: {gap}\n");
+            }
+        }
+    }
+    let store = rgenerals_scenario::templates::Store::new(vfs).unwrap();
+    let factions: Vec<String> = store
+        .factions()
+        .iter()
+        .filter(|f| f.playable())
+        .map(|f| f.name.clone())
+        .collect();
+    assert_eq!(factions.len(), 15, "{factions:?}");
+    const MAPS: [&str; 3] = [
+        "maps/tournament desert/tournament desert.map",
+        "maps/tournament lake/tournament lake.map",
+        "maps/barrenbadlands/barrenbadlands.map",
+    ];
+    let play = |i: usize| -> String {
+        let players = [&factions[i], &factions[(i + 5) % factions.len()]];
+        let ai = |player: u32, template: &str| json!({"player": player, "template": template, "start": player, "ai": true, "difficulty": "hard"});
+        let scenario = json!({
+            "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+            "seed": 1, "tick_limit": 48000,
+            "terrain": {"map": MAPS[i % 3], "active_boundary": 0},
+            "map_objects": true,
+            "skirmish": {"money": 10000, "players": [ai(1, players[0]), ai(2, players[1])]},
+            "objects": [], "messages": [],
+        });
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut world = match rgenerals_scenario::load_value(vfs, scenario) {
+                Ok(p) => p.initial,
+                Err(e) => return vec![format!("start: {e}")],
+            };
+            while world.tick() < 48000 {
+                world.step(|_| {});
+            }
+            let mut lines: Vec<String> = world
+                .core()
+                .boundaries()
+                .iter()
+                .map(|b| b.note.to_string())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            for player in [1, 2] {
+                let score = world.core().calculate_score(player);
+                if score <= 2_000 {
+                    lines.push(format!("player {player} scored only {score}"));
+                }
+            }
+            lines
+        }));
+        let lines = run.unwrap_or_else(|e| {
+            let msg = (e.downcast_ref::<String>().cloned())
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            vec![format!("panic: {}", msg.lines().next().unwrap_or(""))]
+        });
+        lines
+            .iter()
+            .map(|l| format!("{} vs {}: {l}\n", players[0], players[1]))
+            .collect()
+    };
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = std::sync::Mutex::new(vec![String::new(); factions.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= factions.len() {
+                        break;
+                    }
+                    let text = play(i);
+                    results.lock().unwrap()[i] = text;
+                }
+            });
+        }
+    });
+    actual += &results.into_inner().unwrap().concat();
+    assert_eq!(actual, "", "\n{actual}");
+}

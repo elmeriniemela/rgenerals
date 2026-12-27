@@ -19,6 +19,25 @@ pub fn vfs() -> Option<&'static VirtualFileSystem> {
     vfs
 }
 
+/// The local game data with ShockWave (`assets/Mods/ShockWave`) mounted as `-mod`,
+/// once per test binary; `None` (skip) without the game data or the mod.
+#[allow(dead_code)]
+pub fn shockwave_vfs() -> Option<&'static VirtualFileSystem> {
+    static VFS: OnceLock<Option<VirtualFileSystem>> = OnceLock::new();
+    let vfs = VFS
+        .get_or_init(|| {
+            let path = install::local()?;
+            let shockwave = path.zero_hour.parent()?.join("Mods/ShockWave");
+            let path = path.with_mod(&shockwave).ok()?;
+            Some(VirtualFileSystem::mount(&path).unwrap())
+        })
+        .as_ref();
+    if vfs.is_none() {
+        eprintln!("skipped: ShockWave test");
+    }
+    vfs
+}
+
 /// Plays a stock-data world on Tournament Desert up to its last expectation and fails
 /// with every expectation that does not hold. `objects` are `[id, player, unit,
 /// position]`, `[player, unit, position]` (the next free ID) or full setups, `messages` are `[tick, player, message]` and `money`

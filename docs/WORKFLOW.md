@@ -33,8 +33,10 @@ Before committing Rust changes, run `cargo fmt --all --check` and
 crate. Run these once per batch, before committing ([Work cadence](#work-cadence)).
 
 The user runs the whole `installed` binary when reviewing a batch of commits. The
-48,000-frame AI matches (`skirmish::map_match_backlogs`, `skirmish::hard_*`) are
-ignored by default; run them with `-- --ignored` when AI or script code changes:
+48,000-frame AI matches (`skirmish::map_match_backlogs`, `skirmish::hard_*`,
+`skirmish::shockwave_match_backlogs`) are ignored by default; run them with
+`-- --ignored` when AI or script code changes. ShockWave tests need
+`assets/Mods/ShockWave` and skip without it:
 
 ```bash
 cargo test --profile checked --locked -p rgenerals-scenario --test installed

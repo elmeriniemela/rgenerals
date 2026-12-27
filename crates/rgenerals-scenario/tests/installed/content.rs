@@ -66,6 +66,22 @@ fn animated_bone_client_update_follows_animated_bones() {
 #[test]
 fn module_field_backlogs() {
     let Some(vfs) = vfs() else { return };
+    assert_eq!(module_field_backlog(vfs), &FIELD_BACKLOGS[1..]);
+}
+
+/// The `module_field_backlogs` and `definition_field_backlogs` inventories with the
+/// ShockWave mod mounted (local integration; skips without `assets/Mods/ShockWave`):
+/// the mod sets fields stock data never does, and none is left unread.
+#[test]
+fn shockwave_field_backlogs() {
+    let Some(vfs) = crate::common::shockwave_vfs() else {
+        return;
+    };
+    assert_eq!(module_field_backlog(vfs), "");
+    assert_eq!(definition_field_backlog(vfs), "");
+}
+
+fn module_field_backlog(vfs: &rgenerals_assets::vfs::VirtualFileSystem) -> String {
     let catalog = rgenerals_assets::data::Catalog::load(vfs).unwrap();
     let things = rgenerals_assets::data::Things::build(&catalog).unwrap();
     let read = field_reader();
@@ -90,7 +106,8 @@ fn module_field_backlogs() {
         .iter()
         .map(|(k, n)| format!("{n:>4} {k}\n"))
         .collect();
-    assert_eq!(actual, &FIELD_BACKLOGS[1..], "\n{actual}");
+    eprintln!("{actual}");
+    actual
 }
 
 /// Whether some port reads a field name, by the `module_field_backlogs` measure.
@@ -930,6 +947,11 @@ const FIELD_BACKLOGS: &str = r"
 /// Object modules are left to `module_field_backlogs`.
 #[test]
 fn definition_field_backlogs() {
+    let Some(vfs) = vfs() else { return };
+    assert_eq!(definition_field_backlog(vfs), &DEFINITION_BACKLOGS[1..]);
+}
+
+fn definition_field_backlog(vfs: &rgenerals_assets::vfs::VirtualFileSystem) -> String {
     fn walk(
         prefix: &str,
         fields: &[rgenerals_assets::data::Entry],
@@ -951,7 +973,6 @@ fn definition_field_backlogs() {
             }
         }
     }
-    let Some(vfs) = vfs() else { return };
     let catalog = rgenerals_assets::data::Catalog::load(vfs).unwrap();
     let read = field_reader();
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
@@ -968,7 +989,8 @@ fn definition_field_backlogs() {
         .iter()
         .map(|(k, n)| format!("{n:>4} {k}\n"))
         .collect();
-    assert_eq!(actual, &DEFINITION_BACKLOGS[1..], "\n{actual}");
+    eprintln!("{actual}");
+    actual
 }
 
 const DEFINITION_BACKLOGS: &str = r"
