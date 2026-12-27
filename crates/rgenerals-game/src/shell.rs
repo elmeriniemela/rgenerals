@@ -4109,8 +4109,8 @@ impl Shell {
                         ..scene::CursorTip::new(label(&tip))
                     });
                 }
-                (SELECT, "ListboxMap") => {
-                    // mapListTooltipFunc: the row's star.
+                (SELECT, "ListboxMap") if prefix == SELECT => {
+                    // mapListTooltipFunc (LanMapSelectMenu sets none): the row's star.
                     let map = self.map_rows().get(self.map_list_row()?).copied()?;
                     let tip = match self.map_star(map) {
                         None => "TOOLTIP:MapNoSuccess",
