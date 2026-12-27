@@ -122,7 +122,10 @@ setup scenario with the recorded command list. The game client keeps saves in
 CampaignManager's block. Every save keeps CHUNK_TacticalView's camera angle and
 look-at point (`View::xfer`), CHUNK_GhostObject's ghosts, each draw's model,
 placement and hidden meshes, re-created in its bind pose (`W3DGhostObject::xfer`), and
-the tree buffer's toppled, sinking and removed trees (`W3DTreeBuffer::xfer`). Instead of
+the tree buffer's toppled, sinking and removed trees (`W3DTreeBuffer::xfer`) and
+CHUNK_Radar's events (Space still looks at the last one). Loading announces nothing:
+veterans, disabled structures and ready superweapons count as already seen
+(`m_evaReadyPlayed`). Instead of
 CHUNK_ParticleSystem's saved particles, a loaded game re-attaches each damaged object's
 TransitionDamageFX systems fresh; other running effects restart from their sources or
 end.

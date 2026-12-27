@@ -266,6 +266,7 @@ impl App<'_> {
         let client = serde_json::json!({
             "ghosts": &self.terrain.ghosts,
             "trees": &self.terrain.forest.trees,
+            "radar": &self.triggers.radar,
         });
         match persist::write_save_with(
             dir,
@@ -4300,6 +4301,10 @@ impl<'a> Host<'a> {
             }
             if let Some(particles) = &mut app.player.particles {
                 particles.restore_damage = true;
+            }
+            app.triggers.loaded = true;
+            if let Ok(radar) = serde_json::from_value(client["radar"].clone()) {
+                app.triggers.radar = radar;
             }
             // `latest_session_traces_marks` restores the same save from the session's
             // own copy, which a later save under the same name cannot overwrite.

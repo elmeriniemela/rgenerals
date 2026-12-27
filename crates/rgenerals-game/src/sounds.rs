@@ -120,6 +120,10 @@ pub struct Triggers {
     pub radar: Radar,
     /// The script radar events already created.
     script_radar: usize,
+    /// A loaded save: the next frame takes the world's state as already seen (the
+    /// original restores InGameUI's `m_evaReadyPlayed` and the radar's events, and no
+    /// promotion or disable edge happens on load).
+    pub loaded: bool,
     /// `InGameUI::message` labels from the radar's call sites, for the host.
     pub messages: Vec<String>,
     seen: Seen,
@@ -213,7 +217,7 @@ const RADAR_STEALTH_DISCOVERED: u8 = 8;
 const RADAR_STEALTH_NEUTRALIZED: u8 = 9;
 const RADAR_FAKE: u8 = 10;
 /// One `RadarEvent`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RadarEvent {
     pub kind: u8,
     pub created: u32,
@@ -258,14 +262,16 @@ impl RadarEvent {
         self.kind == RADAR_BEACON_PULSE
     }
 }
-/// `Radar::m_event`: the last MAX_RADAR_EVENTS events, and `m_lastRadarEvent`.
-#[derive(Default)]
+/// `Radar::m_event`: the last MAX_RADAR_EVENTS events, and `m_lastRadarEvent`
+/// (saved in CHUNK_Radar).
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Radar {
     pub events: Vec<RadarEvent>,
     next: usize,
     last: Option<usize>,
     /// ControlBar's radar attack glow: the frames left and whether WinUAttack is
     /// enabled (its normal image; disabled shows the highlighted one).
+    #[serde(skip)]
     pub glow: Option<(u32, bool)>,
 }
 impl Radar {
@@ -559,6 +565,7 @@ impl Triggers {
             eva: Eva::load(catalog),
             radar: Radar::default(),
             script_radar: 0,
+            loaded: false,
             messages: vec![],
             seen: Seen::default(),
             units: HashMap::new(),
@@ -656,6 +663,9 @@ impl Triggers {
         self.slides.retain(|id, _| world.object(*id).is_some());
         // The scripts' Radar::createEvent calls.
         if let Some(engine) = world.script_engine() {
+            if self.loaded {
+                self.script_radar = engine.radar_events.len();
+            }
             for &(frame, at, kind) in engine.radar_events.iter().skip(self.script_radar) {
                 self.radar.create(kind as u8, frame, at);
             }
@@ -1613,6 +1623,7 @@ impl Triggers {
     /// The client's reads each frame and the sounds of their edges.
     fn observe(&mut self, audio: &mut Audio, world: &World, local: Option<u32>) {
         let frame = world.tick();
+        let loaded = std::mem::take(&mut self.loaded);
         if let Some(local) = local {
             // Money::deposit/withdraw: the local player's balance going up or down.
             let money = world
@@ -1665,8 +1676,9 @@ impl Triggers {
             let id = o.actor.id;
             let t = &world.templates()[o.template];
             // Object::onVeterancyLevelChanged: UnitPromoted for a level gained.
-            let old = self.seen.levels.get(&id).copied().unwrap_or(0);
             let level = world.veterancy_of(id).map_or(0, |v| v.1);
+            let old =
+                (self.seen.levels.get(&id).copied()).unwrap_or(if loaded { level } else { 0 });
             if level > old
                 && !t.is_kind_of("IGNORED_IN_GUI")
                 && let Some(mut e) = self.misc("UnitPromoted")
@@ -1678,7 +1690,7 @@ impl Triggers {
             // Object::setDisabled/clearDisabled for power, EMP, subdual or hacking.
             let d = o.disabled_types(frame);
             let now = d.underpowered || d.emp || d.subdued || d.hacked;
-            let was = self.seen.disabled.get(&id).copied().unwrap_or(false);
+            let was = (self.seen.disabled.get(&id).copied()).unwrap_or(loaded && now);
             let kind = if t.is_kind_of("STRUCTURE") {
                 Some("Building")
             } else if t.is_kind_of("VEHICLE") {
@@ -1711,6 +1723,7 @@ impl Triggers {
                     continue;
                 };
                 let played = self.seen.ready.entry((id, power.to_owned())).or_default();
+                *played |= loaded && ready;
                 if ready && !*played {
                     if frame > 0
                         && let (Some(local), Some(family)) = (local, p.superweapon())
@@ -2238,7 +2251,7 @@ End
 
     /// Synthetic, source-derived: Radar::createEvent lives four seconds and fades over
     /// the last half; a beacon pulse never becomes the last event Space looks at, and
-    /// Radar::update stops drawing an event after its die frame.
+    /// Radar::update stops drawing an event after its die frame; a save keeps them.
     #[test]
     fn radar_events_expire_and_remember_the_last() {
         let mut radar = Radar::default();
@@ -2255,6 +2268,10 @@ End
         radar.update(131);
         assert!(!radar.events[0].active);
         assert_eq!(radar.last_event(), Some([1.0, 2.0, 0.0]));
+        // CHUNK_Radar: a loaded save keeps the events and the last one.
+        let saved: Radar = serde_json::from_value(serde_json::to_value(&radar).unwrap()).unwrap();
+        assert_eq!(saved.events, radar.events);
+        assert_eq!(saved.last_event(), Some([1.0, 2.0, 0.0]));
     }
 
     /// Synthetic, source-derived W3DTruckDraw: a landing plays the truck's own copy of
