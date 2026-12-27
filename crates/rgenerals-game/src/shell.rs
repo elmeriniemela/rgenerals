@@ -519,7 +519,7 @@ pub struct GameResult {
 /// The client-side AcademyStats counts of the local player: SelectionXlat's drag
 /// selections, `processSelectTeamGameMessage`'s control groups and CommandXlat's
 /// double click guard orders.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct ClientAcademy {
     pub drag_selections: u32,
     pub control_groups_used: u32,

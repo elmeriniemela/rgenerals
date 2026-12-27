@@ -127,7 +127,8 @@ CHUNK_Radar's events (Space still looks at the last one) and each drawable's ani
 progress outside transitions (`W3DModelDraw::xfer`'s fraction of the last frame),
 color tint, flash count, stealth look, opacities and chassis motion (`Drawable::xfer`'s
 `m_locoInfo`), SwayClientUpdate's sway, and each
-beacon's smoke, radar pulse timer and hiding (BeaconClientUpdate). The scripts' earlier speech,
+beacon's smoke, radar pulse timer and hiding (BeaconClientUpdate), and the War School
+advice's drag-select, control group and double-click counts (`AcademyStats::xfer`). The scripts' earlier speech,
 sounds, captions, flashes and camera moves are not played again, and script-hidden
 superweapon timers stay hidden. Loading announces nothing:
 veterans, disabled structures and ready superweapons count as already seen
