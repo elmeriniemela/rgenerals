@@ -21,7 +21,8 @@ cargo run --release -p rgenerals-game    # the main menu
 
 `--mod <folder or .big>` mounts a mod over the game data, as the original's `-mod`
 does: every BIG file under the folder (a later name overrides an earlier one) and the
-folder's loose files such as its movies. A mod plays only as far as this port's rules
+folder's loose files such as its movies, all ahead of the installation's own loose
+files (a tweaked `Data/INI/GameData.ini` applies only without a mod). A mod plays only as far as this port's rules
 reach; unported features are refused or reported like stock ones:
 
 ```bash

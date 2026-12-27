@@ -1,11 +1,11 @@
-//! Source order: the mod's loose files, Zero Hour loose files, the mod's BIGs in
-//! reverse sorted order, sorted Zero Hour BIGs, sorted Generals BIGs. First archive
+//! Source order: the mod's loose files, the mod's BIGs in reverse sorted order, Zero
+//! Hour loose files, sorted Zero Hour BIGs, sorted Generals BIGs. First archive
 //! wins, except that a later mod BIG overrides an earlier one (`loadMods` loads them
 //! with overwrite); duplicate entries inside one BIG use the final entry.
 use crate::{
     Error, Result,
     big::{BigArchive, Entry, MAX_READ_BYTES},
-    install::{Installation, Kind, Root},
+    install::{ContentFile, Installation, Kind, Root},
     normalize_path,
 };
 use serde::Serialize;
@@ -61,23 +61,30 @@ impl VirtualFileSystem {
         // the last mod BIG wins.
         let mods = files.iter().take_while(|f| f.root == Root::Mod).count();
         files[..mods].reverse();
-        // Only the Zero Hour working directory participates in local file lookup, and
-        // the mod folder's loose files (such as its movies) stand in front of it.
-        for f in files
-            .iter()
-            .filter(|f| f.root != Root::Generals && f.kind == Kind::Loose)
-        {
-            let path = normalize_path(&f.path)?;
-            vfs.files.entry(path).or_default().push(Source {
-                root: f.root,
-                file: f.path.clone(),
-                kind: f.kind,
-                offset: 0,
-                size: f.size,
-                physical: install.physical_path(f)?,
-            });
-        }
-        for f in files.iter().filter(|f| f.kind == Kind::Archive) {
+        // The mod comes first: its loose files (such as its movies), then its BIGs.
+        // Only the Zero Hour working directory participates in local file lookup; its
+        // loose files (a player's tweaked GameData.ini) stand behind the mod, so a mod
+        // keeps its own definitions, then come the Zero Hour and Generals BIGs.
+        let loose = |f: &&&ContentFile| f.kind == Kind::Loose && f.root != Root::Generals;
+        let archive = |f: &&&ContentFile| f.kind == Kind::Archive;
+        let (modded, stock): (Vec<_>, Vec<_>) = files.iter().partition(|f| f.root == Root::Mod);
+        let order = (modded.iter().filter(loose))
+            .chain(modded.iter().filter(archive))
+            .chain(stock.iter().filter(loose))
+            .chain(stock.iter().filter(archive));
+        for f in order {
+            if f.kind == Kind::Loose {
+                let path = normalize_path(&f.path)?;
+                vfs.files.entry(path).or_default().push(Source {
+                    root: f.root,
+                    file: f.path.clone(),
+                    kind: f.kind,
+                    offset: 0,
+                    size: f.size,
+                    physical: install.physical_path(f)?,
+                });
+                continue;
+            }
             let physical = install.physical_path(f)?;
             let big = BigArchive::open(&physical)?;
             let mut entries = BTreeMap::new();
