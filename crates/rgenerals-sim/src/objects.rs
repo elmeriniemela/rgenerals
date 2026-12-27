@@ -4994,6 +4994,9 @@ impl World {
                 self.random.logic = rng;
                 self.objects[index as usize].as_mut().unwrap().ai = Some(module);
             }
+            if matches!(spec.data, ModuleData::Transport { .. }) {
+                self.create_contain_payloads(index as usize);
+            }
             for step in &spec.created {
                 self.apply_step(step, None, now);
             }

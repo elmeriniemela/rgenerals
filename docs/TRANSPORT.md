@@ -28,7 +28,9 @@ enemy occupants; its ropes hang from the pristine RopeStart and RopeEnd bones, a
 
 ## Assault transports
 
-InitialPayload riders load on the first update. `AssaultTransportAIUpdate` (Troop
+InitialPayload riders load on the first update (`TransportContain::update`); Overlord,
+Helix and Avenger payloads and garrison InitialRosters are created with their carrier
+(`onObjectCreated`), taking the next object IDs. `AssaultTransportAIUpdate` (Troop
 Crawler) sends healthy riders out to attack its target and calls the wounded back;
 GoAggressiveOnExit riders turn aggressive.
 
@@ -69,5 +71,4 @@ the last one.
 
 ## Not ported
 
-- Creating Overlord payloads during `onObjectCreated` rather than the first update.
 - A heal pad's rally point is unreachable in stock data (the production exit wins).

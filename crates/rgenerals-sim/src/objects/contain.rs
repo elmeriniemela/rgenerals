@@ -1352,6 +1352,60 @@ impl World {
             });
         }
     }
+    /// The contain modules' `onObjectCreated` payloads, while the new object is built
+    /// (the payload takes the next IDs). Objects a setup places before the world has
+    /// its partition get theirs on their first update instead.
+    pub(super) fn create_contain_payloads(&mut self, index: usize) {
+        let Some(data) = self.transport_data(index) else {
+            return;
+        };
+        if self.partition.is_none() {
+            return;
+        }
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        // GarrisonContain::onObjectCreated: the InitialRoster.
+        if let Some((unit, count)) = data.garrison.as_ref().and_then(|g| g.roster.as_ref())
+            && !self.objects[index].as_ref().unwrap().payload_created
+        {
+            self.objects[index].as_mut().unwrap().payload_created = true;
+            let o = self.objects[index].as_ref().unwrap();
+            let (player, position) = (o.actor.player, o.position);
+            self.quiet_loads = true;
+            for _ in 0..*count {
+                if let Some(rider) = self.new_payload_object(unit, player, position, 0.0) {
+                    if self.valid_container_for(id, rider, true) {
+                        self.add_to_contain(id, rider);
+                    } else {
+                        self.boundary(id, "contain: InitialRoster is not valid for its garrison");
+                    }
+                }
+            }
+            self.quiet_loads = false;
+        }
+        // OverlordContain and HelixContain::onObjectCreated -> createPayload.
+        let payload = data
+            .overlord
+            .as_ref()
+            .map_or(&data.helix_payload, |o| &o.payload);
+        if (data.overlord.is_some() || data.helix)
+            && !self.objects[index].as_ref().unwrap().payload_created
+        {
+            self.objects[index].as_mut().unwrap().payload_created = true;
+            let o = self.objects[index].as_ref().unwrap();
+            let (player, position, angle) = (o.actor.player, o.position, o.angle);
+            self.quiet_loads = true;
+            for unit in payload {
+                if let Some(rider) = self.new_payload_object(unit, player, position, angle) {
+                    if self.valid_container_for(id, rider, true) {
+                        self.add_to_contain(id, rider);
+                    } else {
+                        self.boundary(id, "contain: payload is not valid for its carrier");
+                    }
+                }
+            }
+            self.quiet_loads = false;
+        }
+    }
     /// `TransportContain::update` and its OpenContain door timer.
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
         let data = self.transport_data(index).unwrap();
@@ -1391,50 +1445,7 @@ impl World {
             // m_payloadCreated is set after the payload is contained.
             self.objects[index].as_mut().unwrap().payload_created = true;
         }
-        // GarrisonContain::onObjectCreated: the InitialRoster (here on the first update,
-        // once the container is in the world).
-        if let Some((unit, count)) = data.garrison.as_ref().and_then(|g| g.roster.as_ref())
-            && !self.objects[index].as_ref().unwrap().payload_created
-        {
-            self.objects[index].as_mut().unwrap().payload_created = true;
-            let o = self.objects[index].as_ref().unwrap();
-            let (player, position) = (o.actor.player, o.position);
-            self.quiet_loads = true;
-            for _ in 0..*count {
-                if let Some(rider) = self.new_payload_object(unit, player, position, 0.0) {
-                    if self.valid_container_for(id, rider, true) {
-                        self.add_to_contain(id, rider);
-                    } else {
-                        self.boundary(id, "contain: InitialRoster is not valid for its garrison");
-                    }
-                }
-            }
-            self.quiet_loads = false;
-        }
-        // OverlordContain and HelixContain::onObjectCreated -> createPayload (here on
-        // the first update, once the carrier is in the world).
-        let payload = data
-            .overlord
-            .as_ref()
-            .map_or(&data.helix_payload, |o| &o.payload);
-        if (data.overlord.is_some() || data.helix)
-            && !self.objects[index].as_ref().unwrap().payload_created
-        {
-            self.objects[index].as_mut().unwrap().payload_created = true;
-            let o = self.objects[index].as_ref().unwrap();
-            let (player, position, angle) = (o.actor.player, o.position, o.angle);
-            self.quiet_loads = true;
-            for unit in payload {
-                if let Some(rider) = self.new_payload_object(unit, player, position, angle) {
-                    if self.valid_container_for(id, rider, true) {
-                        self.add_to_contain(id, rider);
-                    } else {
-                        self.boundary(id, "contain: payload is not valid for its carrier");
-                    }
-                }
-            }
-            self.quiet_loads = false;
-        }
+        self.create_contain_payloads(index);
         // OpenContain::monitorConditionChanges: new model conditions redeploy the
         // riders. Only a carrier whose fire points turn with its turret or move with
         // its condition state's model is watched (elsewhere the same pose gives the
