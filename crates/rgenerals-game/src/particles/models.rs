@@ -69,6 +69,11 @@ pub struct Models {
     pub emitters: HashMap<String, Arc<w3d::emitter::EmitterDef>>,
 }
 impl Models {
+    /// How many models are prepared.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.assets.len()
+    }
     pub fn prepare(
         &mut self,
         vfs: &rgenerals_assets::vfs::VirtualFileSystem,

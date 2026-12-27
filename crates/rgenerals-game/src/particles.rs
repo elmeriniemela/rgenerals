@@ -2111,9 +2111,11 @@ impl Particles {
         })() else {
             return false;
         };
-        let max_particles = self.max_particles;
-        *self = loaded;
-        self.max_particles = max_particles;
+        // The setup's prepared models and detail settings stay.
+        let mut fresh = std::mem::replace(self, loaded);
+        std::mem::swap(&mut self.models, &mut fresh.models);
+        self.max_particles = fresh.max_particles;
+        self.dynamic_level = fresh.dynamic_level;
         true
     }
     pub fn reset(&mut self) {
@@ -4246,12 +4248,8 @@ mod tests {
                 // (CHUNK_ParticleSystem).
                 if smoked && !restored {
                     restored = true;
-                    let p = player.particles.as_ref().unwrap();
+                    let p = player.particles.as_mut().unwrap();
                     let saved = serde_json::to_string(&p.save()).unwrap();
-                    let mut loaded = Particles::new(p.lib.clone());
-                    assert!(loaded.load(&serde_json::from_str(&saved).unwrap()));
-                    assert_eq!(loaded.damage, p.damage);
-                    assert_eq!(loaded.systems.len(), p.systems.len());
                     let positions = |p: &Particles| -> Vec<[f32; 3]> {
                         p.systems
                             .iter()
@@ -4259,8 +4257,14 @@ mod tests {
                             .map(|q| q.pos)
                             .collect()
                     };
-                    assert_eq!(positions(&loaded), positions(p));
-                    player.particles = Some(loaded);
+                    let (damage, at, assets) = (p.damage.clone(), positions(p), p.models.len());
+                    // A freshly set-up game's particles: prepared models, no systems.
+                    p.reset();
+                    assert!(p.systems.is_empty());
+                    assert!(p.load(&serde_json::from_str(&saved).unwrap()));
+                    assert_eq!(p.damage, damage);
+                    assert_eq!(positions(p), at);
+                    assert!(assets > 0 && p.models.len() == assets);
                 }
             }
             let core = player.world.core();
