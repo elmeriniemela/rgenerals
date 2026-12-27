@@ -2743,6 +2743,9 @@ pub(crate) fn button_image<'a>(player: &'a Playback, slot: &Slot) -> Option<&'a 
 /// CommandWindow (`populateCommand`, `populateMultiSelect`): the selection's command set.
 fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Option<Tooltip>) {
     let player = hud.player;
+    let clock = scheme
+        .and_then(|s| s.color("BuildUpClockColor"))
+        .unwrap_or([0.0, 0.0, 0.0, 160.0 / 255.0]);
     for slot in crate::input::command_slots(player) {
         let Some(w) = window(player, &command_window(slot.slot)) else {
             continue;
@@ -2755,7 +2758,7 @@ fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Op
             button_image(player, &slot),
             slot.availability,
             border_color(scheme, player, &slot.button.name),
-            None,
+            slot.clock.map(|p| (p, clock)),
             player.cameo_flash.flashing(&slot.button.name),
         );
         // populateInvDataCallback: a rider's slot shows its veterancy chevron.

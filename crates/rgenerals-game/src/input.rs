@@ -75,6 +75,9 @@ pub struct Slot {
     pub cost: Option<i32>,
     /// The rider an EXIT_CONTAINER slot lets out.
     pub rider: Option<u32>,
+    /// The inverse build-up clock a not-ready special power or clip-reloading weapon
+    /// draws, in whole percent (`GadgetButtonDrawInverseClock`).
+    pub clock: Option<f32>,
 }
 /// One production queue row; pressing it cancels the entry.
 #[derive(Debug, Clone)]
@@ -998,6 +1001,7 @@ fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> 
         return None;
     }
     let (label, hotkey) = split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
+    let clock = core.command_clock(id, &button);
     Some(Slot {
         slot,
         cost: core.command_cost(core.object(id)?.actor.player, &button),
@@ -1006,6 +1010,7 @@ fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> 
         hotkey,
         availability,
         rider: None,
+        clock,
     })
 }
 /// `evaluateContextUI`'s CB_CONTEXT_OCL_TIMER: an unsold, finished object with an
@@ -1067,6 +1072,7 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
             availability: Availability::Ready,
             cost: None,
             rider: None,
+            clock: None,
         }];
     }
     // ControlBar::switchToContext uses STRUCTURE_INVENTORY for garrisons without
@@ -1121,6 +1127,7 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
                 },
                 cost: None,
                 rider,
+                clock: None,
             });
             continue;
         }
@@ -1206,6 +1213,8 @@ fn multi_select_slots(player: &Playback, group: &[u32]) -> Vec<Slot> {
         let mut hidden = false;
         let mut last = Availability::Ready;
         let mut any = false;
+        // Each member's evaluation draws its clock on the shared button; the last wins.
+        let mut clock = None;
         for &id in &members {
             let a = core.command_availability(id, &button);
             if a == Availability::Hidden {
@@ -1214,6 +1223,7 @@ fn multi_select_slots(player: &Playback, group: &[u32]) -> Vec<Slot> {
             }
             any |= a == Availability::Ready;
             last = a;
+            clock = core.command_clock(id, &button).or(clock);
         }
         if hidden {
             continue;
@@ -1230,6 +1240,7 @@ fn multi_select_slots(player: &Playback, group: &[u32]) -> Vec<Slot> {
             hotkey,
             availability: if any { Availability::Ready } else { last },
             rider: None,
+            clock,
         });
     }
     slots
@@ -1295,6 +1306,7 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
                     availability,
                     cost,
                     rider: None,
+                    clock: None,
                 },
             ));
         }
@@ -1405,6 +1417,7 @@ pub fn shortcut_slots(player: &Playback) -> Vec<Shortcut> {
                 availability,
                 cost: None,
                 rider: None,
+                clock: None,
             },
             source,
             art,

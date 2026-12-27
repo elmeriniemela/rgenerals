@@ -6130,6 +6130,54 @@ mod installed_team_preparation {
         assert_eq!(core.creation_veterancy(1, "Chem_GLAVehicleTechnical"), 0);
         assert_eq!(super::scene::rank_chevron(1), Some("SSChevron1L"));
     }
+    /// getCommandAvailability's FIRE_WEAPON case: Jarmen Kell's vehicle snipe button
+    /// is not ready while the 30 second clip reload runs and shows its inverse clock.
+    #[test]
+    fn stock_vehicle_snipe_button_shows_its_reload_clock() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 1200, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 0, "players": [
+                {"player": 1, "template": "FactionGLA", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                object(900, 1, "GLAInfantryJarmenKell", [1250.0, 700.0]),
+                object(901, 2, "AmericaVehicleHumvee", [1420.0, 700.0]),
+            ],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [900]}},
+                {"tick": 2, "player": 1, "message": {"type": "do_weapon_at_object", "slot": 1, "target": 901, "max_shots": 1}},
+            ],
+        });
+        let (mut player, _) = super::prepare_value(vfs, scenario, "snipe", false).unwrap();
+        let snipe = |player: &mut crate::playback::Playback, tick: u32| {
+            while player.world.tick() < tick {
+                player.single_step();
+            }
+            let slot = crate::input::command_slots(player)
+                .into_iter()
+                .find(|s| s.button.name == "Command_GLAInfantryJarmenKellSnipeVehicleAttack")
+                .unwrap();
+            (slot.availability, slot.clock)
+        };
+        let (early, late) = (snipe(&mut player, 200), snipe(&mut player, 700));
+        use rgenerals_sim::command::Availability::{NotReady, Ready};
+        assert_eq!(early.0, NotReady);
+        assert_eq!(late.0, NotReady);
+        let (early, late) = (early.1.unwrap(), late.1.unwrap());
+        assert!((5.0..30.0).contains(&early) && (60.0..90.0).contains(&late));
+        assert_eq!(snipe(&mut player, 1150), (Ready, None));
+    }
     #[test]
     fn stock_behind_building_markers_classify_occluders_and_occludees() {
         let Some(install) = rgenerals_assets::install::local() else {

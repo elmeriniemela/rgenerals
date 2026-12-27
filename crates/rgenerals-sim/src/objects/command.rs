@@ -278,7 +278,7 @@ impl World {
                 }
             }
             // The weapon in the button's slot: SWITCH_WEAPON shows active while it is
-            // current; FIRE_WEAPON needs an AI (the ready-to-fire clock is not shown).
+            // current; FIRE_WEAPON needs an AI and a weapon ready to fire.
             // A mine-clearing button without the mine-clearing weapon set is
             // available: the press switches sets.
             "SWITCH_WEAPON" | "FIRE_WEAPON" => {
@@ -297,6 +297,10 @@ impl World {
                     && o.current_slot.get() == button.weapon_slot
                 {
                     Availability::Done
+                } else if button.command == "FIRE_WEAPON"
+                    && self.weapon_clock(id, button.weapon_slot).is_some()
+                {
+                    Availability::NotReady
                 } else {
                     Availability::Ready
                 }
@@ -313,6 +317,62 @@ impl World {
             "EXIT_CONTAINER" => Availability::Hidden,
             _ => Availability::Restricted,
         }
+    }
+    /// The inverse build-up clock `getCommandAvailability` draws on a COMMAND_NOT_READY
+    /// button, in whole percent: a recharging special power's `getPercentReady`, or a
+    /// FIRE_WEAPON weapon's `getPercentReadyToFire` while it reloads its clip (none
+    /// merely between shots).
+    pub fn command_clock(&self, id: u32, button: &Button) -> Option<f32> {
+        if self.command_availability(id, button) != Availability::NotReady {
+            return None;
+        }
+        let fraction = match button.command.as_str() {
+            "FIRE_WEAPON" => self.weapon_clock(id, button.weapon_slot)??,
+            _ => {
+                self.special_power_status(id, button.special_power.as_deref()?)?
+                    .1
+            }
+        };
+        Some((fraction * 100.0).trunc())
+    }
+    /// FIRE_WEAPON's not-ready test: a weapon with a clip reload time that is not
+    /// READY_TO_FIRE, or whose next shot is this frame or was the last
+    /// (`getPossibleNextShotFrame`, the button-flicker guards). `Some(Some(fraction))`
+    /// while RELOADING_CLIP (`getPercentReadyToFire`), `Some(None)` otherwise.
+    fn weapon_clock(&self, id: u32, slot: usize) -> Option<Option<f32>> {
+        let o = self.object(id)?;
+        let w = o.weapons(&self.templates)?.weapon(slot)?;
+        if w.reload_frames == 0 {
+            return None;
+        }
+        let (ready_at, reloading, last_shot, pre_attack) = match slot {
+            0 => (
+                o.actor.ready_at,
+                o.reloading,
+                o.last_shot,
+                o.pre_attack_until,
+            ),
+            _ => {
+                let s = o.slots[slot - 1];
+                (s.ready_at, s.reloading, s.last_shot, s.pre_attack_until)
+            }
+        };
+        let now = self.tick;
+        let ready = now >= pre_attack && now >= ready_at;
+        if ready && ready_at != now && ready_at.wrapping_add(1) != now {
+            return None;
+        }
+        if now < pre_attack || now >= ready_at || !reloading {
+            return Some(None);
+        }
+        // m_whenLastReloadStarted is the frame of the shot that emptied the clip.
+        let started = last_shot.unwrap_or(now).min(now);
+        let total = ready_at - started;
+        Some(Some(if total == 0 {
+            1.0
+        } else {
+            (now - started) as f32 / total as f32
+        }))
     }
     /// The money a button spends (`calcCostToBuild`, `calcCostToBuild` of the upgrade).
     pub fn command_cost(&self, player: u32, button: &Button) -> Option<i32> {
