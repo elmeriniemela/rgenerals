@@ -140,7 +140,7 @@ pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
 }
 /// `TintEnvelope`: a color added to every light, attacking toward a peak, sustaining
 /// and decaying back to rest.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TintEnvelope {
     current: [f32; 3],
     peak: [f32; 3],
@@ -150,7 +150,7 @@ pub struct TintEnvelope {
     sustain: u32,
     affect: bool,
 }
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Envelope {
     #[default]
     Rest,
@@ -255,7 +255,7 @@ const FRENZY_COLOR: [f32; 3] = [0.2, -0.2, -0.2];
 const FRENZY_COLOR_INFANTRY: [f32; 3] = [0.0, -0.7, -0.7];
 /// Each drawable's `m_colorTintEnvelope` with its TINT_STATUS_DISABLED edge, stepped
 /// once a logic frame (`Drawable::updateDrawable`; presentation only).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tints(
     /// Each drawable's `m_prevTintStatus` (disabled, gaining subdual damage,
     /// frenzied) and envelope.
@@ -383,7 +383,7 @@ pub fn indicator_color(
     }
 }
 /// `StealthLookType`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StealthLook {
     None,
     VisibleFriendly,
@@ -432,7 +432,7 @@ pub fn stealth_look(
     }
 }
 use rgenerals_sim::objects::ModuleData;
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Look {
     look: StealthLook,
     /// `m_stealthOpacity`, `m_effectiveStealthOpacity` and the pulse phase.
@@ -450,7 +450,7 @@ const HEAT_FADE: f32 = 0.8;
 /// Each stealthy drawable's look, effective opacity and heat vision pass, stepped
 /// once a logic frame (presentation only).
 /// The second map holds the explicit drawable opacity of fading OCL creations.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stealth(
     std::collections::HashMap<u32, Look>,
     std::collections::HashMap<u32, f32>,
@@ -1142,6 +1142,18 @@ mod tests {
             "{tint:?}"
         );
         assert_eq!(player.tints.color(901), [0.0; 3]);
+        // A loaded save keeps the tint (Drawable::xfer's m_colorTintEnvelope and
+        // m_prevTintStatus) instead of attacking it again.
+        let world = player.world.core().save();
+        let tints = serde_json::to_value(&player.tints).unwrap();
+        player.load(&world).unwrap();
+        player.tints = serde_json::from_value(tints).unwrap();
+        player.single_step();
+        let tint = player.tints.color(900);
+        assert!(
+            (0..3).all(|i| (tint[i] - expected[i]).abs() < 1e-4),
+            "{tint:?}"
+        );
     }
 
     /// Local integration: Microwave Tanks' subdual hits set the Patriot's

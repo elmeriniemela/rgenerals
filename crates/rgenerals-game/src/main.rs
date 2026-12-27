@@ -268,6 +268,8 @@ impl App<'_> {
             "trees": &self.player.forest.trees,
             "radar": &self.triggers.radar,
             "particles": self.player.particles.as_ref().map(|p| p.save()),
+            "tints": &self.player.tints,
+            "stealth": &self.player.stealth,
             "animations": self.player.model_states.iter()
                 .map(|(unit, b)| (unit, b.animation_fractions()))
                 .collect::<Vec<_>>(),
@@ -4339,6 +4341,12 @@ impl<'a> Host<'a> {
             app.skip_script_history();
             if let Ok(radar) = serde_json::from_value(client["radar"].clone()) {
                 app.triggers.radar = radar;
+            }
+            if let Ok(tints) = serde_json::from_value(client["tints"].clone()) {
+                app.player.tints = tints;
+            }
+            if let Ok(stealth) = serde_json::from_value(client["stealth"].clone()) {
+                app.player.stealth = stealth;
             }
             // `latest_session_traces_marks` restores the same save from the session's
             // own copy, which a later save under the same name cannot overwrite.
