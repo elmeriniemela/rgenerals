@@ -140,9 +140,12 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
         let kind = u16word()?;
         let pivot = u16word()?;
         u16word()?; // exporter padding is not necessarily zero
+        // HRawAnimClass::add_channel keeps only X, Y, Z, XR, YR, ZR and Q: a channel
+        // of another type (some mods export type 15) loads and is dropped.
+        let used = kind <= 6;
         if first > last
             || u32::from(last) >= frame_count
-            || !matches!((kind, vector_len), (0..=2, 1) | (6, 4))
+            || (used && !matches!((kind, vector_len), (0..=2, 1) | (6, 4)))
         {
             return Err(Error("unsupported animation channel/range".into()));
         }
@@ -151,6 +154,9 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
             .checked_sub(n)
             .ok_or_else(|| Error("animation decoded value limit".into()))?;
         let data = (0..n).map(|_| r.float()).collect::<Result<Vec<_>>>()?;
+        if !used {
+            continue;
+        }
         // Original MotionChannel::Load_W3D skips exporter excess bytes.
         let ignored_trailing_bytes = chunk.data.len() - r.pos;
         channels.push(Channel {

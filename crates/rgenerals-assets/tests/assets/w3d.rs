@@ -573,6 +573,13 @@ fn raw_animation_rejects_malformed_channels_and_retains_exporter_excess() {
         bad[offset..offset + 2].copy_from_slice(&v.to_le_bytes());
         assert!(animation::decode(&raw_animation(&[bad], 2)).is_err());
     }
+    // HRawAnimClass::add_channel drops a channel of an unused type (a mod's 15)
+    // after reading it, so its data must still be there.
+    let mut unused = channel.clone();
+    unused[6..8].copy_from_slice(&15u16.to_le_bytes());
+    let clip = animation::decode(&raw_animation(&[unused.clone(), channel.clone()], 2)).unwrap();
+    assert_eq!((clip.channels.len(), clip.channels[0].kind), (1, 0));
+    assert!(animation::decode(&raw_animation(&[unused[..14].to_vec()], 2)).is_err());
     let mut nonfinite = channel.clone();
     nonfinite[12..16].copy_from_slice(&f32::NAN.to_le_bytes());
     assert!(animation::decode(&raw_animation(&[nonfinite], 2)).is_err());
