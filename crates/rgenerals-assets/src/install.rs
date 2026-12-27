@@ -1,5 +1,6 @@
 //! The local game installations: `assets/ZeroHour` and `assets/Generals`, whose files
-//! mount (see `vfs`). They are only ever read.
+//! mount (see `vfs`), and an optional mod (the original's `-mod`). They are only ever
+//! read.
 use crate::{Error, Result, normalize_path};
 use serde::Serialize;
 use std::{
@@ -10,6 +11,8 @@ use std::{
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Root {
+    /// The `-mod` folder or BIG file (`GlobalData::m_modDir`, `m_modBIG`).
+    Mod,
     ZeroHour,
     Generals,
     /// The player's own files (user maps), outside the installations.
@@ -32,11 +35,13 @@ pub struct ContentFile {
     pub size: u64,
 }
 
-/// The Zero Hour and Generals installation folders.
+/// The Zero Hour and Generals installation folders, and the mod mounted over them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Installation {
     pub zero_hour: PathBuf,
     pub generals: PathBuf,
+    /// `-mod`: a folder of BIG files or a single BIG file.
+    pub mod_path: Option<PathBuf>,
 }
 
 /// `assets/ZeroHour` and `assets/Generals` under the current directory or its nearest
@@ -71,34 +76,66 @@ impl Installation {
         Ok(Self {
             zero_hour,
             generals,
+            mod_path: None,
         })
+    }
+
+    /// CommandLine's `parseMod`: the mod must exist; a folder mounts every BIG file
+    /// under it, anything else mounts as one BIG file.
+    pub fn with_mod(mut self, path: &Path) -> Result<Self> {
+        self.mod_path = Some(fs::canonicalize(path)?);
+        Ok(self)
+    }
+
+    /// The folder that holds the mod's files.
+    fn mod_root(&self) -> Option<&Path> {
+        let path = self.mod_path.as_deref()?;
+        if path.is_dir() {
+            Some(path)
+        } else {
+            path.parent()
+        }
     }
 
     pub fn root(&self, root: Root) -> &Path {
         match root {
+            Root::Mod => self.mod_root().expect("no mod mounted"),
             Root::ZeroHour => &self.zero_hour,
             Root::Generals => &self.generals,
             Root::User => unreachable!("user files are not installation files"),
         }
     }
 
-    /// The files that mount, sorted by root and path: every file under the Zero Hour
-    /// folder (except an embedded `ZH_Generals` copy) and the Generals folder's
-    /// files, each a BIG archive or a loose file. Symbolic links are skipped.
+    /// The files that mount, sorted by root and path: the mod's files, every file
+    /// under the Zero Hour folder (except an embedded `ZH_Generals` copy) and the
+    /// Generals folder's files, each a BIG archive or a loose file. Symbolic links
+    /// are skipped.
     pub fn files(&self) -> Result<Vec<ContentFile>> {
         let mut files = Vec::new();
-        for root in [Root::ZeroHour, Root::Generals] {
+        let roots = self.mod_path.is_some().then_some(Root::Mod);
+        for root in roots.into_iter().chain([Root::ZeroHour, Root::Generals]) {
             let physical_root = self.root(root).to_owned();
             let mut paths = Vec::new();
-            walk(
-                &physical_root,
-                &physical_root,
-                root == Root::ZeroHour,
-                &mut paths,
-            )?;
+            let mod_big = self
+                .mod_path
+                .as_ref()
+                .filter(|p| root == Root::Mod && !p.is_dir());
+            match mod_big {
+                Some(big) => {
+                    let name = big.file_name().and_then(|n| n.to_str());
+                    let name = name.ok_or_else(|| Error("non-UTF-8 mod file name".into()))?;
+                    paths.push(name.to_owned());
+                }
+                None => walk(
+                    &physical_root,
+                    &physical_root,
+                    root == Root::ZeroHour,
+                    &mut paths,
+                )?,
+            }
             paths.sort_by_key(|p| p.to_ascii_lowercase());
             for relative in paths {
-                let kind = if relative.to_ascii_lowercase().ends_with(".big") {
+                let kind = if mod_big.is_some() || relative.to_ascii_lowercase().ends_with(".big") {
                     Kind::Archive
                 } else {
                     Kind::Loose

@@ -842,7 +842,9 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
     let header = chunk.one(0x1f)?;
     let mut r = Reader::new(header.data);
     let version = r.u32()?;
-    if !(0x40001..=0x40002).contains(&version) {
+    // MeshModelClass::Load_W3D reads any newer version the same way (mods ship 5.0
+    // meshes); the pre-4.1 materials are not ported.
+    if version < 0x40001 {
         return Err(Error("unsupported W3D mesh version".into()));
     }
     let attributes = r.u32()?;

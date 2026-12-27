@@ -82,7 +82,12 @@ fn pinned_ini_scan_line_and_token_values() {
 #[test]
 fn ini_errors_locations_and_delimiter_switching() {
     assert!(ini::scan_int("words").is_err());
-    assert!(ini::scan_int("2147483648").is_err());
+    // The CRT's scanf wraps an out-of-range number instead of failing.
+    assert_eq!(ini::scan_int("2147483648").unwrap(), i32::MIN);
+    assert_eq!(
+        ini::scan_unsigned_int("9999999999999").unwrap(),
+        1_316_134_911
+    );
     assert!(ini::scan_real("1e+").is_err());
     assert!(ini::scan_real("0x1p2").is_err());
     assert!(ini::scan_bool("true").is_err());

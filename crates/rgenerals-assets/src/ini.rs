@@ -81,21 +81,18 @@ impl<'a> Iterator for Tokens<'a> {
     }
 }
 
-/// sscanf("%d") accepts a decimal prefix, including in tokens such as "12ms".
+/// sscanf("%d") accepts a decimal prefix, including in tokens such as "12ms". The
+/// CRT's `input.c` adds each digit into a 32-bit `long` without an overflow check,
+/// so an out-of-range number wraps (a mod's `ClipReloadTime = 9999999999999`).
 pub fn scan_int(token: &str) -> Result<i32> {
-    let (negative, digits) = integer_prefix(token)?;
-    let magnitude: i64 = digits
-        .parse()
-        .map_err(|_| Error(format!("integer overflow: {token}")))?;
-    i32::try_from(if negative { -magnitude } else { magnitude })
-        .map_err(|_| Error(format!("integer overflow: {token}")))
+    Ok(scan_unsigned_int(token)? as i32)
 }
 
 pub fn scan_unsigned_int(token: &str) -> Result<u32> {
     let (negative, digits) = integer_prefix(token)?;
-    let magnitude: u32 = digits
-        .parse()
-        .map_err(|_| Error(format!("unsigned integer overflow: {token}")))?;
+    let magnitude = digits.bytes().fold(0u32, |n, d| {
+        n.wrapping_mul(10).wrapping_add(u32::from(d - b'0'))
+    });
     Ok(if negative {
         magnitude.wrapping_neg()
     } else {

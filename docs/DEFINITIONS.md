@@ -29,7 +29,10 @@ spot values checked (local); parse rules are covered by `tests/assets/definition
 BIG/VFS tests cover layout bounds, source precedence, case/slash lookup and
 truncation. The game data is read from the nearest `assets/ZeroHour` and
 `assets/Generals` (`install::local`, skipped with `RGENERALS_NO_ASSETS`): loose Zero
-Hour files first, then its BIGs, then the Generals BIGs. `rgenerals-compat`'s
+Hour files first, then its BIGs, then the Generals BIGs. A `--mod` (CommandLine's
+`parseMod`, `ArchiveFileSystem::loadMods`) puts its loose files before Zero Hour's and
+its BIGs before the stock ones, a later mod BIG overriding an earlier one; the
+original mounts no loose mod files. INI integers wrap as the CRT's `sscanf` does. `rgenerals-compat`'s
 reference test pins selected RNG, checksum, scalar and BaseType conversion values
 (`tests/primitives.json`, D4, D27) and the portable trig bits (D37). CRC is
 rotating-add with per-call XferCRC padding, not CRC32.

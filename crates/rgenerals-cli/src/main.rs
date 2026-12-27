@@ -8,7 +8,7 @@ use rgenerals_assets::{
 use serde::Serialize;
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -21,6 +21,9 @@ use std::{
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
     json: bool,
+    /// Mod folder of BIG files, or one BIG file, mounted over the game data (`-mod`).
+    #[arg(long = "mod", global = true)]
+    mod_path: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -117,10 +120,15 @@ enum Sim {
     },
 }
 
-/// The nearest `assets/ZeroHour` and `assets/Generals`.
-fn content() -> Result<Installation> {
-    install::local()
-        .ok_or_else(|| Error("no game data; put it in assets/ZeroHour and assets/Generals".into()))
+/// The nearest `assets/ZeroHour` and `assets/Generals`, with the mod over them.
+fn content(mod_path: Option<&Path>) -> Result<Installation> {
+    let install = install::local().ok_or_else(|| {
+        Error("no game data; put it in assets/ZeroHour and assets/Generals".into())
+    })?;
+    match mod_path {
+        Some(path) => install.with_mod(path),
+        None => Ok(install),
+    }
 }
 
 fn json(value: &impl Serialize) -> Result<()> {
@@ -132,9 +140,14 @@ fn json(value: &impl Serialize) -> Result<()> {
 
 fn run(cli: Cli, session: &mut rgenerals_scenario::Session) -> Result<bool> {
     match cli.command {
-        Command::Sim { command } => simulation::run(command, cli.json, &content()?, session),
+        Command::Sim { command } => simulation::run(
+            command,
+            cli.json,
+            &content(cli.mod_path.as_deref())?,
+            session,
+        ),
         Command::Assets { command } => {
-            let vfs = session.mount(&content()?)?;
+            let vfs = session.mount(&content(cli.mod_path.as_deref())?)?;
             match command {
                 Assets::List { prefix, .. } => {
                     let files = vfs.list(&prefix)?;

@@ -22,10 +22,12 @@ pub struct Geometry {
     pub minor: f32,
 }
 impl Geometry {
+    /// GeometryInfo takes any radius; a negative one (a mod's detection dummy) covers
+    /// its center cell only.
     fn valid(self) -> bool {
         [self.major, self.minor]
             .iter()
-            .all(|v| v.is_finite() && (0.0..=10_000.0).contains(v))
+            .all(|v| v.is_finite() && *v <= 10_000.0)
     }
 }
 #[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]

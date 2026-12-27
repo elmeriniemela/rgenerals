@@ -198,6 +198,42 @@ fn new_files_mount_without_recapture() {
 }
 
 #[test]
+fn a_mod_mounts_over_the_installations() {
+    let temp = Temp::new();
+    let install = installation(&temp);
+    // loadMods: every BIG under the mod folder, loaded in name order with overwrite.
+    temp.write(
+        "mod/01_Art.big",
+        &big(&[("data/shared.ini", b"mod"), ("data/top.ini", b"old")]),
+    );
+    temp.write("mod/Sub/14_Fixes.big", &big(&[("data/top.ini", b"fixed")]));
+    temp.write("mod/Data/Movies/Intro.bik", b"movie");
+    let vfs =
+        VirtualFileSystem::mount(&install.clone().with_mod(&temp.0.join("mod")).unwrap()).unwrap();
+    // The Zero Hour loose file still comes first, as TheLocalFileSystem does.
+    assert_eq!(vfs.read("data/shared.ini").unwrap(), b"loose");
+    let shared = vfs.list("data/shared.ini").unwrap().pop().unwrap();
+    assert_eq!(
+        (shared.shadowed[0].root, shared.shadowed[0].file.as_str()),
+        (Root::Mod, "01_Art.big")
+    );
+    assert_eq!(vfs.read("data/top.ini").unwrap(), b"fixed");
+    assert_eq!(vfs.read("data/movies/intro.bik").unwrap(), b"movie");
+    assert_eq!(vfs.read("data/base.ini").unwrap(), b"base");
+    // A single BIG file mod (m_modBIG).
+    let single = install.with_mod(&temp.0.join("mod/01_Art.big")).unwrap();
+    let vfs = VirtualFileSystem::mount(&single).unwrap();
+    assert_eq!(vfs.read("data/top.ini").unwrap(), b"old");
+    assert!(vfs.read("data/movies/intro.bik").is_err());
+    assert!(
+        Installation::new(&temp.0.join("zh"), &temp.0.join("gen"))
+            .unwrap()
+            .with_mod(&temp.0.join("missing"))
+            .is_err()
+    );
+}
+
+#[test]
 fn installations_need_two_folders_and_paths_normalize() {
     let temp = Temp::new();
     installation(&temp);

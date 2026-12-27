@@ -4242,7 +4242,7 @@ impl World {
                 return Err(format!("duplicate template {}", template.name));
             }
             for module in &template.modules {
-                validate_module(module)?;
+                validate_module(module).map_err(|e| format!("{}: {e}", template.name))?;
             }
         }
         // Configuration identity is serialized once; per-tick checksums are binary.
@@ -5537,10 +5537,7 @@ impl World {
             || self.movement_enabled
             || specs.len() != self.templates.len()
             || heights.len() != self.templates.len()
-            || heights
-                .iter()
-                .flatten()
-                .any(|h| !h.is_finite() || !(0.0..=10_000.0).contains(h))
+            || heights.iter().flatten().any(|h| !h.is_finite())
             || self.terrain.as_ref().map(|t| t.identity()) != Some(grid.terrain().identity())
         {
             return Err("movement requires a fresh physics world on the same terrain".into());
@@ -10233,8 +10230,7 @@ impl World {
         let angle = self
             .partition
             .as_ref()
-            .unwrap()
-            .entry(id)
+            .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle);
         // The death loop (SoundDeathLoop) until the ground is hit.
         let source = SoundSource::module("HelicopterSlowDeathBehavior", "SoundDeathLoop");
@@ -10283,11 +10279,12 @@ impl World {
             let angle = self
                 .partition
                 .as_ref()
-                .unwrap()
-                .entry(id)
+                .and_then(|p| p.entry(id))
                 .map_or(0.0, |e| e.angle);
-            self.set_orientation(id, angle + h.self_spin * h.orbit as f32)
-                .expect("bounded helicopter spin");
+            if self.partition.is_some() {
+                self.set_orientation(id, angle + h.self_spin * h.orbit as f32)
+                    .expect("bounded helicopter spin");
+            }
             if heli.self_spin_update_delay != 0.0
                 && now.wrapping_sub(h.last_spin_frame) as f32 > heli.self_spin_update_delay
             {
@@ -10535,8 +10532,7 @@ impl World {
         let angle = self
             .partition
             .as_ref()
-            .unwrap()
-            .entry(id)
+            .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle);
         if !self.templates.iter().any(|t| t.name == name) {
             self.boundary(id, "death: rubble template unavailable");
@@ -12532,10 +12528,10 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                     data.close_enough,
                 ]
                 .iter()
-                .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
-                && data.fuel_lifetime <= 1_000_000
-                && data.ignition_delay <= 1_000_000
-                && data.kill_self_delay <= 1_000_000
+                .all(|v| *v >= 0.0 && (v * v).is_finite())
+                && data.fuel_lifetime < 1 << 30
+                && data.ignition_delay < 1 << 30
+                && data.kill_self_delay < 1 << 30
         }
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Projectile { data, .. } => {

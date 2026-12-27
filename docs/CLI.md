@@ -1,8 +1,8 @@
 # Command-line tools
 
 Commands run from the repository root. Content commands read the nearest
-`assets/ZeroHour` and `assets/Generals` ([README](README.md)). `--json` gives a
-machine-readable report.
+`assets/ZeroHour` and `assets/Generals` ([README](README.md)), with the mod given by
+`--mod <folder or .big>` over them. `--json` gives a machine-readable report.
 
 | Command | Purpose |
 |---|---|

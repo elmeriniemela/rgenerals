@@ -3846,23 +3846,35 @@ impl Store {
     ) -> Result<[Option<rgenerals_sim::projectile::LaunchSpec>; 3]> {
         use rgenerals_sim::matrix::Matrix;
         use rgenerals_sim::projectile::LaunchSpec;
-        // W3DModelDraw's default ConditionState: the tank draw's model and bone names.
-        let module = thing
-            .draws
-            .iter()
-            .find(|m| {
-                matches!(
-                    m.module.name.as_str(),
-                    "W3DModelDraw"
-                        | "W3DTruckDraw"
-                        | "W3DTankDraw"
-                        | "W3DTankTruckDraw"
-                        | "W3DOverlordTankDraw"
-                        | "W3DOverlordAircraftDraw"
-                        | "W3DDependencyModelDraw"
-                )
+        // Without a model draw, state or model (a mod's invisible turret) there are no
+        // bones: every weapon launches from the object's origin.
+        let origin = || {
+            [0, 1, 2].map(|slot| {
+                launches[slot].then(|| LaunchSpec {
+                    bone: Matrix(rgenerals_sim::matrix::IDENTITY.0),
+                    barrels: vec![],
+                    turret_position: [0.0; 3],
+                    pitch_position: [0.0; 3],
+                    art_angle: 0.0,
+                    art_pitch: 0.0,
+                })
             })
-            .ok_or_else(|| Error(format!("{} has no model draw", template.name)))?;
+        };
+        // W3DModelDraw's default ConditionState: the tank draw's model and bone names.
+        let Some(module) = thing.draws.iter().find(|m| {
+            matches!(
+                m.module.name.as_str(),
+                "W3DModelDraw"
+                    | "W3DTruckDraw"
+                    | "W3DTankDraw"
+                    | "W3DTankTruckDraw"
+                    | "W3DOverlordTankDraw"
+                    | "W3DOverlordAircraftDraw"
+                    | "W3DDependencyModelDraw"
+            )
+        }) else {
+            return Ok(origin());
+        };
         let state = module
             .module
             .fields
@@ -3875,9 +3887,10 @@ impl Store {
                     Some(fields)
                 }
                 _ => None,
-            })
-            .ok_or_else(|| Error(format!("{} has no default condition state", template.name)))?;
-        let state = variant.unwrap_or(state);
+            });
+        let Some(state) = variant.or(state.map(Vec::as_slice)) else {
+            return Ok(origin());
+        };
         let tokens = |token: &str| -> Option<Vec<String>> {
             state.iter().rev().find_map(|e| match &e.value {
                 Value::Tokens(t) if e.token == token => Some(t.clone()),
@@ -3892,8 +3905,9 @@ impl Store {
                 .and_then(|e| e.value.real())
                 .unwrap_or(0.0)
         };
-        let model =
-            state_model(state).ok_or_else(|| Error(format!("{} has no model", template.name)))?;
+        let Some(model) = state_model(state) else {
+            return Ok(origin());
+        };
         let turret_bone = tokens("Turret").and_then(|t| t.first().map(|b| b.to_lowercase()));
         let pitch_bone = tokens("TurretPitch").and_then(|t| t.first().map(|b| b.to_lowercase()));
         let bones = rgenerals_assets::w3d::pristine_bone_transforms(

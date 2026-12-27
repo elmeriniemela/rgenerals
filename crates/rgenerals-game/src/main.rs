@@ -89,6 +89,9 @@ struct Args {
         default_value = "artifacts/sessions/session.json"
     )]
     export: PathBuf,
+    /// Mod folder of BIG files, or one BIG file, mounted over the game data (`-mod`).
+    #[arg(long = "mod")]
+    mod_path: Option<PathBuf>,
 }
 struct App<'a> {
     player: Playback,
@@ -3947,8 +3950,11 @@ fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
 }
 
 fn execute(args: Args, session: &mut rgenerals_scenario::Session) -> Result<(), Box<dyn Error>> {
-    let install = rgenerals_assets::install::local()
+    let mut install = rgenerals_assets::install::local()
         .ok_or("no game data; put it in assets/ZeroHour and assets/Generals")?;
+    if let Some(path) = &args.mod_path {
+        install = install.with_mod(path)?;
+    }
     let vfs = session.mount_with_user_maps(&install, std::path::Path::new(USER_MAP_DIR))?;
     let controls: scene::Controls = load_options(CONTROLS, "Mouse options");
     let mut host = Host {

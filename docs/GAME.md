@@ -19,6 +19,15 @@ cargo run --release -p rgenerals-game    # the main menu
 ./rgenerals scenarios/skirmish-play-usa.json --paused   # beside an assets/ folder
 ```
 
+`--mod <folder or .big>` mounts a mod over the game data, as the original's `-mod`
+does: every BIG file under the folder (a later name overrides an earlier one) and the
+folder's loose files such as its movies. A mod plays only as far as this port's rules
+reach; unported features are refused or reported like stock ones:
+
+```bash
+cargo run --release -p rgenerals-game -- --mod assets/Mods/ShockWave
+```
+
 A Linux desktop and Vulkan driver are needed for viewing; automated verification
 needs neither. Packages: [README](README.md#build-and-play).
 
