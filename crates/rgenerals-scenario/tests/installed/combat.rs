@@ -3246,3 +3246,27 @@ fn drone_armor_toughens_air_force_drones() {
         ],
     }));
 }
+
+/// Object::calculateHeightAboveTerrain measures from the object's layer: a Ranger
+/// (id 1) killed by Rocket Buggy rockets on Winding River's KandaharBridge deck is
+/// flung, lands on the deck rather than waiting for the riverbed below, bounces, and is
+/// removed when its timers run out instead of flailing there forever.
+#[test]
+fn ranger_flung_on_a_bridge_lands_on_its_deck() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, 1, "AmericaInfantryRanger", [2060.0, 485.0, 60.0]],
+            [2, 2, "GLAVehicleRocketBuggy", [2200.0, 485.0, 60.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 1000, "object": 1, "see": "It died, landed on the deck and bounced", "dead": true, "min_altitude": 40, "flags": ["EXPLODED_BOUNCING"]},
+            {"tick": 1300, "object": 1, "see": "It is removed after its timers run out", "removed": true},
+        ],
+    }));
+}

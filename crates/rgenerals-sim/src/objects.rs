@@ -10738,8 +10738,8 @@ impl World {
         }
     }
     fn update_death(&mut self, index: usize, slot: usize) -> bool {
-        let p = self.objects[index].as_ref().unwrap().position;
-        let ground = self.ground_height(p[0], p[1]);
+        // isAboveTerrain: over getLayerHeight, so a corpse lands on a bridge deck.
+        let altitude = self.height_above_terrain(self.objects[index].as_ref().unwrap());
         let o = self.objects[index].as_mut().unwrap();
         let Some((active, state)) = &mut o.death else {
             return false;
@@ -10765,7 +10765,7 @@ impl World {
             state.midpoint += 1;
             state.destruction += 1;
             (sink_frame, midpoint, destruction) = (state.sink, state.midpoint, state.destruction);
-            state.bounced = position[2] - ground <= 0.0;
+            state.bounced = altitude <= 0.0;
         }
         let sink = self.tick >= sink_frame && data.sink_rate > 0.0;
         if sink {
