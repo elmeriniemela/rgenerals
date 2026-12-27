@@ -184,7 +184,7 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
 
 ## Not ported
 
-- Diplomacy's buddy page; finer load-screen steps inside the map and object load.
+- Diplomacy's buddy page (online only).
 - Online play.
 - Camera-aligned and oriented meshes, in drawing and picking: the loader rejects
   their geometry type, and the local stock material inventory rejects no model for it.

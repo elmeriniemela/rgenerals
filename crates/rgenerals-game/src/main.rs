@@ -2859,9 +2859,8 @@ fn prepare_reporting(
     let lobby_local = scenario.pointer("/skirmish/local").and_then(|l| l.as_u64());
     let prepared = rgenerals_scenario::load_value(vfs, scenario)?;
     // The map, its sides and its objects stand; the original's drawables load their
-    // models in its object loop (LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS up to
-    // LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS), here the steps below, each at its
-    // rough share of the load time.
+    // models in its object loop, from LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS on
+    // (`load_ticking` advances it).
     progress(LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS);
     let map = prepared.map.clone().ok_or_else(|| {
         format!("{name} has no map and is headless-only; run it with `rgenerals-cli sim run`")
@@ -2984,7 +2983,6 @@ fn prepare_reporting(
             anim: None,
         });
     }
-    progress(35);
     // Every ConditionState model other than the default (findBestInfo picks one),
     // loaded on every core.
     let mut wanted: Vec<(String, String)> = vec![];
@@ -3162,9 +3160,7 @@ fn prepare_reporting(
         }
     }
     view.stock_camera = (camera[0] > 0.0 && camera[2] > 0.0).then_some(camera);
-    progress(45);
     load_auxiliary_models(vfs, &player, &mut view)?;
-    progress(60);
     view.inspect = inspect;
     view.update_fog(&player);
     attach_model_states(vfs, &mut player, &mut view);
@@ -3695,7 +3691,6 @@ fn present_value(
     particles.prepare_models(vfs, &player.model_states);
     (terrain.particle_images).extend(particles::images(vfs, particles.emitter_textures()));
     player.particles = Some(particles);
-    progress(70);
     // The templates whose drawables carry a SwayClientUpdate.
     if let Ok(things) = rgenerals_assets::data::Things::build(&catalog) {
         player.beacons.load_specs(&player.templates, &things);
@@ -3718,7 +3713,6 @@ fn present_value(
             .map_or(0.0, |s| s.height)
     };
     terrain.roads = road::load(&catalog, vfs, &terrain.map.terrain);
-    progress(74);
     let object_lights = terrain
         .map
         .terrain
@@ -3781,7 +3775,6 @@ fn present_value(
             m.bounds_max[1] - m.bounds_min[1],
         ])
     });
-    progress(77);
     terrain.casters = shadow::casters(&catalog, &player.templates, &mut |model| {
         rgenerals_assets::w3d::load(vfs, &format!("art/w3d/{model}.w3d")).ok()
     });
@@ -3976,8 +3969,7 @@ fn execute(args: Args, session: &mut rgenerals_scenario::Session) -> Result<(), 
         let (outbox, loaded) = mpsc::channel();
         scope.spawn(move || {
             for job in inbox {
-                let progress = |step| drop(outbox.send(Loaded::Progress(step)));
-                if outbox.send(load(vfs, job, &progress)).is_err() {
+                if outbox.send(load_ticking(vfs, job, &outbox)).is_err() {
                     break;
                 }
             }
@@ -3999,6 +3991,38 @@ fn execute(args: Args, session: &mut rgenerals_scenario::Session) -> Result<(), 
     Ok(())
 }
 
+/// `load` on the loader thread, sending its progress steps. From
+/// LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS the bar advances as the original's object
+/// loop does: one step for every half second of loading, up to
+/// LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS.
+fn load_ticking(
+    vfs: &rgenerals_assets::vfs::VirtualFileSystem,
+    job: Job,
+    outbox: &mpsc::Sender<Loaded>,
+) -> Loaded {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    let (ticking, done) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        let ticker = scope.spawn(|| {
+            let mut step = LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS;
+            while !done.load(Relaxed) {
+                std::thread::park_timeout(Duration::from_millis(500));
+                if !done.load(Relaxed) && ticking.load(Relaxed) {
+                    step = (step + 1).min(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
+                    drop(outbox.send(Loaded::Progress(step)));
+                }
+            }
+        });
+        let progress = |step| {
+            ticking.store(step == LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS, Relaxed);
+            drop(outbox.send(Loaded::Progress(step)));
+        };
+        let loaded = load(vfs, job, &progress);
+        done.store(true, Relaxed);
+        ticker.thread().unpark();
+        loaded
+    })
+}
 /// What a game starts from: a scenario (the original's `-file`, or the lobby's), a
 /// save (`doLoadGame`) or a replay (`RecorderClass::playbackFile`).
 #[derive(Debug, Clone, PartialEq)]
