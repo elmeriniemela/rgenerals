@@ -57,7 +57,7 @@ fn clamp_to(v: f32, [lo, hi]: [[f32; 2]; 2], k: usize) -> f32 {
 /// A camera bookmark (`ViewLocation`): look-at point, yaw, elevation and zoom.
 pub type Location = ([f32; 3], f32, f32, f32);
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Camera {
     pub shake_intensity: f32,
     pub shake_direction: [f32; 2],

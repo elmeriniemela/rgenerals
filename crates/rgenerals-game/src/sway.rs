@@ -64,6 +64,10 @@ pub struct Sway {
     /// The templates with a SwayClientUpdate, and each such drawable's sway.
     #[serde(skip)]
     pub swaying: Vec<bool>,
+    /// The view's camera for `Drawable::isVisible` (the scene's sphere cull); None
+    /// counts every drawable as seen.
+    #[serde(skip)]
+    pub view: Option<crate::camera::Camera>,
     trees: BTreeMap<u32, TreeSway>,
 }
 /// SwayClientUpdate: the sway phase, its step, the current, limit and lean angles,
@@ -87,6 +91,7 @@ impl Default for Sway {
             random: SEED,
             floats: BTreeMap::new(),
             swaying: vec![],
+            view: None,
             trees: BTreeMap::new(),
         }
     }
@@ -136,7 +141,9 @@ impl Sway {
                 if core.toppling(id) {
                     t.swaying = false;
                 }
-                tree_sway(t, &breeze, core.burned(id), &mut self.random);
+                let radius = core.bounding_circle_radius(o.template).unwrap_or(0.0);
+                let seen = (self.view.as_ref()).is_none_or(|c| c.sees(o.position, radius));
+                tree_sway(t, &breeze, core.burned(id), seen, &mut self.random);
             }
             let Some(input) = core.client_physics(id) else {
                 if let Some((_, xform)) = self.states.get_mut(&id) {
@@ -184,8 +191,19 @@ impl Sway {
 /// bumps its version): a new breeze rolls the limit, step and lean within
 /// the randomness; each frame the phase steps and the instance matrix turns by the
 /// angle's change against the breeze direction. A burned tree stops for good.
-fn tree_sway(t: &mut TreeSway, info: &crate::tree::Breeze, burned: bool, random: &mut u32) {
+/// A new breeze is always taken up, even off screen, "so that things offscreen won't
+/// 'pop' when first viewed"; otherwise only drawables in view sway.
+fn tree_sway(
+    t: &mut TreeSway,
+    info: &crate::tree::Breeze,
+    burned: bool,
+    seen: bool,
+    random: &mut u32,
+) {
     if !t.swaying {
+        return;
+    }
+    if t.version == Some(info.version) && !seen {
         return;
     }
     if t.version != Some(info.version) {
@@ -1030,7 +1048,7 @@ mod tests {
         };
         let mut random = SEED;
         let info = crate::tree::Breeze::default();
-        tree_sway(&mut t, &info, false, &mut random);
+        tree_sway(&mut t, &info, false, true, &mut random);
         assert!((t.limit / info.intensity - 1.0).abs() <= 0.1 + 1e-6);
         assert!((t.delta * info.period as f32 / (2.0 * PI) - 1.0).abs() <= 0.1 + 1e-6);
         let expected = t.delta.cos() * t.limit + t.lean;
@@ -1039,13 +1057,24 @@ mod tests {
         let up = t.instance.rotate_vector([0.0, 0.0, 1.0]);
         assert!((up[2] - t.angle.cos()).abs() < 1e-4, "{up:?}");
         for _ in 0..10 {
-            tree_sway(&mut t, &info, false, &mut random);
+            tree_sway(&mut t, &info, false, true, &mut random);
         }
+        // Out of view the sway holds until it is seen or the breeze changes.
+        let held = (t.value, t.angle);
+        tree_sway(&mut t, &info, false, false, &mut random);
+        assert_eq!((t.value, t.angle), held);
+        let gust = crate::tree::Breeze {
+            version: info.version + 1,
+            ..info
+        };
+        tree_sway(&mut t, &gust, false, false, &mut random);
+        assert_eq!(t.version, Some(gust.version));
+        tree_sway(&mut t, &info, false, true, &mut random);
         let phase = t.value;
-        tree_sway(&mut t, &info, true, &mut random);
+        tree_sway(&mut t, &info, true, true, &mut random);
         assert!(!t.swaying);
         let (angle, instance) = (t.angle, t.instance);
-        tree_sway(&mut t, &info, false, &mut random);
+        tree_sway(&mut t, &info, false, true, &mut random);
         assert_eq!(
             (t.angle, t.instance, t.value),
             (angle, instance, phase + t.delta)

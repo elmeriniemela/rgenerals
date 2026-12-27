@@ -176,8 +176,8 @@ pub struct Vertex {
 pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x3];
 
-/// A tree type's mesh (`addTreeType`: the HLOD's first sub-object, offset by its
-/// bone, with its vertex material's emissive).
+/// A tree type's mesh (`addTreeType`: the HLOD's first sub-object in its own space,
+/// with its bone's translation as `offset` and its vertex material's emissive).
 #[derive(Debug, Clone, Default)]
 pub struct Mesh {
     pub positions: Vec<[f32; 3]>,
@@ -186,6 +186,8 @@ pub struct Mesh {
     pub colors: Vec<[u8; 4]>,
     pub triangles: Vec<[u32; 3]>,
     pub emissive: [f32; 3],
+    /// m_offset: the sub-object's bone translation (its rotation is dropped).
+    pub offset: [f32; 3],
     /// addTreeType's m_shadowSize: the model box's X plus Y extents.
     pub shadow_size: f32,
 }
@@ -694,8 +696,10 @@ impl Forest {
                 let (sin, cos) = t.angle.sin_cos();
                 for i in 0..n {
                     let p = mesh.positions[i];
-                    let (x, y) = (p[0] * t.scale, p[1] * t.scale);
-                    let local = [x * cos - y * sin, y * cos + x * sin, p[2] * t.scale];
+                    // The offset's X and Y scale with the tree; its Z does not.
+                    let o = mesh.offset;
+                    let (x, y) = ((p[0] + o[0]) * t.scale, (p[1] + o[1]) * t.scale);
+                    let local = [x * cos - y * sin, y * cos + x * sin, p[2] * t.scale + o[2]];
                     let world = if t.state != Topple::Upright {
                         t.transform(local)
                     } else {
@@ -733,8 +737,9 @@ impl Forest {
     }
 }
 
-/// `addTreeType` for one ModelName/TextureName pair: the model's first mesh as posed
-/// (the HLOD's first sub-object with its bone offset) and `updateTexture`'s image.
+/// `addTreeType` for one ModelName/TextureName pair: the model's first mesh with its
+/// bone's translation (the HLOD's first sub-object's `Get_Bone_Transform(0)`) and
+/// `updateTexture`'s image.
 pub fn load_type(
     vfs: &rgenerals_assets::vfs::VirtualFileSystem,
     draw: &TreeDraw,
@@ -745,10 +750,17 @@ pub fn load_type(
     )
     .ok()?;
     let posed = model.meshes.first()?;
+    let rest = *model.mesh_rest.first()?;
+    let offset = [rest[0][3], rest[1][3], rest[2][3]];
+    // The pose back out: the transpose of the bone's rotation.
+    let local = |v: [f32; 3]| std::array::from_fn(|c| (0..3).map(|r| rest[r][c] * v[r]).sum());
     let material = posed.material.as_ref();
     let mesh = Mesh {
-        positions: posed.positions.clone(),
-        normals: posed.normals.clone(),
+        positions: (posed.positions.iter())
+            .map(|p| local(std::array::from_fn(|k| p[k] - offset[k])))
+            .collect(),
+        normals: posed.normals.iter().map(|&n| local(n)).collect(),
+        offset,
         uvs: material.map(|m| m.uvs.clone()).unwrap_or_default(),
         colors: material.map(|m| m.colors.clone()).unwrap_or_default(),
         triangles: posed.triangles.clone(),
@@ -898,6 +910,7 @@ mod tests {
             colors: vec![],
             triangles: vec![[0, 1, 2]],
             emissive: [0.0; 3],
+            offset: [0.0; 3],
             shadow_size: 0.0,
         };
         Forest {
@@ -909,6 +922,20 @@ mod tests {
     }
     fn draw() -> TreeDraw {
         TreeDraw::parse(&[])
+    }
+
+    /// Source-derived loadTreesInVertexAndIndexBuffers: the bone offset's X and Y
+    /// scale with the tree and its Z is added after scaling.
+    #[test]
+    fn a_scaled_tree_scales_its_bone_offset_across_but_not_up() {
+        let mut f = forest(draw());
+        Arc::get_mut(&mut f.types).unwrap()[0].1.offset = [1.0, 0.0, 10.0];
+        f.trees[0] = Tree::new(0, [100.0, 100.0, 5.0], 0.0, 2.0);
+        let (v, _, _) = f.mesh();
+        let p = v.iter().map(|v| v.position).collect::<Vec<_>>();
+        assert_eq!(p[0], [102.0, 15.0, 100.0]);
+        assert_eq!(p[1], [102.0, 55.0, 100.0]);
+        assert_eq!(p[2], [104.0, 15.0, 100.0]);
     }
 
     /// Source-derived applyTopplingForce/updateTopplingTree: MinimumToppleSpeed 0.5 at

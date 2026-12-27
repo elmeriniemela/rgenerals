@@ -2163,6 +2163,7 @@ impl ApplicationHandler for App<'_> {
                 let multiplier = self.script_camera.time_multiplier.0;
                 let before = self.player.world.tick();
                 self.record_replay_camera();
+                self.player.sway.view = Some(self.terrain.camera.clone());
                 self.player.advance(elapsed, multiplier);
                 self.follow_replay_camera(before);
                 self.transition_credit = (self.transition_credit + elapsed.as_secs_f32()).min(0.25);
