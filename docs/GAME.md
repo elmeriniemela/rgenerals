@@ -175,7 +175,9 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
 - JetAIUpdate's LockonTickSound (no stock jet sets it); force-move mode and its
   VoiceCrush (stock CommandMap comments the binding out).
 - Camera culling of off-screen emitters and the predictive particle LOD.
-- The camera's field of view and edge constraint are approximations of W3D's.
+- W3DView's near and far clip planes (MAP_XY_FACTOR and 1200): the client's are
+  deeper, and at stock pitch and heights the view's top edge meets the ground about
+  600 units away.
 
 ## Frame cost
 

@@ -9,14 +9,13 @@ detail.
 
 ## Outcome
 
-- The presentation entries a player can see: TERRAIN and MODELS drawing details,
-  and GAME's camera field of view and edge constraint.
+- The presentation entries a player can see: TERRAIN and MODELS drawing details.
 - Each entry left unported keeps the stock reason it changes nothing for the player.
 
 ## First reads
 
 - The owning feature doc's "Not ported" section and the original classes it names
-  (`W3DView`).
+  (`HeightMapRenderObjClass`, `W3DModelDraw`).
 
 ## Acceptance
 
