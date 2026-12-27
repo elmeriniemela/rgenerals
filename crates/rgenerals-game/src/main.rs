@@ -486,7 +486,7 @@ impl App<'_> {
                         self.ui("GUIClickDisabled");
                     } else {
                         self.ui("GUIGenShortcutClick");
-                        let (message, mode) = input::press_shortcut(shortcut);
+                        let (message, mode) = input::press_shortcut(&self.player, shortcut);
                         if let Some(message) = message {
                             self.send(message);
                         }
@@ -1144,6 +1144,7 @@ impl App<'_> {
             builder,
             angle,
             anchor,
+            ..
         } = &self.mode
         else {
             return None;
@@ -1172,13 +1173,20 @@ impl App<'_> {
             builder,
             angle,
             anchor: Some(position),
+            power,
         } = self.mode.clone()
         {
             // PlaceEventTranslator: canMakeUnit again (a hacker may have stolen the
             // cash), then the location. Its four refusals keep the placement armed.
+            // A special power construction always may (BuildAssistant::canMakeUnit).
             use rgenerals_sim::command::CanMake;
             let core = self.player.world.core();
-            let label = match core.can_make_unit(builder, &unit) {
+            let can_make = if power.is_some() {
+                CanMake::Ok
+            } else {
+                core.can_make_unit(builder, &unit)
+            };
+            let label = match can_make {
                 CanMake::Ok => None,
                 CanMake::NoMoney => {
                     self.triggers.eva.set("InsufficientFunds");
@@ -1207,6 +1215,16 @@ impl App<'_> {
                 return;
             }
             self.mode = input::Mode::Normal;
+            // The Sneak Attack: MSG_DO_SPECIAL_POWER_AT_LOCATION from the builder.
+            if let Some(power) = power {
+                self.send(rgenerals_sim::objects::Message::DoSpecialPowerAtLocation {
+                    power,
+                    position,
+                    angle,
+                    source: Some(builder),
+                });
+                return;
+            }
             self.send(rgenerals_sim::objects::Message::DozerConstruct {
                 unit,
                 position,
@@ -6178,6 +6196,84 @@ mod installed_team_preparation {
         assert!((5.0..30.0).contains(&early) && (60.0..90.0).contains(&late));
         assert_eq!(snipe(&mut player, 1150), (Ready, None));
     }
+    /// getCommandAvailability's default case leaves the hijack, car bomb and sabotage
+    /// buttons available, and the Sneak Attack (SPECIAL_POWER_CONSTRUCT) is hidden
+    /// until its science is bought; its press arms the tunnel's placement for the
+    /// command center (`placeBuildAvailable` with `setSpecialPowerConstructionCommandButton`).
+    #[test]
+    fn stock_infiltrator_buttons_and_the_sneak_attack_placement() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 100, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 0, "players": [
+                {"player": 1, "template": "FactionGLA", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                object(900, 1, "GLAInfantryHijacker", [1250.0, 700.0]),
+                object(901, 1, "GLAInfantryTerrorist", [1260.0, 700.0]),
+                object(902, 1, "GLAInfantrySaboteur", [1270.0, 700.0]),
+                object(903, 1, "GLACommandCenter", [1500.0, 900.0]),
+            ],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [903]}},
+            ],
+        });
+        let (mut player, _) = super::prepare_value(vfs, scenario, "infiltrators", false).unwrap();
+        use rgenerals_sim::command::Availability::{Hidden, Ready};
+        let availability = |player: &crate::playback::Playback, id: u32, name: &str| {
+            let core = player.world.core();
+            core.command_availability(id, core.command_button(name).unwrap())
+        };
+        for (id, name) in [
+            (900, "Command_GLAInfantryHijack"),
+            (901, "Command_GLAInfantryTerroristMakeCarBomb"),
+            (902, "Command_SabotageBuilding"),
+        ] {
+            assert_eq!(availability(&player, id, name), Ready, "{name}");
+        }
+        assert_eq!(availability(&player, 903, "Command_SneakAttack"), Hidden);
+        player
+            .world
+            .core_mut()
+            .grant_science(1, "SCIENCE_SneakAttack");
+        while player.world.tick() < 10 {
+            player.single_step();
+        }
+        let slot = crate::input::command_slots(&player)
+            .into_iter()
+            .find(|s| s.button.name == "Command_SneakAttack")
+            .unwrap();
+        assert_eq!(slot.availability, Ready);
+        let (message, mode) = crate::input::press_slot(&mut player, &slot);
+        assert!(message.is_none());
+        let Some(crate::input::Mode::Place {
+            unit,
+            builder,
+            power,
+            ..
+        }) = mode
+        else {
+            panic!("the Sneak Attack arms a placement");
+        };
+        assert_eq!(
+            (unit.as_str(), builder, power.as_deref()),
+            (
+                "GLASneakAttackTunnelNetwork",
+                903,
+                Some("SuperweaponSneakAttack")
+            )
+        );
+    }
     #[test]
     fn stock_behind_building_markers_classify_occluders_and_occludees() {
         let Some(install) = rgenerals_assets::install::local() else {
@@ -9859,7 +9955,7 @@ mod installed_team_preparation {
                 .iter()
                 .any(|w| w.name == side.parent && w.image() == Some("SATraySmall"))
         );
-        let (_, side_mode) = input::press_shortcut(&side);
+        let (_, side_mode) = input::press_shortcut(&player, &side);
         assert!(
             matches!(side_mode, Some(input::Mode::Power { source, .. }) if source == center),
             "the shortcut arms the power from the Command Center"

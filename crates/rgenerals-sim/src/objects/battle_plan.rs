@@ -149,6 +149,18 @@ impl World {
             .any(|m| matches!(m, ModuleData::BattlePlan { .. }))
             .then_some(o.battle_plan.desired)
     }
+    /// `BattlePlanUpdate::getActiveBattlePlan`: the plan affecting the army while
+    /// active, else 0 (PLANSTATUS_NONE).
+    pub fn active_battle_plan(&self, id: u32) -> Option<u8> {
+        let o = self.object(id)?;
+        self.battle_plan_desired(id)?;
+        let p = o.battle_plan;
+        Some(if p.status == Status::Active {
+            p.affecting
+        } else {
+            0
+        })
+    }
     /// BattlePlanUpdate's current animation phase and configured loop duration.
     pub fn battle_plan_state(&self, id: u32) -> Option<(State, u32)> {
         let o = self.object(id)?;

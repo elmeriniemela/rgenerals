@@ -228,7 +228,6 @@ impl World {
             "SELL" if o.script_status.unsellable => Availability::Hidden,
             "SELL" if o.subdued => Availability::Restricted,
             "SELL"
-            | "STOP"
             | "ATTACK_MOVE"
             | "GUARD"
             | "GUARD_WITHOUT_PURSUIT"
@@ -263,14 +262,17 @@ impl World {
                 }
             }
             "EVACUATE" => {
-                if self.riders(id).is_empty() {
+                if self.riders(id).is_empty() || o.subdued {
                     Availability::Restricted
                 } else {
                     Availability::Ready
                 }
             }
             // A shortcut is evaluated on findMostReadyShortcutSpecialPowerOfType's object.
-            "SPECIAL_POWER" | "SPECIAL_POWER_FROM_SHORTCUT" => {
+            "SPECIAL_POWER"
+            | "SPECIAL_POWER_FROM_SHORTCUT"
+            | "SPECIAL_POWER_CONSTRUCT"
+            | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => {
                 let Some(power) = &button.special_power else {
                     return Availability::Hidden;
                 };
@@ -339,7 +341,16 @@ impl World {
             }
             // The rider portraits need riders (and the MSG_EXIT path, not ported).
             "EXIT_CONTAINER" => Availability::Hidden,
-            _ => Availability::Restricted,
+            // Command_StrategyCenter_Stop (OPTION_ONE) stops only a bombardment (plan 1).
+            "STOP"
+                if button.has_option("OPTION_ONE")
+                    && self.active_battle_plan(id).is_some_and(|plan| plan != 1) =>
+            {
+                Availability::Restricted
+            }
+            // The other kinds (hijack, car bomb, sabotage, select all of a type, the
+            // beacon, combat drop's peers) are always available.
+            _ => Availability::Ready,
         }
     }
     /// The inverse build-up clock `getCommandAvailability` draws on a not-ready

@@ -25,6 +25,9 @@ pub enum Mode {
         builder: u32,
         angle: f32,
         anchor: Option<[f32; 3]>,
+        /// SPECIAL_POWER_CONSTRUCT (`setSpecialPowerConstructionCommandButton`): the
+        /// placement fires this power at the spot instead of building there.
+        power: Option<String>,
     },
     AttackMove,
     CombatDrop,
@@ -1427,12 +1430,40 @@ pub fn shortcut_slots(player: &Playback) -> Vec<Shortcut> {
     }
     out
 }
-/// GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT: SPECIAL_POWER from the most ready source.
-pub fn press_shortcut(shortcut: &Shortcut) -> (Option<Message>, Option<Mode>) {
+/// GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT: SPECIAL_POWER from the most ready source;
+/// SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT places the structure for that source.
+pub fn press_shortcut(player: &Playback, shortcut: &Shortcut) -> (Option<Message>, Option<Mode>) {
     if shortcut.slot.availability != Availability::Ready {
         return (None, None);
     }
-    special_power_press(&shortcut.slot.button, shortcut.source, true)
+    let button = &shortcut.slot.button;
+    if button.command == "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" {
+        let power = button.special_power.clone();
+        return (None, placement(player, button, shortcut.source, power));
+    }
+    special_power_press(button, shortcut.source, true)
+}
+/// `InGameUI::placeBuildAvailable` for the button's structure, starting at the
+/// template's PlacementViewAngle.
+fn placement(
+    player: &Playback,
+    button: &Button,
+    builder: u32,
+    power: Option<String>,
+) -> Option<Mode> {
+    let unit = button.object.clone()?;
+    Some(Mode::Place {
+        angle: player
+            .control_bar
+            .placement_angles
+            .get(&unit)
+            .copied()
+            .unwrap_or(0.0),
+        unit,
+        builder,
+        anchor: None,
+        power,
+    })
 }
 /// `Player::isScienceDisabled`, then `isScienceHidden`, for a button's first science.
 fn science_gated(
@@ -1511,20 +1542,10 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
     };
     let button = &slot.button;
     match button.command.as_str() {
-        "DOZER_CONSTRUCT" => (
+        "DOZER_CONSTRUCT" => (None, placement(player, button, first, None)),
+        "SPECIAL_POWER_CONSTRUCT" => (
             None,
-            button.object.clone().map(|unit| Mode::Place {
-                // InGameUI::placeBuildAvailable: the template's PlacementViewAngle.
-                angle: player
-                    .control_bar
-                    .placement_angles
-                    .get(&unit)
-                    .copied()
-                    .unwrap_or(0.0),
-                unit,
-                builder: first,
-                anchor: None,
-            }),
+            placement(player, button, first, button.special_power.clone()),
         ),
         "UNIT_BUILD" => {
             let id = player
