@@ -271,6 +271,7 @@ impl App<'_> {
             "tints": &self.player.tints,
             "stealth": &self.player.stealth,
             "beacons": (&self.player.beacons.live, &self.player.beacons.hidden),
+            "sway": &self.player.sway,
             "animations": self.player.model_states.iter()
                 .map(|(unit, b)| (unit, b.animation_fractions()))
                 .collect::<Vec<_>>(),
@@ -4349,6 +4350,7 @@ impl<'a> Host<'a> {
             if let Ok(stealth) = serde_json::from_value(client["stealth"].clone()) {
                 app.player.stealth = stealth;
             }
+            app.player.sway.load(&client["sway"]);
             if let Ok((live, hidden)) = serde_json::from_value(client["beacons"].clone()) {
                 (app.player.beacons.live, app.player.beacons.hidden) = (live, hidden);
             }

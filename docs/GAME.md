@@ -125,7 +125,8 @@ placement and hidden meshes, re-created in its bind pose (`W3DGhostObject::xfer`
 the tree buffer's toppled, sinking and removed trees (`W3DTreeBuffer::xfer`) and
 CHUNK_Radar's events (Space still looks at the last one) and each drawable's animation
 progress outside transitions (`W3DModelDraw::xfer`'s fraction of the last frame),
-color tint, flash count, stealth look and opacities (`Drawable::xfer`), and each
+color tint, flash count, stealth look, opacities and chassis motion (`Drawable::xfer`'s
+`m_locoInfo`), SwayClientUpdate's sway, and each
 beacon's smoke, radar pulse timer and hiding (BeaconClientUpdate). The scripts' earlier speech,
 sounds, captions, flashes and camera moves are not played again, and script-hidden
 superweapon timers stay hidden. Loading announces nothing:

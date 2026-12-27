@@ -4,6 +4,7 @@
 //! (`calcPhysicsXformHoverOrWings`), MOTORCYCLE (`calcPhysicsXformMotorcycle`) and
 //! THRUST (`calcPhysicsXformThrust`) appearances, and `applyPhysicsXform`.
 use rgenerals_sim::locomotor::{Appearance, ClientPhysics, Sway as Params};
+use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::f32::consts::PI;
 
@@ -12,7 +13,7 @@ pub const UPDATE: &str = "SwayClientUpdate";
 
 /// `TWheelInfo`: the suspension's tire height offsets, the smoothed front wheel
 /// angle and how long the object was last in the air.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WheelInfo {
     pub front_left: f32,
     pub front_right: f32,
@@ -23,7 +24,7 @@ pub struct WheelInfo {
     pub frames_airborne: i32,
 }
 /// `DrawableLocoInfo`.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct LocoInfo {
     pitch: f32,
     pitch_rate: f32,
@@ -43,14 +44,14 @@ struct LocoInfo {
     wobble_down: bool,
 }
 /// `PhysicsXformInfo`: total pitch, roll, yaw and Z offset.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Xform {
     pitch: f32,
     roll: f32,
     yaw: f32,
     z: f32,
 }
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Sway {
     /// Each drawable's loco info (allocated by its first calcPhysicsXform and kept
     /// across locomotor changes) and, when applied this frame, its xform.
@@ -58,15 +59,17 @@ pub struct Sway {
     /// GameClientRandomValue, independent of the authoritative streams.
     random: u32,
     /// FloatUpdate's instance matrix of each floating drawable: yaw and pitch.
+    #[serde(skip)]
     floats: BTreeMap<u32, [f32; 2]>,
     /// The templates with a SwayClientUpdate, and each such drawable's sway.
+    #[serde(skip)]
     pub swaying: Vec<bool>,
     trees: BTreeMap<u32, TreeSway>,
 }
 /// SwayClientUpdate: the sway phase, its step, the current, limit and lean angles,
 /// the breeze version it follows, whether it still sways, and the instance matrix
 /// its rotations accumulate in.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct TreeSway {
     value: f32,
     delta: f32,
@@ -90,6 +93,14 @@ impl Default for Sway {
 }
 const SEED: u32 = 0x2545_f491;
 impl Sway {
+    /// A save's loco infos (Drawable::xfer's `m_locoInfo`) and SwayClientUpdate
+    /// states, keeping this setup's templates.
+    pub fn load(&mut self, saved: &serde_json::Value) {
+        if let Ok(loaded) = Self::deserialize(saved) {
+            let swaying = std::mem::take(&mut self.swaying);
+            *self = Self { swaying, ..loaded };
+        }
+    }
     pub fn reset(&mut self) {
         self.states.clear();
         self.random = SEED;
@@ -754,6 +765,28 @@ mod tests {
     /// Source-derived calcPhysicsXformTreads: on a slope the chassis settles to the
     /// ground pitch; braking (negative forward acceleration under motive force)
     /// pitches the nose by ForwardAccelerationPitchFactor within the limits.
+    /// Synthetic: a save keeps the loco infos, tree sways and random state, and the
+    /// loading setup keeps its own SwayClientUpdate templates.
+    #[test]
+    fn a_save_keeps_loco_infos_and_tree_sways() {
+        let mut saved = Sway::default();
+        let info = LocoInfo {
+            pitch: 0.1,
+            roll_rate: -0.02,
+            ..Default::default()
+        };
+        saved.states.insert(7, (info, Some(Xform::default())));
+        saved.random = 99;
+        saved.swaying = vec![true];
+        let value = serde_json::to_value(&saved).unwrap();
+        let mut loaded = Sway {
+            swaying: vec![false, true],
+            ..Default::default()
+        };
+        loaded.load(&value);
+        assert_eq!(serde_json::to_value(&loaded).unwrap(), value);
+        assert_eq!(loaded.swaying, [false, true]);
+    }
     #[test]
     fn treads_follow_the_slope_and_dip_when_braking() {
         let sway = Params {
