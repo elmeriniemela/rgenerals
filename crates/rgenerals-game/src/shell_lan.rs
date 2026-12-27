@@ -1041,6 +1041,7 @@ impl Shell {
             drawn: false,
             percent: 0,
             colors,
+            bar_images: Default::default(),
             back,
         });
         self.transfer = Some(transfer);

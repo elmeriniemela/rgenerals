@@ -819,6 +819,8 @@ pub struct Look {
     pub image: Option<String>,
     /// `GadgetProgressBarSetEnabledBarColor` (`winSetEnabledColor(4, ..)`).
     pub bar_color: Option<[u8; 4]>,
+    /// A progress bar's enabled image 6 (`winSetEnabledImage(6, ...)`): its fill.
+    pub bar_image: Option<String>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -1159,12 +1161,13 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
                 );
             }
         }
-        Some(Gadget::ProgressBarImage) => progress_image(
-            c,
-            at,
-            [0, 1, 2, 5, 6].map(image),
-            (look.value * 100.0) as i32,
-        ),
+        Some(Gadget::ProgressBarImage) => {
+            let mut images = [0, 1, 2, 5, 6].map(image);
+            if let Some(fill) = look.bar_image.as_deref().and_then(|n| hud.art(n)) {
+                images[4] = Some(fill);
+            }
+            progress_image(c, at, images, (look.value * 100.0) as i32);
+        }
         Some(Gadget::PushButton) => {
             let pair = match state {
                 State::Enabled => 0,

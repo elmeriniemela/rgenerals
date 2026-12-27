@@ -708,6 +708,8 @@ struct LoadScreen {
     percent: i32,
     /// `winSetEnabledTextColors` of the player rows (house colors).
     colors: HashMap<String, [[u8; 4]; 2]>,
+    /// `winSetEnabledImage(6, ...)` of the progress bars: the house or campaign fill.
+    bar_images: HashMap<String, String>,
     /// The screen and windows a failed start returns to.
     back: (Screen, Windows),
 }
@@ -2587,6 +2589,7 @@ impl Shell {
             drawn: false,
             percent: 0,
             colors: HashMap::new(),
+            bar_images: HashMap::new(),
             back,
         });
     }
@@ -2753,6 +2756,7 @@ impl Shell {
             self.requests.push(Request::Music(music));
         }
         let mut colors = HashMap::new();
+        let mut bar_images = HashMap::new();
         for (row, &(i, slot)) in slots.iter().enumerate() {
             let seat = seat(i);
             let color = match (ally(i), seat) {
@@ -2795,6 +2799,13 @@ impl Shell {
             if slot.ai() {
                 w.hide(&format!("{MP_LOAD}ProgressLoad{row}"), true);
             }
+            // MultiPlayerLoadScreen::init: the bar's fill in the apparent house color
+            // (LoadingBar_Progress when no such image, as for a random color).
+            let fill = color
+                .map(|c| format!("LoadingBar_ProgressCenter{c}"))
+                .filter(|n| self.bar.images.contains_key(n))
+                .unwrap_or_else(|| "LoadingBar_Progress".into());
+            bar_images.insert(format!("{MP_LOAD}ProgressLoad{row}"), fill);
             // updateMapStartSpots(onLoadScreen): the apparent start's number.
             let start = match (ally(i), seat) {
                 (true, Some(s)) => s.start as i32 - 1,
@@ -2825,6 +2836,7 @@ impl Shell {
         self.w = w;
         if let Some(load) = &mut self.load_screen {
             load.colors = colors;
+            load.bar_images = bar_images;
         }
     }
     /// ChallengeLoadScreen::init: the player's general (the campaign's persona) on
@@ -2984,13 +2996,21 @@ impl Shell {
     /// plays (`load_movies`, `advance_briefing`); the objectives, location and unit
     /// texts stay hidden.
     fn enter_single_load(&mut self, request: Request) {
-        let background = match self.campaigns.current_campaign().map(|c| c.name.as_str()) {
-            Some("usa") => Some("MissionLoad_USA"),
-            Some("gla") => Some("MissionLoad_GLA"),
-            Some("china") => Some("MissionLoad_China"),
-            _ => None,
+        // USA's bar blue, GLA's green, China's red.
+        let (background, fill) = match self.campaigns.current_campaign().map(|c| c.name.as_str()) {
+            Some("usa") => (Some("MissionLoad_USA"), Some("LoadingBar_ProgressCenter2")),
+            Some("gla") => (Some("MissionLoad_GLA"), Some("LoadingBar_ProgressCenter3")),
+            Some("china") => (
+                Some("MissionLoad_China"),
+                Some("LoadingBar_ProgressCenter1"),
+            ),
+            _ => (None, None),
         };
         self.enter_load_screen(SP_LOAD, request);
+        if let (Some(fill), Some(load)) = (fill, &mut self.load_screen) {
+            load.bar_images
+                .insert(format!("{SP_LOAD}ProgressLoad"), fill.to_owned());
+        }
         if let Some(image) = background {
             self.w.images.insert(
                 format!("{SP_LOAD}ParentSinglePlayerLoadScreen"),
@@ -4313,6 +4333,7 @@ impl Shell {
             MP_LOAD | SP_LOAD | CHALLENGE_LOAD | SHELL_LOAD => {
                 let load = self.load_screen.as_ref()?;
                 look.colors = load.colors.get(&w.name).copied();
+                look.bar_image = load.bar_images.get(&w.name).cloned();
                 // MultiPlayerLoadScreen::processProgress: the local slot's (row 0) bar.
                 if short == "ProgressLoad" || short == "ProgressLoad0" {
                     look.value = load.percent as f32 / 100.0;
@@ -6639,6 +6660,11 @@ mod tests {
         );
         assert!(shell.w.hidden[&format!("{MP_LOAD}ProgressLoad1")]);
         assert!(shell.w.hidden[&format!("{MP_LOAD}StaticTextPlayer2")]);
+        // The local bar fills in its house color's LoadingBar_ProgressCenter image.
+        let fill =
+            &shell.load_screen.as_ref().unwrap().bar_images[&format!("{MP_LOAD}ProgressLoad0")];
+        assert!(fill.starts_with("LoadingBar_Progress"), "{fill}");
+        assert!(shell.bar.images.contains_key(fill));
         shell.draw();
         shell.advance(FRAME);
         assert!(
