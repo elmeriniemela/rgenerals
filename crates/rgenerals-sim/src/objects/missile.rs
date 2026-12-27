@@ -653,16 +653,22 @@ impl World {
     /// `privateFollowWaypointPath(CMD_FROM_SCRIPT)` for a missile: clear the machine
     /// (the move state's onExit), then AIFollowWaypointPathState::onEnter from
     /// `waypoint` (its goal position, computeGoal and AIInternalMoveToState::onEnter).
-    /// The last segment's precise-Z locomotor setting is not ported.
+    /// A projectile on the path's last segment uses precise Z ("urg. hacky"), which
+    /// the state's onExit turns off again.
     pub(super) fn missile_follow_path(&mut self, id: u32, waypoint: usize) {
         let goal = self.waypoint_location(waypoint);
         let m = self.missile_mut(id);
         if m.ai.dead {
             return;
         }
+        let following = m.ai.state == AiState::FollowPath;
         if matches!(m.ai.state, AiState::MoveTo | AiState::FollowPath) || m.ai.temporary.is_some() {
             m.ai.movement_complete = true;
         }
+        if following {
+            self.missile_path_exit(id);
+        }
+        let m = self.missile_mut(id);
         m.ai.temporary = None;
         m.ai.goal_object = None;
         m.ai.state = AiState::FollowPath;
@@ -670,6 +676,37 @@ impl World {
         m.ai.prior_waypoint = None;
         m.ai.goal_position = goal;
         self.missile_enter_move(id);
+        self.missile_last_leg(id, waypoint, None);
+    }
+    /// `computeGoal` and onEnter's `hasNextWaypoint` test: on the last segment a
+    /// KINDOF_PROJECTILE's locomotor turns on precise Z.
+    fn missile_last_leg(&mut self, id: u32, current: usize, prior: Option<usize>) {
+        let links = self
+            .waypoints
+            .get(current)
+            .map_or(&[][..], |w| w.links.as_slice());
+        let has_next = match links {
+            [] => false,
+            [only] => prior != Some(*only),
+            _ => true,
+        };
+        if !has_next
+            && let Some(t) = self
+                .locomotors
+                .get_mut(&id)
+                .and_then(|l| l.thrust_state_mut())
+        {
+            t.precise_z = true;
+        }
+    }
+    /// AIFollowWaypointPathState::onExit: precise Z and ultra-accuracy off.
+    fn missile_path_exit(&mut self, id: u32) {
+        if let Some(l) = self.locomotors.get_mut(&id) {
+            l.set_ultra_accurate_only(false);
+            if let Some(t) = l.thrust_state_mut() {
+                t.precise_z = false;
+            }
+        }
     }
     /// AIFollowWaypointPathState::update: the machine goal is the current waypoint;
     /// when the move to it finishes, getNextWaypoint draws a link (never straight
@@ -712,8 +749,10 @@ impl World {
                 m.ai.waypoint = Some(w);
                 m.ai.goal_position = goal;
                 self.missile_enter_move(id);
+                self.missile_last_leg(id, w, Some(current));
             }
             None => {
+                self.missile_path_exit(id);
                 // STATE_SUCCESS: AIInternalMoveToState::onExit, then AIIdleState.
                 let offset = self.random.logic.int(0, IDLE_COUNTDOWN_DELAY) as u32;
                 let m = self.missile_mut(id);

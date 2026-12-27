@@ -91,7 +91,6 @@ uses each track's MP3 length from its header.
 
 - Map-embedded player scripts' behavior beyond the ported subset, object upgrades from
   scripts and the build list's object script (no stock map sets one).
-- A scripted Tomahawk's event log entry and last-leg precise-Z setting.
 - Command-button kinds other than those above (boundary notes).
 - Vision changes from crates, and statuses no stock script tests.
 - Cross-map lifetime of the infantry lighting override (only the Generals campaign maps
