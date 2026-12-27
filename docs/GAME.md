@@ -29,6 +29,17 @@ reach; unported features are refused or reported like stock ones:
 cargo run --release -p rgenerals-game -- --mod assets/Mods/ShockWave
 ```
 
+Your own INI edits go in `assets/Overrides/Data/INI/` (any file names). They load
+after the game's and the mod's definitions, so a block there changes only the fields
+it names, with or without a mod; the original has no such folder. Saves, replays and
+network games need the same overrides. For a higher camera:
+
+```ini
+GameData
+  MaxCameraHeight = 600.0
+End
+```
+
 A Linux desktop and Vulkan driver are needed for viewing; automated verification
 needs neither. Packages: [README](README.md#build-and-play).
 

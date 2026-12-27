@@ -2,7 +2,8 @@
 
 Commands run from the repository root. Content commands read the nearest
 `assets/ZeroHour` and `assets/Generals` ([README](README.md)), with the mod given by
-`--mod <folder or .big>` over them. `--json` gives a machine-readable report.
+`--mod <folder or .big>` and the INI files of `assets/Overrides` over them
+([GAME](GAME.md)). `--json` gives a machine-readable report.
 
 | Command | Purpose |
 |---|---|

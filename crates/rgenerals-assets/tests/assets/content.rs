@@ -235,6 +235,68 @@ fn a_mod_mounts_over_the_installations() {
 }
 
 #[test]
+fn the_players_overrides_load_after_every_definition() {
+    use rgenerals_assets::data::{Catalog, Value};
+    let temp = Temp::new();
+    let install = installation(&temp);
+    // No Overrides folder: nothing to mount.
+    assert!(
+        install
+            .clone()
+            .with_overrides()
+            .unwrap()
+            .overrides
+            .is_none()
+    );
+    temp.write(
+        "zh/Data/INI/GameData.ini",
+        b"GameData\n  MaxCameraHeight = 310.0\n  MinCameraHeight = 120.0\nEnd\n",
+    );
+    temp.write(
+        "Overrides/Data/INI/GameData.ini",
+        b"GameData\n  MaxCameraHeight = 600.0\nEnd\n",
+    );
+    temp.write(
+        "Overrides/Data/INI/Huge.big",
+        b"a loose file, not an archive",
+    );
+    // Opt-in: without with_overrides the folder is not mounted.
+    let stock = VirtualFileSystem::mount(&install).unwrap();
+    assert!(stock.list("overrides/").unwrap().is_empty());
+    let install = install.with_overrides().unwrap();
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
+    // The overrides keep their own folder instead of shadowing the game's file.
+    let game = vfs.list("data/ini/gamedata.ini").unwrap().pop().unwrap();
+    assert_eq!((game.winner.root, game.shadowed.len()), (Root::ZeroHour, 0));
+    let own = vfs
+        .list("overrides/data/ini/gamedata.ini")
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(
+        (own.winner.root, own.winner.kind),
+        (Root::Overrides, Kind::Loose)
+    );
+    assert_eq!(
+        vfs.list("overrides/data/ini/huge.big").unwrap()[0]
+            .winner
+            .kind,
+        Kind::Loose
+    );
+    // Loaded last, the override's one field wins and the other keeps the game's value.
+    let catalog = Catalog::load(&vfs).unwrap();
+    let last = |field: &str| {
+        let e = catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == field);
+        e.last().map(|e| e.value.clone())
+    };
+    assert!(matches!(last("MaxCameraHeight"), Some(Value::Real(v)) if v == 600.0));
+    assert!(matches!(last("MinCameraHeight"), Some(Value::Real(v)) if v == 120.0));
+}
+
+#[test]
 fn installations_need_two_folders_and_paths_normalize() {
     let temp = Temp::new();
     installation(&temp);

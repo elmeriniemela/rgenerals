@@ -232,7 +232,18 @@ impl Catalog {
                 c.load_file(&vfs.read(&path)?, &path)?;
             }
         }
+        c.load_overrides(vfs)?;
         Ok(c)
+    }
+    /// The player's `assets/Overrides/Data/INI` files (no original counterpart): loaded
+    /// after the whole sequence, so like a map.ini each block's fields override the
+    /// game's and the mod's (a `GameData` with only `MaxCameraHeight`).
+    pub fn load_overrides(&mut self, vfs: &VirtualFileSystem) -> Result<()> {
+        let dir = format!("{}data/ini", crate::vfs::OVERRIDES);
+        for path in vfs.ini_load_order(&dir)? {
+            self.load_file(&vfs.read(&path)?, &path)?;
+        }
+        Ok(())
     }
     /// GameLogic::startNewGame: the map.ini beside `map`, when present, loads over the
     /// retail definitions (INI_LOAD_CREATE_OVERRIDES: an existing definition takes

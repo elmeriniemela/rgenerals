@@ -1,6 +1,6 @@
 //! The local game installations: `assets/ZeroHour` and `assets/Generals`, whose files
-//! mount (see `vfs`), and an optional mod (the original's `-mod`). They are only ever
-//! read.
+//! mount (see `vfs`), an optional mod (the original's `-mod`) and the player's
+//! optional `assets/Overrides` INI files. They are only ever read.
 use crate::{Error, Result, normalize_path};
 use serde::Serialize;
 use std::{
@@ -17,6 +17,9 @@ pub enum Root {
     Generals,
     /// The player's own files (user maps), outside the installations.
     User,
+    /// `assets/Overrides`: the player's INI edits, read as `overrides/...` and loaded
+    /// over every other definition (no original counterpart).
+    Overrides,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -42,6 +45,8 @@ pub struct Installation {
     pub generals: PathBuf,
     /// `-mod`: a folder of BIG files or a single BIG file.
     pub mod_path: Option<PathBuf>,
+    /// `assets/Overrides`, when the player has one and the host opts in.
+    pub overrides: Option<PathBuf>,
 }
 
 /// `assets/ZeroHour` and `assets/Generals` under the current directory or its nearest
@@ -77,6 +82,7 @@ impl Installation {
             zero_hour,
             generals,
             mod_path: None,
+            overrides: None,
         })
     }
 
@@ -84,6 +90,16 @@ impl Installation {
     /// under it, anything else mounts as one BIG file.
     pub fn with_mod(mut self, path: &Path) -> Result<Self> {
         self.mod_path = Some(fs::canonicalize(path)?);
+        Ok(self)
+    }
+
+    /// The `Overrides` folder beside the Zero Hour folder, when it exists: the
+    /// player's own INI files, loaded after the game's and the mod's.
+    pub fn with_overrides(mut self) -> Result<Self> {
+        let dir = self.zero_hour.parent().map(|p| p.join("Overrides"));
+        if let Some(dir) = dir.filter(|d| d.is_dir()) {
+            self.overrides = Some(fs::canonicalize(dir)?);
+        }
         Ok(self)
     }
 
@@ -103,6 +119,7 @@ impl Installation {
             Root::ZeroHour => &self.zero_hour,
             Root::Generals => &self.generals,
             Root::User => unreachable!("user files are not installation files"),
+            Root::Overrides => self.overrides.as_deref().expect("no overrides mounted"),
         }
     }
 
@@ -113,7 +130,9 @@ impl Installation {
     pub fn files(&self) -> Result<Vec<ContentFile>> {
         let mut files = Vec::new();
         let roots = self.mod_path.is_some().then_some(Root::Mod);
-        for root in roots.into_iter().chain([Root::ZeroHour, Root::Generals]) {
+        let overrides = self.overrides.is_some().then_some(Root::Overrides);
+        let roots = roots.into_iter().chain([Root::ZeroHour, Root::Generals]);
+        for root in roots.chain(overrides) {
             let physical_root = self.root(root).to_owned();
             let mut paths = Vec::new();
             let mod_big = self
@@ -135,7 +154,8 @@ impl Installation {
             }
             paths.sort_by_key(|p| p.to_ascii_lowercase());
             for relative in paths {
-                let kind = if mod_big.is_some() || relative.to_ascii_lowercase().ends_with(".big") {
+                let big = relative.to_ascii_lowercase().ends_with(".big");
+                let kind = if mod_big.is_some() || (big && root != Root::Overrides) {
                     Kind::Archive
                 } else {
                     Kind::Loose

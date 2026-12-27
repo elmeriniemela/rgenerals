@@ -24,6 +24,7 @@ venv/
 .pytest_cache/
 
 # Local game installations and loose commercial assets
+assets/Overrides
 assets/Mods
 assets/ZeroHour
 assets/Generals

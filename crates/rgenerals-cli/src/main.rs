@@ -120,11 +120,13 @@ enum Sim {
     },
 }
 
-/// The nearest `assets/ZeroHour` and `assets/Generals`, with the mod over them.
+/// The nearest `assets/ZeroHour` and `assets/Generals`, with the mod and the player's
+/// `assets/Overrides` over them.
 fn content(mod_path: Option<&Path>) -> Result<Installation> {
     let install = install::local().ok_or_else(|| {
         Error("no game data; put it in assets/ZeroHour and assets/Generals".into())
     })?;
+    let install = install.with_overrides()?;
     match mod_path {
         Some(path) => install.with_mod(path),
         None => Ok(install),

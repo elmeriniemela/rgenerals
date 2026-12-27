@@ -45,6 +45,7 @@ pub(super) fn load(vfs: &VirtualFileSystem, time_of_day: Option<i32>) -> Result<
             catalog.load_file(&vfs.read(path)?, path)?;
         }
     }
+    catalog.load_overrides(vfs)?;
     let macro_noise = if enabled(&catalog, "UseLightMap") {
         // Empty m_macroTextureName selects this filename in the original ctor.
         Some(texture::load_mipmapped(vfs, "TSNoiseUrb.tga")?)

@@ -36,6 +36,8 @@ pub struct VirtualFile {
 
 /// The virtual folder of the player's own maps.
 pub const USER_MAPS: &str = "user/maps/";
+/// The virtual folder of `assets/Overrides` (`Installation::with_overrides`).
+pub const OVERRIDES: &str = "overrides/";
 
 pub struct VirtualFileSystem {
     files: BTreeMap<String, Vec<Source>>,
@@ -75,6 +77,11 @@ impl VirtualFileSystem {
         for f in order {
             if f.kind == Kind::Loose {
                 let path = normalize_path(&f.path)?;
+                // The player's overrides keep their own folder, loaded last by name.
+                let path = match f.root {
+                    Root::Overrides => format!("{OVERRIDES}{path}"),
+                    _ => path,
+                };
                 vfs.files.entry(path).or_default().push(Source {
                     root: f.root,
                     file: f.path.clone(),

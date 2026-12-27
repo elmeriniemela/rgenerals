@@ -34,7 +34,10 @@ Hour files first, then its BIGs, then the Generals BIGs. A `--mod` (CommandLine'
 before everything stock, a later mod BIG overriding an earlier one. The original
 mounts no loose mod files and lets Zero Hour's loose files beat the mod's BIGs; here a
 loose tweak (a GameData.ini with a higher camera) would replace the mod's whole
-GameData, shell map included. INI integers wrap as the CRT's `sscanf` does. `rgenerals-compat`'s
+GameData, shell map included. `Installation::with_overrides` (game client and CLI, not
+the tests) mounts `assets/Overrides` as `overrides/`, and `Catalog::load_overrides`
+loads its `Data/INI` files after the whole sequence, so each block's fields override
+like a map.ini; this has no original counterpart. INI integers wrap as the CRT's `sscanf` does. `rgenerals-compat`'s
 reference test pins selected RNG, checksum, scalar and BaseType conversion values
 (`tests/primitives.json`, D4, D27) and the portable trig bits (D37). CRC is
 rotating-add with per-call XferCRC padding, not CRC32.

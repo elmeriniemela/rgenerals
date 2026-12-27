@@ -3975,7 +3975,8 @@ fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
 
 fn execute(args: Args, session: &mut rgenerals_scenario::Session) -> Result<(), Box<dyn Error>> {
     let mut install = rgenerals_assets::install::local()
-        .ok_or("no game data; put it in assets/ZeroHour and assets/Generals")?;
+        .ok_or("no game data; put it in assets/ZeroHour and assets/Generals")?
+        .with_overrides()?;
     if let Some(path) = &args.mod_path {
         install = install.with_mod(path)?;
     }
