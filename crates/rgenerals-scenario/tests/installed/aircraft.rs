@@ -1084,7 +1084,8 @@ fn leaflet_drop_disables_enemies() {
 /// China's EMP Pulse (OCLSpecialPower SUPERWEAPON_EMPPulse): a cargo plane drops the
 /// EMPPulseBomb, whose EMPPulseEffectSpheroid (EMPUpdate) disables the Crusader under
 /// it for DisabledDuration 30 s and kills the Comanche hovering over the spot; the
-/// Ranger, as infantry, is not affected.
+/// Ranger, as infantry, is not affected. The disabled Crusader's buttons gray out
+/// (getCommandAvailability's isDisabled test), all but the exempt Stop.
 #[test]
 fn emp_pulse_disables_vehicles_and_downs_aircraft() {
     general_power_strike(
@@ -1095,11 +1096,12 @@ fn emp_pulse_disables_vehicles_and_downs_aircraft() {
             "SuperweaponEMPPulse",
         ),
         json!([
-            {"tick": 350, "object": 903, "see": "The Crusader runs until the pulse", "emp": false},
-            {"tick": 355, "object": 903, "see": "The pulse disables it", "emp": true, "health": 480},
+            {"tick": 350, "object": 903, "see": "The Crusader runs until the pulse", "emp": false, "button": ["Command_AttackMove", "Ready"]},
+            {"tick": 355, "object": 903, "see": "The pulse disables it, graying its buttons", "emp": true, "health": 480, "button": ["Command_AttackMove", "Restricted"]},
+            {"tick": 355, "object": 903, "see": "except Stop", "button": ["Command_Stop", "Ready"]},
             {"tick": 355, "object": 904, "see": "and kills the Comanche in the air", "dead": true},
             {"tick": 1250, "object": 903, "see": "The disable holds for 30 seconds", "emp": true},
-            {"tick": 1260, "object": 903, "see": "and then ends", "emp": false},
+            {"tick": 1260, "object": 903, "see": "and then ends", "emp": false, "button": ["Command_AttackMove", "Ready"]},
             {"tick": 1300, "object": 902, "see": "The Ranger was never touched", "emp": false, "health": 180},
         ]),
     );

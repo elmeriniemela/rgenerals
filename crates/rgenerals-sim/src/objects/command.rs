@@ -95,11 +95,16 @@ impl World {
     /// `ControlBar::getCommandAvailability` for the ported button kinds; the others are
     /// restricted until their systems exist.
     pub fn command_availability(&self, id: u32, button: &Button) -> Availability {
+        self.availability(id, button, false)
+    }
+    /// `getCommandAvailability` with `forceDisabledEvaluation`: a disabled object's
+    /// buttons are evaluated in full only to learn whether they are hidden.
+    fn availability(&self, id: u32, button: &Button, force: bool) -> Availability {
         let Some(o) = self.object(id) else {
             return Availability::Hidden;
         };
-        // A script-disabled or script-unpowered object offers nothing.
-        if o.script_status.disabled || o.script_status.unpowered {
+        // A script-disabled, script-unpowered or unmanned object offers nothing.
+        if o.script_status.disabled || o.script_status.unpowered || o.unmanned {
             return Availability::Hidden;
         }
         let player = o.actor.player;
@@ -113,12 +118,31 @@ impl World {
         }
         let exempt = matches!(
             button.command.as_str(),
-            "SELL" | "EVACUATE" | "EXIT_CONTAINER" | "SET_RALLY_POINT" | "STOP" | "SWITCH_WEAPON"
+            "SELL"
+                | "EVACUATE"
+                | "EXIT_CONTAINER"
+                | "BEACON_DELETE"
+                | "SET_RALLY_POINT"
+                | "STOP"
+                | "SWITCH_WEAPON"
         );
-        if (o.subdued || o.hacked) && !exempt {
-            return Availability::Restricted;
-        }
-        if o.underpowered && !button.has_option("IGNORES_UNDERPOWERED") && !exempt {
+        // Any disabled type grays the button out (IGNORES_UNDERPOWERED forgives being
+        // only underpowered), unless the full evaluation would hide it.
+        let now = self.tick;
+        let others = o.held
+            || {
+                let mut types = o.disabled_types(now);
+                types.underpowered = false;
+                types != Default::default()
+            }
+            || o.freefall_disabled
+            || o.default_disabled
+            || o.default_disabled_until > now;
+        let disabled = others || (o.underpowered && !button.has_option("IGNORES_UNDERPOWERED"));
+        if disabled && !force && !exempt {
+            if self.availability(id, button, true) == Availability::Hidden {
+                return Availability::Hidden;
+            }
             return Availability::Restricted;
         }
         let upgrades = self.upgrades_of(player);
@@ -318,12 +342,14 @@ impl World {
             _ => Availability::Restricted,
         }
     }
-    /// The inverse build-up clock `getCommandAvailability` draws on a COMMAND_NOT_READY
+    /// The inverse build-up clock `getCommandAvailability` draws on a not-ready
     /// button, in whole percent: a recharging special power's `getPercentReady`, or a
     /// FIRE_WEAPON weapon's `getPercentReadyToFire` while it reloads its clip (none
     /// merely between shots).
     pub fn command_clock(&self, id: u32, button: &Button) -> Option<f32> {
-        if self.command_availability(id, button) != Availability::NotReady {
+        // A disabled object's hidden-test evaluation draws the clock too, so a
+        // grayed-out, paused superweapon still shows it.
+        if self.availability(id, button, true) != Availability::NotReady {
             return None;
         }
         let fraction = match button.command.as_str() {

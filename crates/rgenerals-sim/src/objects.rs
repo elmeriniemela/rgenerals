@@ -1331,7 +1331,7 @@ impl Default for DrawRecoil {
     }
 }
 /// Ported Object::isDisabledByType flags at a simulation frame.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DisabledTypes {
     pub underpowered: bool,
     /// DISABLED_SCRIPT_UNDERPOWERED (tinted like any disable).
