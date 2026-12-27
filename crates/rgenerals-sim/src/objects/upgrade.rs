@@ -778,7 +778,8 @@ impl World {
     }
     /// The command set an upgrade switched this object to.
     pub fn command_set_override(&self, id: u32) -> Option<&str> {
-        self.object(id)?.command_set_override.as_deref()
+        // getCommandSetString ignores an empty override.
+        (self.object(id)?.command_set_override.as_deref()).filter(|s| !s.is_empty())
     }
     /// `ActiveBody::setMaxHealth(max + add, change)`.
     /// `Drawable::showSubObject`: a repeated name is updated in place, preserving

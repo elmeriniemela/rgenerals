@@ -1000,9 +1000,10 @@ impl World {
             return vec![];
         };
         let sets = &self.retained.command_sets;
-        let Some(name) = o
-            .command_set_override
-            .as_ref()
+        // Object::getCommandSetString: an empty override (a CommandSetUpgrade without
+        // a CommandSet, used only for its FX) leaves the template's set.
+        let Some(name) = (o.command_set_override.as_ref())
+            .filter(|s| !s.is_empty())
             .or_else(|| sets.templates.get(&self.templates[o.template].name))
         else {
             return vec![];
