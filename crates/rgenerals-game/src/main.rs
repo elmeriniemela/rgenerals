@@ -144,6 +144,9 @@ struct App<'a> {
     script_sounds_named: usize,
     sound_suspends: usize,
     audio_removals: usize,
+    /// The audio paused with the game (`setGamePaused`'s pauseAudio): whether the
+    /// music was paused too.
+    audio_paused: Option<bool>,
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
     script_camera: script_camera::State,
@@ -806,6 +809,19 @@ impl App<'_> {
     /// music, then the manager's update with the tactical view's microphone.
     fn hear(&mut self) {
         self.network_frame();
+        // GameLogic::setGamePaused pauses the playing audio, the music too unless a
+        // script's popup message paused the game (popupMessage's pauseMusic FALSE).
+        let popup = (self.player.in_game.popup.as_ref()).is_some_and(|p| p.pause);
+        let paused = self.player.paused.then_some(!popup);
+        if paused != self.audio_paused {
+            if let Some(music) = self.audio_paused {
+                self.audio.pause(false, music);
+            }
+            if let Some(music) = paused {
+                self.audio.pause(true, music);
+            }
+            self.audio_paused = paused;
+        }
         let pending = std::mem::take(&mut self.player.sounds);
         let core = self.player.world.core();
         let local = self.player.local;
@@ -2082,12 +2098,10 @@ impl ApplicationHandler for App<'_> {
                 if self.player.network.is_some() && self.network_key(&event) {
                     return;
                 }
-                if self.input_disabled() {
-                    return;
-                }
                 // MSG_META_OPTIONS (Escape) toggles the quit menu, which keeps the
                 // other keys while it is up; Escape first closes the diplomacy window
-                // (DiplomacyInput's KEY_ESC).
+                // (DiplomacyInput's KEY_ESC). CommandTranslator passes it even while a
+                // script disables input, so a cinematic can be paused.
                 if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
                     if down && !event.repeat {
                         if self.diplomacy && !self.quit {
@@ -2096,6 +2110,9 @@ impl ApplicationHandler for App<'_> {
                             self.action(Action::Quit);
                         }
                     }
+                    return;
+                }
+                if self.input_disabled() {
                     return;
                 }
                 if self.quit {
@@ -4549,6 +4566,7 @@ impl<'a> Host<'a> {
             script_sounds_named: 0,
             sound_suspends: 0,
             audio_removals: 0,
+            audio_paused: None,
             script_camera: script_camera::State::default(),
             movie_library: None,
             screen_movie: None,

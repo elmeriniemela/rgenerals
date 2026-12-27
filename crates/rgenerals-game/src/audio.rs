@@ -1333,6 +1333,16 @@ impl<'a> Audio<'a> {
             }
         }
     }
+    /// `pauseAudio` / `resumeAudio`: the playing 2-D and 3-D samples and the speech
+    /// streams stop where they are or go on, and the music with them when `music`.
+    pub fn pause(&mut self, paused: bool, music: bool) {
+        let streams = (self.streams.iter()).filter(|p| music || p.event.info().kind != Kind::Music);
+        for p in self.sounds.iter().chain(&self.sounds_3d).chain(streams) {
+            if let Some(v) = p.voice {
+                self.mixer.set_paused(v, paused);
+            }
+        }
+    }
     /// `stopAudioEvent`.
     fn stop_event(&mut self, handle: u32) {
         if handle == AHSV_STOP_THE_MUSIC || handle == AHSV_STOP_THE_MUSIC_FADE {
@@ -1739,6 +1749,45 @@ pub(crate) mod tests {
         let mut out = [1.0; 2];
         audio.mixer.render(&mut out);
         assert_eq!(out, [0.0; 2]);
+    }
+
+    /// Source-derived pauseAudio/resumeAudio; synthetic tones: pausing the game
+    /// holds a playing sound silent until it resumes, and a popup's pause without
+    /// music leaves the music stream playing.
+    #[test]
+    fn pausing_holds_sounds_and_optionally_the_music() {
+        let vfs = VirtualFileSystem::empty();
+        let player = crate::playback::tests::playback();
+        let world = player.world.core();
+        let mut audio = audio(&vfs, vec![info("UI", ST_UI, AC_LOOP, 2, 0)]);
+        let listener = Listener {
+            ground: [0.0; 3],
+            camera: [0.0, -100.0, 100.0],
+            local: Some(1),
+            view: None,
+        };
+        audio.add(&mut Event::new("UI"), world);
+        audio.update(world, &listener);
+        let mut out = [0.0; 2];
+        let mut hear = |audio: &Audio| {
+            out = [0.0; 2];
+            audio.mixer.render(&mut out);
+            out[0] != 0.0
+        };
+        assert!(hear(&audio));
+        audio.pause(true, true);
+        assert!(!hear(&audio));
+        audio.pause(false, true);
+        assert!(hear(&audio));
+        // The same voice as the music stream.
+        let mut p = audio.sounds.remove(0);
+        Arc::make_mut(p.event.info.as_mut().unwrap()).kind = Kind::Music;
+        audio.streams.push(p);
+        audio.pause(true, false);
+        assert!(hear(&audio));
+        audio.pause(false, false);
+        audio.pause(true, true);
+        assert!(!hear(&audio));
     }
 
     /// Source-derived initFilters3D admission: only off-screen positional samples

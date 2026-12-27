@@ -84,7 +84,7 @@ machine slows the game, as in GameEngine::update.
 | Ctrl+Shift+M | Game client: mark something odd under the cursor in the debug log (above) |
 | Ctrl+Shift+R | Game client: restore initial world, RNG, command cursor and indicators |
 | Minus / Plus | Game client: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
-| Escape, options button | Open/close the quit menu, which pauses the game; Escape first closes diplomacy or the options menu |
+| Escape, options button | Open/close the quit menu, which pauses the game, its sounds and music, also during cinematics; Escape first closes diplomacy or the options menu |
 
 Every binding above except the game client's comes from the stock CommandMaps
 (`MetaEventTranslator`): Ctrl, Alt and Shift become the force-attack, waypoint and
