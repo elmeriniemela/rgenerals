@@ -2137,6 +2137,34 @@ fn overlord_gattling_cannon_waits_for_a_target_to_return() {
     }));
 }
 
+/// ActiveBody::onSubdualChange's setDisabled(DISABLED_SUBDUED) reaches the contain's
+/// friend_getRider: an ECM Tank that subdues an Overlord also disables its Gattling
+/// Cannon, and both recover together once the subdual damage heals away.
+#[test]
+fn a_subdued_overlord_disables_its_gattling_cannon() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
+            [2, 2, "ChinaTankECM", [800.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordGattlingCannon"}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [900, 2, {"type": "do_attack_object", "target": 1}],
+            [1300, 2, {"type": "do_move_to", "position": [1400.0, 560.0, 40.0]}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 890, "object": 3, "see": "The cannon is up", "unit": "ChinaTankOverlordGattlingCannon", "subdued": false},
+            {"tick": 1250, "object": 1, "see": "The ECM Tank subdues the Overlord", "subdued": true},
+            {"tick": 1250, "object": 3, "see": "and with it the cannon", "subdued": true},
+            {"tick": 2500, "object": 1, "see": "The Overlord recovers", "subdued": false},
+            {"tick": 2500, "object": 3, "see": "and so does the cannon", "subdued": false},
+        ],
+    }));
+}
+
 /// AIAttackApproachTargetState::onEnter: a computer player's unit does not chase an
 /// airborne aircraft unless it hunts. A computer Missile Defender shoots at a passing
 /// Chinook and stays put once the Chinook flies out of range.

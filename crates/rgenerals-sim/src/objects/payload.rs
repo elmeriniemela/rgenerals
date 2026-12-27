@@ -413,6 +413,9 @@ impl World {
                 o.subdued = now;
                 let id = o.actor.id;
                 self.sync_disabled_edge(j);
+                if now != was {
+                    self.carry_subdued(j, now);
+                }
                 // onSubdualChange: a newly subdued container idles its passengers.
                 if now && !was {
                     for rider in self.riders(id) {
@@ -466,6 +469,11 @@ impl World {
                 let was = o.subdued;
                 o.subdued = !projectile && o.max_health <= o.subdual_damage;
                 o.gaining_subdual = false;
+                let now = o.subdued;
+                if now != was {
+                    self.carry_subdued(index, now);
+                }
+                let o = self.objects[index].as_mut().unwrap();
                 // onSubdualChange (patch 1.01): a recovered internet center sends
                 // its hackers back to hacking.
                 if was && !o.subdued && self.templates[o.template].is_kind_of("FS_INTERNET_CENTER")
@@ -482,6 +490,15 @@ impl World {
                 self.subdual_healing.push(id);
             }
         }
+    }
+    /// onSubdualChange's setDisabled / clearDisabled(DISABLED_SUBDUED), a FOREVER
+    /// type: the rider and weapon spawns are subdued and released with the body.
+    fn carry_subdued(&mut self, index: usize, subdued: bool) {
+        self.disable_dependents(index, subdued, move |w, i| {
+            w.objects[i].as_mut().unwrap().subdued = subdued;
+            w.sync_disabled_edge(i);
+            w.carry_subdued(i, subdued);
+        });
     }
     /// `SquishCollide::onCollide`: a crusher that is not the victim's ally, whose geometry
     /// reaches the victim's center and which is moving toward it, kills it.
