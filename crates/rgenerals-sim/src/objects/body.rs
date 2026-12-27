@@ -167,9 +167,25 @@ impl World {
             return;
         };
         let o = self.objects[index].as_mut().unwrap();
+        // setDisabled / clearDisabled (FOREVER) carry to the rider and weapon spawns.
+        let carried = match flag {
+            "Enabled" => Some(std::mem::replace(&mut o.script_status.disabled, !on) != !on),
+            "Powered" => Some(std::mem::replace(&mut o.script_status.unpowered, !on) != !on),
+            _ => None,
+        };
+        if let Some(changed) = carried {
+            self.sync_disabled_edge(index);
+            if changed || on {
+                let flag = flag.to_owned();
+                self.disable_dependents(index, changed && !on, move |w, i| {
+                    let dependent = w.objects[i].as_ref().unwrap().actor.id;
+                    w.object_panel_flag(dependent, &flag, on);
+                });
+            }
+            return;
+        }
+        let o = self.objects[index].as_mut().unwrap();
         match flag {
-            "Enabled" => o.script_status.disabled = !on,
-            "Powered" => o.script_status.unpowered = !on,
             "Indestructible" => {
                 o.indestructible = on
                     && o.modules

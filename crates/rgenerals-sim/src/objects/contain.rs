@@ -1766,8 +1766,9 @@ impl World {
             return false;
         };
         if data.garrison.is_some() {
-            // GarrisonContain::isPassengerAllowedToFire (no subdual is ported).
-            return true;
+            // GarrisonContain::isPassengerAllowedToFire: never while DISABLED_SUBDUED
+            // (a Microwave Tank's building disabler).
+            return !self.objects[ci].as_ref().unwrap().subdued;
         }
         let c = self.objects[ci].as_ref().unwrap();
         if data.helix {

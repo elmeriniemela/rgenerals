@@ -67,8 +67,54 @@ impl World {
     /// `Object::setDisabledUntil(DISABLED_EMP)`: the first disabling edge takes a
     /// power plant's production away and ends spy vision (`onDisabledEdge`).
     pub(super) fn set_emp_until(&mut self, index: usize, frame: u32) {
-        self.objects[index].as_mut().unwrap().emp_until = frame;
+        let o = self.objects[index].as_mut().unwrap();
+        let changed = o.emp_until != frame;
+        o.emp_until = frame;
         self.sync_disabled_edge(index);
+        if changed {
+            self.disable_dependents(index, true, |w, i| w.set_emp_until(i, frame));
+        }
+    }
+    /// `Object::setDisabledUntil`'s new-frame edge: the contain's rider
+    /// (`friend_getRider`) takes the same disabledness, and a SPAWNS_ARE_THE_WEAPONS
+    /// object's slaves go idle and take it too (patch 1.01's `orderSlavesDisabledUntil`).
+    /// `clearDisabled` passes a FOREVER type's clearing on the same way, without the
+    /// idle (`orderSlavesToClearDisabled`).
+    pub(super) fn disable_dependents(
+        &mut self,
+        index: usize,
+        idle: bool,
+        set: impl Fn(&mut Self, usize),
+    ) {
+        let o = self.objects[index].as_ref().unwrap();
+        let rider = Self::transport_data_of(o).and_then(|d| {
+            if d.helix {
+                o.portable_rider
+            } else if d.overlord.is_some() || !d.rider_change.is_empty() {
+                o.contain.as_ref().and_then(|c| c.riders.first().copied())
+            } else {
+                None
+            }
+        });
+        let slaves = if self.templates[o.template].is_kind_of("SPAWNS_ARE_THE_WEAPONS") {
+            (o.modules.iter())
+                .position(|m| matches!(m, ModuleData::Spawner { .. }))
+                .and_then(|slot| o.spawn_states.get(&slot))
+                .map_or(vec![], |s| s.members().to_vec())
+        } else {
+            vec![]
+        };
+        if let Some(r) = rider.and_then(|r| self.index(r)) {
+            set(self, r);
+        }
+        for slave in slaves {
+            if let Some(i) = self.index(slave) {
+                if idle {
+                    self.idle_object(slave);
+                }
+                set(self, i);
+            }
+        }
     }
     /// `EMPUpdate::update`: at StartFadeTime the pulse disables; at Lifetime it dies.
     /// The scale, tint and flash are presentation.

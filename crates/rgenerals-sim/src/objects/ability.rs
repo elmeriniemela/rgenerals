@@ -1908,9 +1908,13 @@ impl World {
     pub(super) fn set_hacked_until(&mut self, index: usize, frame: u32) {
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
+        let changed = o.hacked_until != frame;
         o.hacked_until = frame;
         o.hacked = frame > now;
         self.sync_disabled_edge(index);
+        if changed {
+            self.disable_dependents(index, true, |w, i| w.set_hacked_until(i, frame));
+        }
     }
     /// `Object::onDisabledEdge` when the object's disabledness (any type) changed
     /// since its last edge: a power plant's production leaves or returns, and spy

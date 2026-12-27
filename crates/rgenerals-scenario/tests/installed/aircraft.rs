@@ -1105,6 +1105,42 @@ fn emp_pulse_disables_vehicles_and_downs_aircraft() {
     );
 }
 
+/// Object::setDisabledUntil on a SPAWNS_ARE_THE_WEAPONS object (patch 1.01's
+/// orderSlavesDisabledUntil): the EMP Pulse that disables a Stinger Site idles its
+/// soldiers and disables them for the same 30 s, so they stop shooting.
+#[test]
+fn emp_pulse_disables_a_stinger_sites_soldiers() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionGLA", "start": 2}]},
+        "objects": [
+            [900, 1, "ChinaCommandCenter", [1250.0, 700.0, 0.0]],
+            [902, 2, "GLAStingerSite", [1620.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_EMPPulse"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponEMPPulse", "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 340, "object": 907, "see": "The soldier stands ready", "unit": "GLAInfantryStingerSoldier", "emp": false},
+            {"tick": 360, "object": 902, "see": "The pulse disables the site", "emp": true},
+            {"tick": 360, "object": 907, "see": "and its soldiers", "emp": true, "state": "AI_IDLE"},
+            {"tick": 1300, "object": 907, "see": "until the disable ends", "emp": false},
+        ],
+    }));
+}
+
 /// The GLA Anthrax Bomb (OCLSpecialPower SUPERWEAPON_AnthraxBomb): its blast kills
 /// the Ranger and the Comanche above the target at once, and the poison field it
 /// leaves keeps eating the Crusader until it dies.
