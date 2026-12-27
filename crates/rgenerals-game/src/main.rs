@@ -6106,6 +6106,30 @@ mod installed_team_preparation {
             assert_ne!(crate::ingame::text(bar, label), label);
         }
     }
+    /// Local integration (calculateVeterancyOverlayForThing): a build button shows the
+    /// rank VeterancyGainCreate would give: the Pilot always starts a Veteran, the
+    /// Toxin Technical only with SCIENCE_TechnicalTraining.
+    #[test]
+    fn stock_build_buttons_show_the_starting_rank() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 30, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionGLAToxinGeneral", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [], "messages": [],
+        });
+        let (player, _) = super::prepare_value(vfs, scenario, "ranks", false).unwrap();
+        let core = player.world.core();
+        assert_eq!(core.creation_veterancy(1, "AmericaInfantryPilot"), 1);
+        assert_eq!(core.creation_veterancy(1, "Chem_GLAVehicleTechnical"), 0);
+        assert_eq!(super::scene::rank_chevron(1), Some("SSChevron1L"));
+    }
     #[test]
     fn stock_behind_building_markers_classify_occluders_and_occludees() {
         let Some(install) = rgenerals_assets::install::local() else {

@@ -2689,12 +2689,17 @@ fn border_color(scheme: Option<&Scheme>, player: &Playback, button: &str) -> Opt
 }
 /// `ControlBar::calculateVeterancyOverlayForObject`: the rank chevron, none for regulars.
 fn veterancy_overlay(player: &Playback, id: u32) -> Option<&'static str> {
-    match player
-        .world
-        .core()
-        .veterancy_of(id)
-        .map_or(0, |(_, level)| level)
-    {
+    let level = (player.world.core().veterancy_of(id)).map_or(0, |(_, level)| level);
+    rank_chevron(level)
+}
+/// `calculateVeterancyOverlayForThing`: the chevron a local player's new `template`
+/// would start with.
+fn creation_overlay(player: &Playback, template: &str) -> Option<&'static str> {
+    let local = player.local?;
+    rank_chevron(player.world.core().creation_veterancy(local, template))
+}
+pub(crate) fn rank_chevron(level: u8) -> Option<&'static str> {
+    match level {
         1 => Some("SSChevron1L"),
         2 => Some("SSChevron2L"),
         3 => Some("SSChevron3L"),
@@ -2751,10 +2756,13 @@ fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Op
             player.cameo_flash.flashing(&slot.button.name),
         );
         // populateInvDataCallback: a rider's slot shows its veterancy chevron.
-        if slot.button.command == "EXIT_CONTAINER"
-            && let Some(rider) = slot.rider
-        {
-            hud.image(c, veterancy_overlay(player, rider), at);
+        if slot.button.command == "EXIT_CONTAINER" {
+            if let Some(rider) = slot.rider {
+                hud.image(c, veterancy_overlay(player, rider), at);
+            }
+        } else if let Some(object) = &slot.button.object {
+            // updateContextCommand: what the button builds would start ranked.
+            hud.image(c, creation_overlay(player, object), at);
         }
         if hud.hot(at) {
             *tooltip = Some(slot_tooltip(player, &slot, false));
@@ -3280,16 +3288,22 @@ fn queue(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         };
         let at = rect(w);
         match rows.get(index) {
-            Some(row) => cameo(
-                c,
-                hud,
-                at,
-                row.image.as_deref(),
-                Availability::Ready,
-                None,
-                (index == 0).then_some((row.percent, clock)),
-                false,
-            ),
+            Some(row) => {
+                cameo(
+                    c,
+                    hud,
+                    at,
+                    row.image.as_deref(),
+                    Availability::Ready,
+                    None,
+                    (index == 0).then_some((row.percent, clock)),
+                    false,
+                );
+                // populateBuildQueue: a queued unit shows the rank it will start at.
+                if let Some(unit) = &row.unit {
+                    hud.image(c, creation_overlay(player, unit), at);
+                }
+            }
             // Empty queue buttons are disabled with the scheme's QueueButtonImage.
             None => hud.image(c, scheme.and_then(|s| s.image("QueueButtonImage")), at),
         }

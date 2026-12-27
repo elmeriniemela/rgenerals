@@ -81,6 +81,8 @@ pub struct Slot {
 pub struct QueueRow {
     /// The unit's or upgrade's `ButtonImage` (`populateBuildQueue`).
     pub image: Option<String>,
+    /// The queued unit's template (none for an upgrade).
+    pub unit: Option<String>,
     pub percent: f32,
     pub cancel: Message,
 }
@@ -1464,6 +1466,7 @@ pub fn queue_rows(player: &Playback) -> Vec<QueueRow> {
         .map(|e| match &e.upgrade {
             Some(upgrade) => QueueRow {
                 image: player.control_bar.upgrade_images.get(upgrade).cloned(),
+                unit: None,
                 percent: e.percent,
                 cancel: Message::CancelUpgrade {
                     upgrade: upgrade.clone(),
@@ -1473,6 +1476,7 @@ pub fn queue_rows(player: &Playback) -> Vec<QueueRow> {
                 let name = &player.templates[e.template].name;
                 QueueRow {
                     image: player.control_bar.template_images.get(name).cloned(),
+                    unit: Some(name.clone()),
                     percent: e.percent,
                     cancel: Message::CancelUnitCreate {
                         production_id: e.id,

@@ -188,6 +188,25 @@ impl World {
             }
         }
     }
+    /// `ControlBar::calculateVeterancyOverlayForThing`: the highest StartingLevel of
+    /// the template's VeterancyGainCreate modules whose science `player` has (or that
+    /// need none), for its build buttons and queue entries; trainability is not asked.
+    pub fn creation_veterancy(&self, player: u32, template: &str) -> u8 {
+        let Some(t) = self.templates.iter().find(|t| t.name == template) else {
+            return 0;
+        };
+        (t.modules.iter())
+            .filter_map(|m| match &m.data {
+                ModuleData::VeterancyGain { level, science, .. }
+                    if science.as_ref().is_none_or(|s| self.has_science(player, s)) =>
+                {
+                    Some(*level)
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    }
     /// A map object's `objectVeterancy`: a trainable object takes the level.
     pub fn set_map_veterancy(&mut self, id: u32, level: i32) -> Result<(), String> {
         let index = self.index(id).ok_or("veterancy of an unknown object")?;
