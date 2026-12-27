@@ -239,6 +239,15 @@ fn model_uv(uv: vec2<f32>, normal: vec3<f32>, world: vec3<f32>, time: f32, mappi
         else { scroll = fract(scroll); }
         return uv*mapping.xy+scroll;
     }
+    // EdgeMapperClass: U from the camera-space normal's (or, with UseReflect, the
+    // reflection vector's) depth component, V scrolling from VStart at VPerSec.
+    if mapper == 17u {
+        var vector = normal;
+        if motion.w > 0.5 { vector = reflect(normalize(world-camera.eye.xyz), normal); }
+        var v = mapping.w;
+        if time >= 0.0 { v += motion.y*time; }
+        return vec2<f32>(dot(vector,camera.forward.xyz)*0.5+0.5, fract(v));
+    }
     if mapper == 1u || mapper == 2u {
         var vector = normal;
         if mapper == 1u { vector = reflect(normalize(world-camera.eye.xyz), normal); }
@@ -297,7 +306,7 @@ fn model_uv(uv: vec2<f32>, normal: vec3<f32>, world: vec3<f32>, time: f32, mappi
     out.house = clamp(specular, vec3<f32>(0.0), vec3<f32>(1.0)) * color;
     out.blend_alpha = diffuse.a;
     // PRIMARY_GRADIENT_DISABLE selects the texture's RGB and alpha directly.
-    if material.flags.w > 0.5 { out.color = color; out.blend_alpha = 1.0; }
+    if material.flags.w > 0.5 && material.flags.w < 1.5 { out.color = color; out.blend_alpha = 1.0; }
     if copy > 2.5 {
         // W3DScene's heat vision MaterialPassClass: lit with no ambient, diffuse
         // (0.02, 0.01, 0) and emissive (0.5, 0.2, 0) times the pass opacity, untextured
@@ -355,6 +364,10 @@ fn detail_blend(current: vec4<f32>, texel: vec4<f32>, color_op: u32, alpha_op: u
     // The heat vision override is untextured, independent of both stored stages.
     if in.blend_alpha > 1.0e5 { return vec4<f32>(in.house*shroud, 1.0); }
     var current = clamp(vec4<f32>(texel.rgb*in.color, texel.a*in.blend_alpha), vec4<f32>(0.0), vec4<f32>(1.0));
+    // PRIMARY_GRADIENT_ADD: D3DTOP_ADD of the texture and the lit color.
+    if material.flags.w > 1.5 {
+        current = clamp(vec4<f32>(texel.rgb+in.color, texel.a*in.blend_alpha), vec4<f32>(0.0), vec4<f32>(1.0));
+    }
     if material.detail.z > 0.5 {
         current = detail_blend(current, detail_texel, u32(material.detail.x), u32(material.detail.y));
     }

@@ -330,12 +330,21 @@ fn read_mapper(mat: &Chunk<'_>, kind: u32, args_id: u32) -> Result<TextureMapper
                     continue;
                 }
             }
+            // EdgeMapperClass: UseReflect (kept in `clamp`, which it has no use for).
+            if kind == 17 && key.eq_ignore_ascii_case("UseReflect") {
+                mapper.clamp = ["true", "yes", "1"]
+                    .iter()
+                    .any(|t| value.eq_ignore_ascii_case(t));
+                continue;
+            }
             if key.eq_ignore_ascii_case("ClampFix") {
                 mapper.clamp = value.eq_ignore_ascii_case("true") || value == "1";
                 continue;
             }
             let slot = match key.to_ascii_lowercase().as_str() {
                 "fps" if kind == 7 => &mut fps,
+                // EdgeMapperClass's VStart.
+                "vstart" if kind == 17 => &mut mapper.offset[1],
                 "uscale" => &mut mapper.scale[0],
                 "vscale" => &mut mapper.scale[1],
                 "uoffset" => &mut mapper.offset[0],
@@ -377,6 +386,9 @@ fn read_mapper(mat: &Chunk<'_>, kind: u32, args_id: u32) -> Result<TextureMapper
     }
     Ok(mapper)
 }
+/// The texture mappings drawn: UV, environment, cheap environment, linear offset,
+/// scale, grid and edge.
+const DRAWN_MAPPINGS: [u32; 7] = [0, 1, 2, 4, 6, 7, 17];
 fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
     only(mat, &[0x2c, 0x2d, 0x2e, 0x2f])?;
     let n = mat.one(0x2c)?.data;
@@ -385,10 +397,9 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
     let attributes = r.u32()?;
     let kind = (attributes >> 16) & 0xff;
     let detail_kind = (attributes >> 8) & 0xff;
-    if attributes & 0xff00_00ff != 0
-        || ![0, 1, 2, 4, 6, 7].contains(&kind)
-        || ![0, 1, 2, 4, 6, 7].contains(&detail_kind)
-    {
+    // A detail mapping only matters with a second texture stage (`material_pass`
+    // rejects it there); VertexMaterialClass applies it to an empty stage otherwise.
+    if attributes & 0xff00_00ff != 0 || !DRAWN_MAPPINGS.contains(&kind) {
         return Err(Error(format!(
             "unsupported W3D vertex material mapping/flags {attributes:#x}"
         )));
@@ -548,8 +559,8 @@ fn material_pass(
             || shader[1] > 1
             || shader[7] > 3
             || shader[3] > 5
-            // PriGradient DISABLE (unlit, drawn full bright) or MODULATE.
-            || shader[5] > 1
+            // PriGradient DISABLE (unlit, drawn full bright), MODULATE or ADD.
+            || shader[5] > 2
             || shader[6] > 1
             || shader[8] > 1
             || shader[12] > 1
@@ -640,6 +651,16 @@ fn material_pass(
         read_texture_stage(stages.first().copied(), nv, nt, texture_names.len())?;
     let (detail_triangle_texture_ids, detail_uvs) =
         read_texture_stage(stages.get(1).copied(), nv, nt, texture_names.len())?;
+    if stages.len() > 1
+        && let Some(style) = styles
+            .iter()
+            .find(|s| !DRAWN_MAPPINGS.contains(&s.detail_mapper.kind))
+    {
+        return Err(Error(format!(
+            "unsupported W3D detail texture mapping {}",
+            style.detail_mapper.kind
+        )));
+    }
     Ok(Some(Material {
         mapper,
         detail_mapper,

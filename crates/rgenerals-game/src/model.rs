@@ -51,6 +51,10 @@ pub struct Batch {
     pub detail_color: u8,
     pub detail_alpha: u8,
     pub unlit: bool,
+    /// PriGradient GRADIENT_ADD on a textured stage: D3DTOP_ADD of the texture and
+    /// the lit color (alpha still modulated).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gradient_add: bool,
     pub vertex_colors: bool,
     pub specular_enabled: bool,
     pub additive: bool,
@@ -256,6 +260,7 @@ pub fn prepare(model: &LoadedModel) -> Plan {
                     detail_color: shader.map_or(0, |s| s[9]),
                     detail_alpha: shader.map_or(0, |s| s[10]),
                     unlit: tex.is_some() && shader.is_some_and(|s| s[5] == 0),
+                    gradient_add: tex.is_some() && shader.is_some_and(|s| s[5] == 2),
                     diffuse,
                     emissive,
                     ambient,
@@ -404,7 +409,14 @@ fn material_uniform(batch: &Batch, recolorable: impl Fn(usize) -> bool) -> [[f32
             if batch.vertex_colors { 1.0 } else { 0.0 },
             if batch.specular_enabled { 1.0 } else { 0.0 },
             if batch.additive { 1.0 } else { 0.0 },
-            if batch.unlit { 1.0 } else { 0.0 },
+            // PriGradient: 0 MODULATE, 1 DISABLE (unlit), 2 ADD.
+            if batch.unlit {
+                1.0
+            } else if batch.gradient_add {
+                2.0
+            } else {
+                0.0
+            },
         ],
         [
             batch.detail_mapper.scale[0],
@@ -1324,6 +1336,32 @@ mod tests {
         assert!(first[..3].iter().all(|v| v.position == [0.0; 3]));
         assert_eq!(first[3].position, [1.0, 2.0, 3.0]);
         assert!(second.iter().all(|v| v.position == [1.0, 2.0, 3.0]));
+    }
+    /// Local integration with the ShockWave mod: the Demolition General's Bomb Truck
+    /// draws textures with PriGradient ADD (ShaderClass's D3DTOP_ADD of texture and
+    /// lit color), and the Tech Airport's second stage uses EdgeMapperClass; both
+    /// load and draw instead of leaving the object invisible.
+    #[test]
+    fn shockwave_additive_gradient_and_edge_mapped_models_load() {
+        let shockwave =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/Mods/ShockWave");
+        let Some(install) = rgenerals_assets::install::local().filter(|_| shockwave.is_dir())
+        else {
+            return;
+        };
+        let install = install.with_mod(&shockwave).unwrap();
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let truck = rgenerals_assets::w3d::load(vfs, "art/w3d/uvbmbtrcknl.w3d").unwrap();
+        let plan = super::prepare(&truck);
+        assert!(plan.batches.iter().any(|b| b.gradient_add && !b.unlit));
+        let airport = rgenerals_assets::w3d::load(vfs, "art/w3d/zbairport.w3d").unwrap();
+        let plan = super::prepare(&airport);
+        assert!(
+            plan.batches
+                .iter()
+                .any(|b| b.detail_mapper.kind == 17 && b.detail_texture.is_some())
+        );
     }
     #[test]
     fn unlit_control_rod_glow_draws_full_bright() {
