@@ -23,7 +23,8 @@ fight by themselves, change owner and die with it, and gain the carrier's stealt
 
 `ChinookAIUpdate` lands for loading and unloading and takes off again. A combat drop
 (COMBATDROP) rappels CAN_RAPPEL passengers onto terrain or into a container, permitting
-enemy occupants.
+enemy occupants; its ropes hang from the pristine RopeStart and RopeEnd bones, as
+`getPristineBonePositions` gives them.
 
 ## Assault transports
 
@@ -69,5 +70,4 @@ the last one.
 ## Not ported
 
 - Creating Overlord payloads during `onObjectCreated` rather than the first update.
-- Rappel ropes use pristine bones, not animated ones.
 - A heal pad's rally point is unreachable in stock data (the production exit wins).
