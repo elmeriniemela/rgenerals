@@ -21,6 +21,10 @@ fn rejected_forces_preserve_motive_state_and_reset_keeps_source_expiry() {
     let mut invalid = d.clone();
     invalid.mass = 0.0;
     assert!(Physics::new(invalid).is_err());
+    // getForwardFriction clamps at use, so a mod's negative ForwardFriction loads.
+    let mut negative = d.clone();
+    negative.forward_friction = -0.5 / 30.0;
+    assert!(Physics::new(negative).is_ok());
     let mut p = Physics::new(d).unwrap();
     p.apply_motive_force([5.0, 0.0, 0.0], [1.0, 0.0], 20)
         .unwrap();

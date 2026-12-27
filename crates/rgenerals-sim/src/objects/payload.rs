@@ -105,9 +105,13 @@ impl Parachute {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TempWeapon {
-    /// ProjectileObject: fired as a shell (only NeutronMissileUpdate ones are ported).
+    /// ProjectileObject: fired as a shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile: Option<String>,
+    /// The projectile firing data, as a slot weapon has it, for a shell that flies
+    /// as a DumbProjectileBehavior or MissileAIUpdate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<crate::projectile::Weapon>,
     /// FireOCL: created at the firing object.
     /// FireOCL/VeterancyFireOCL per veterancy level.
     #[serde(default)]

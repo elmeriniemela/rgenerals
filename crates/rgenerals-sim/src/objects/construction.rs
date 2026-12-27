@@ -5,6 +5,27 @@ use crate::players::Relationship;
 use crate::shroud::Status;
 use rgenerals_compat::numeric::{real_to_int_ceil, real_to_int_floor};
 impl World {
+    /// Whether what `newObject` creates from `template` has an ActiveBody: one of
+    /// its existing BuildVariations when it has any (a mod's bodiless
+    /// Tank_ChinaSpeakerTower builds ChinaSpeakerTower), else the template itself.
+    fn built_with_body(&self, template: usize) -> bool {
+        let body = |t: usize| {
+            self.templates[t]
+                .modules
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::ActiveBody { .. }))
+        };
+        let found: Vec<usize> = self.templates[template]
+            .build_variations
+            .iter()
+            .filter_map(|v| self.templates.iter().position(|t| &t.name == v))
+            .collect();
+        if found.is_empty() {
+            body(template)
+        } else {
+            found.into_iter().all(body)
+        }
+    }
     pub fn construction_report(&self) -> Option<&build::Report> {
         self.construction.as_ref().map(|c| &c.report)
     }
@@ -321,12 +342,10 @@ impl World {
             self.templates[o.template].is_kind_of("STRUCTURE")
                 && !self.templates[o.template].is_kind_of("CLEARED_BY_BUILD")
         }) {
-            let e = self
-                .partition
-                .as_ref()
-                .unwrap()
-                .entry(other.actor.id)
-                .unwrap();
+            // The partition scan never meets a contained structure (a carried one).
+            let Some(e) = self.partition.as_ref().unwrap().entry(other.actor.id) else {
+                continue;
+            };
             let os = &c.specs[other.template];
             let dx = p[0] - other.position[0];
             let dy = p[1] - other.position[1];
@@ -390,12 +409,9 @@ impl World {
                 .objects()
                 .filter(|o| self.templates[o.template].is_kind_of("SUPPLY_SOURCE"))
             {
-                let e = self
-                    .partition
-                    .as_ref()
-                    .unwrap()
-                    .entry(other.actor.id)
-                    .unwrap();
+                let Some(e) = self.partition.as_ref().unwrap().entry(other.actor.id) else {
+                    continue;
+                };
                 let (dx, dy) = (other.position[0] - p[0], other.position[1] - p[1]);
                 let actual = dx * dx + dy * dy;
                 let total = radius(e.geometry);
@@ -557,10 +573,7 @@ impl World {
             || spec.geometry.shape == Shape::Sphere
             || !spec.seconds.is_finite()
             || spec.seconds <= 0.0
-            || !self.templates[template]
-                .modules
-                .iter()
-                .any(|m| matches!(m.data, ModuleData::ActiveBody { .. }))
+            || !self.built_with_body(template)
             || spec.cost < 0
             || spec.geometry.major <= 0.0
             || (spec.geometry.shape == Shape::Box && spec.geometry.minor <= 0.0)

@@ -115,6 +115,14 @@ impl System {
     }
 }
 
+/// The firing data a shell needs from its weapon.
+pub(super) struct Shell {
+    pub weapon: crate::projectile::Weapon,
+    pub damage: f32,
+    pub damage_type: crate::damage_types::DamageType,
+    pub death_type: String,
+    pub bonus_set: Option<crate::veterancy::BonusSet>,
+}
 impl World {
     /// `Weapon::isWithinTargetPitch` for the weapon `source` would fire at `target`.
     pub(super) fn within_target_pitch(&self, source: &Object, target: &Object) -> bool {
@@ -269,6 +277,36 @@ impl World {
             self.boundary(id, "projectile: weapons are not enabled on this world");
             return;
         }
+        let w = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .weapons(&self.templates)
+            .and_then(|d| d.slot(slot))
+            .expect("firing weapon slot");
+        let shell = Shell {
+            weapon: w.projectile.clone().expect("projectile weapon"),
+            damage: w.damage,
+            damage_type: w.damage_type,
+            death_type: w.death_type,
+            bonus_set: w.bonus,
+        };
+        self.launch_shell(index, target, slot, aim, shell);
+    }
+    /// The rest of `fireWeaponTemplate`'s projectile branch, for a slot weapon or a
+    /// temp weapon (`createAndFireTempWeapon` fires as the PRIMARY slot).
+    pub(super) fn launch_shell(
+        &mut self,
+        index: usize,
+        target: u32,
+        slot: usize,
+        aim: Option<[f32; 3]>,
+        shell: Shell,
+    ) {
+        if self.projectiles.is_none() {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            self.boundary(id, "projectile: weapons are not enabled on this world");
+            return;
+        }
         let now = self.tick;
         let launcher = self.objects[index].as_ref().unwrap();
         let (id, player, template, position) = (
@@ -277,13 +315,13 @@ impl World {
             launcher.template,
             launcher.position,
         );
-        let w = launcher
-            .weapons(&self.templates)
-            .and_then(|d| d.slot(slot))
-            .expect("firing weapon slot");
-        let weapon = w.projectile.clone().expect("projectile weapon");
-        let (damage, damage_type, death_type, bonus_set) =
-            (w.damage, w.damage_type, w.death_type, w.bonus);
+        let Shell {
+            weapon,
+            damage,
+            damage_type,
+            death_type,
+            bonus_set,
+        } = shell;
         let bonus_flags = self.weapon_bonus_flags(index);
         let victim = self.object(target);
         let infantry = aim.is_none()
@@ -373,12 +411,13 @@ impl World {
             let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0 as usize;
             let held = self.logic_conditions(self.objects[index].as_ref().unwrap(), slot);
             let specs = &self.projectiles.as_ref().unwrap().specs[template];
-            let spec = specs
-                .for_state(slot, &held)
-                .0
-                .cloned()
-                .expect("validated launch bone");
-            proj::launch_transform(&object, &spec, barrel, turret_angle, turret_pitch)
+            // Without a ProjectileLaunchPos the attach transform is the identity.
+            match specs.for_state(slot, &held).0.cloned() {
+                Some(spec) => {
+                    proj::launch_transform(&object, &spec, barrel, turret_angle, turret_pitch)
+                }
+                None => object,
+            }
         };
         let launch = world.translation();
         self.set_position(pid, launch)

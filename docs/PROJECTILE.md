@@ -10,6 +10,14 @@ start frame. Damage uses the weapon's DeathType. Evidence: source-derived
 ports with stock-data `combat::` tests (local); weapon detonations feed the client's
 FX ([GAME](GAME.md#particles)).
 
+## Temp weapon shells
+
+A weapon fired by name (a DeathWeapon, OCL or upgrade weapon) with a shell that flies
+as DumbProjectileBehavior or MissileAIUpdate launches it as the PRIMARY slot would,
+from the source's launch bone or, without one, its own transform, at the scattered
+target position (ShockWave's B-1 and HIMARS cluster submunitions; no stock temp
+weapon has one).
+
 ## Collisions
 
 Shells pair with whatever shares their partition cells; a shell hits its intended
@@ -44,6 +52,3 @@ construction (`isAbleToAttack`).
   (`templates::tests::stock_night_and_snow_launchers_keep_their_launch_bones`). As
   in `validateCachedBones`, the launch pose is the state's first animation's first
   (or, with PRISTINE_BONE_POS_IN_FINAL_FRAME, last) frame.
-- Temp weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate (no stock
-  death, collide, update or OCL weapon has one; the Spectre's howitzer fires its own
-  way).

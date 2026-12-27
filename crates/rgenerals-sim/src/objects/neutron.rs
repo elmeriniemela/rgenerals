@@ -278,8 +278,9 @@ impl World {
     /// `Weapon::fireWeaponTemplate`'s projectile branch for a temp weapon whose shell
     /// has NeutronMissileUpdate: the shell joins the source's team and
     /// `projectileLaunchAtObjectOrPosition` aims it at the position. A shell without a
-    /// projectile update is put at the position; temp weapons whose shell flies as a
-    /// DumbProjectileBehavior or MissileAIUpdate are not ported.
+    /// projectile update is put at the position; one that flies as a
+    /// DumbProjectileBehavior or MissileAIUpdate launches as a slot weapon's shell
+    /// does, from the source's PRIMARY launch bone (a mod's cluster bombs).
     pub(super) fn fire_temp_projectile(
         &mut self,
         source: u32,
@@ -308,9 +309,28 @@ impl World {
             _ => false,
         });
         if other_update {
-            self.boundary(
-                source,
-                format!("weapon: temp projectile weapon {weapon} not ported"),
+            let temp = self.retained.temp_weapons.get(weapon);
+            let Some((temp, flight)) = temp.and_then(|t| Some((t.clone(), t.shell.clone()?)))
+            else {
+                self.boundary(
+                    source,
+                    format!("weapon: temp projectile weapon {weapon} not ported"),
+                );
+                return;
+            };
+            let index = self.index(source).unwrap();
+            self.launch_shell(
+                index,
+                0,
+                0,
+                Some(at),
+                super::projectile::Shell {
+                    weapon: flight,
+                    damage: temp.damage,
+                    damage_type: temp.damage_type,
+                    death_type: temp.death_type,
+                    bonus_set: temp.bonus,
+                },
             );
             return;
         }

@@ -65,11 +65,14 @@ fn is_default_stiffness(v: &f32) -> bool {
     *v == 0.5
 }
 impl Definition {
+    /// Mass is parsePositiveNonZeroReal; frictions are clamped where they are read
+    /// (`getForwardFriction`), so any finite value loads, as a mod's negative
+    /// ForwardFriction does.
     pub fn validate(&self) -> bool {
         self.mass.is_finite()
-            && (0.0001..=100_000.0).contains(&self.mass)
+            && self.mass > 0.0
             && self.gravity.is_finite()
-            && (-100.0..=0.0).contains(&self.gravity)
+            && self.gravity <= 0.0
             && [
                 self.forward_friction,
                 self.lateral_friction,
@@ -78,10 +81,10 @@ impl Definition {
                 self.fall_damage_factor,
                 self.pitch_roll_yaw_factor,
                 self.ground_stiffness,
+                self.center_of_mass_offset,
             ]
             .iter()
-            .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
-            && self.center_of_mass_offset.is_finite()
+            .all(|v| v.is_finite())
     }
 }
 #[derive(Debug, Clone, Default, Serialize, PartialEq, serde::Deserialize)]

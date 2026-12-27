@@ -773,7 +773,7 @@ pub fn weapon_fields(catalog: &Catalog, name: &str) -> Option<Vec<Entry>> {
     (!blocks.is_empty()).then(|| blocks.iter().flat_map(|b| b.fields.clone()).collect())
 }
 
-/// A weapon fired by name, unless it launches a projectile or has unported data.
+/// A weapon fired by name, unless it has unported data.
 pub fn temp_weapon(
     catalog: &Catalog,
     name: &str,
@@ -835,8 +835,13 @@ pub fn temp_weapon(
             _ => {}
         }
     }
+    // The slot weapon parse gives the shell's flight data; a weapon it cannot
+    // parse keeps only the other shell kinds.
+    let mut slot = blank_weapon(name);
+    let shell = apply_weapon(&fields, &mut slot).ok().and(slot.projectile);
     Some(rgenerals_sim::objects::payload::TempWeapon {
         projectile,
+        shell,
         fire_ocl,
         damage: real("PrimaryDamage"),
         damage_type,
@@ -939,6 +944,22 @@ fn load_armor(catalog: &Catalog, name: &str) -> Result<ArmorTable> {
 mod tests {
     use super::*;
     use rgenerals_assets::data::Things;
+    /// Source-derived (WeaponStore::createAndFireTempWeapon): a temp weapon with a
+    /// ProjectileObject keeps its shell's flight data (speed, scatter, radii), as a
+    /// mod's B1LancerClusterWeapon fired as a DeathWeapon needs.
+    #[test]
+    fn temp_weapon_keeps_its_shell_flight_data() {
+        let mut c = Catalog::empty();
+        let text = "Weapon Cluster\nPrimaryDamage = 150\nPrimaryDamageRadius = 20\nScatterRadius = 80\nWeaponSpeed = 90\nProjectileObject = ClusterMissile\nEnd\n";
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let w = temp_weapon(&c, "Cluster").unwrap();
+        assert_eq!(w.projectile.as_deref(), Some("ClusterMissile"));
+        let shell = w.shell.unwrap();
+        assert_eq!(shell.template, "ClusterMissile");
+        assert_eq!(shell.scatter, 80.0);
+        assert_eq!(shell.primary_radius, 20.0);
+        assert!((shell.speed - 3.0).abs() < 1e-5, "{}", shell.speed);
+    }
     fn catalog(kind: Option<&str>, armor: &str, extra: &str) -> (Catalog, ThingTemplate) {
         let mut c = Catalog::empty();
         let damage = kind

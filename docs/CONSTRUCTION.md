@@ -4,7 +4,9 @@
 the pathfinder and build it (`DozerAIUpdate`, `calcTimeToBuild`, energy supply ratio);
 resume and cancel give interrupted work, full refunds and reuse of the footprint.
 Placement follows `BuildAssistant`: command sets, prerequisites, maximum counts,
-terrain, cylinder footprints and the supply-center border rule. A finished structure
+terrain, cylinder footprints and the supply-center border rule. A structure with
+BuildVariations is built as one of them (`ThingFactory::newObject`), so a mod's
+bodiless build entry works. A finished structure
 runs its create, upgrade and `onStructureConstructionComplete` callbacks (power, script
 notification, [score](OBJECTS.md#score)). Evidence: source-derived ports with stock-data
 `base::` tests (local).
