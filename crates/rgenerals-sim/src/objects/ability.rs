@@ -230,6 +230,11 @@ impl World {
         }
         None
     }
+    /// Whether a context ability is SPECIAL_INFANTRY_CAPTURE_BUILDING, whose hint is
+    /// MSG_CAPTUREBUILDING_HINT; the Black Lotus's and the hacks' are MSG_HACK_HINT.
+    pub fn infantry_capture(&self, power: &str) -> bool {
+        kind_of(self.power_kind(power)) == Some(Kind::InfantryCapture)
+    }
     /// `ActionManager::canDoSpecialPowerAtObject` for the ported ability kinds (the
     /// source's readiness is checked by the caller; shroud is not checked).
     pub(super) fn can_do_ability_at(&self, id: u32, power: &str, target: u32) -> bool {

@@ -106,17 +106,21 @@ impl Bank {
         }
         self.current = None;
     }
+    /// The current cursor has no resource, so the pointer is hidden.
+    pub fn resourceless(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| c.0.is_empty())
+    }
     pub fn set(&mut self, window: &Window, name: &str) {
         // No hint message: InGameUI leaves the cursor unchanged.
         if name.is_empty() && self.current.is_some() {
             return;
         }
-        let name = if self.cursors.contains_key(name) {
-            name
-        } else {
-            "Arrow"
-        };
+        // Win32Mouse::setCursor: a cursor without a resource (Mouse.ini defines no
+        // Build or InvalidBuild) is SetCursor(NULL), so placing hides the pointer.
         let Some(cursor) = self.cursors.get(name) else {
+            if !name.is_empty() {
+                self.current = Some((String::new(), 0, Instant::now()));
+            }
             return;
         };
         let now = Instant::now();
@@ -150,7 +154,6 @@ pub fn name<'a>(
     alt: bool,
 ) -> &'a str {
     use input::{Mode, Pick};
-    use rgenerals_sim::objects::Message;
     match mode {
         Mode::AttackMove => return "AttackMove",
         Mode::Rally(_) => return "SetRallyPoint",
@@ -180,7 +183,16 @@ pub fn name<'a>(
                 "GenericInvalid"
             };
         }
-        Mode::Place { .. } => return "Arrow",
+        // MOUSEMODE_BUILD_PLACE: a move hint is Build, an attack hint InvalidBuild;
+        // the others leave the cursor as it was.
+        Mode::Place { .. } => {
+            use input::Hint;
+            return match input::context(player, pick).map(|c| c.hint) {
+                Some(Hint::AttackObject | Hint::AttackAfterMoving) => "InvalidBuild",
+                Some(Hint::MoveTo) => "Build",
+                _ => "",
+            };
+        }
         Mode::Normal => {}
     }
     if pick.is_none() {
@@ -196,43 +208,27 @@ pub fn name<'a>(
                 None => "",
             };
         }
-        match input::context_message(player, pick) {
-            Some(Message::DoAttackObject { .. }) => return "AttackObj",
-            Some(Message::DoMoveTo { .. }) if alt => return "Waypoint",
-            // evaluateContextCommand: MSG_DO_INVALID_HINT where no selected unit
-            // could path to a clear spot.
-            Some(Message::DoMoveTo { position })
-                if matches!(pick, Some(Pick::Ground(_)))
-                    && !player.local.is_some_and(|local| {
-                        player.world.core().move_hint_reachable(
-                            local,
-                            &input::selection(player),
-                            position,
-                        )
-                    }) =>
-            {
-                return "GenericInvalid";
-            }
-            Some(Message::DoMoveTo { .. }) => {
-                // Friendly selectable objects retain selection feedback.
-                if !matches!(pick, Some(Pick::Actor(id)) if player.world.core().object(id).is_some_and(|o| Some(o.actor.player) == player.local))
-                {
-                    return "Move";
-                }
-            }
-            // MSG_DO_SALVAGE_HINT.
-            Some(Message::DoSalvage { .. }) => return "Move",
-            Some(Message::SetRallyPoint { .. }) => return "SetRallyPoint",
-            Some(Message::DoRepair { .. }) => return "DoRepair",
-            Some(Message::ResumeConstruction { .. }) => return "ResumeConstruction",
-            Some(Message::GetRepaired { .. }) => return "GetRepaired",
-            Some(Message::GetHealed { .. }) => return "GetHealed",
-            Some(Message::Enter { .. }) => return "EnterFriendly",
-            Some(Message::Dock { .. }) => return "Dock",
-            // DO_SPECIAL_POWER_OVERRIDE_DESTINATION_HINT.
-            Some(Message::DoSpecialPowerOverrideDestination { .. }) => {
-                return "ParticleUplinkCannon";
-            }
+        let own = |pick: Option<Pick>| matches!(pick, Some(Pick::Actor(id)) if player.world.core().object(id).is_some_and(|o| Some(o.actor.player) == player.local));
+        use input::Hint;
+        match input::context(player, pick).map(|c| c.hint) {
+            Some(Hint::AttackObject) => return "AttackObj",
+            Some(Hint::AttackAfterMoving) => return "OutRange",
+            Some(Hint::ImpossibleAttack | Hint::Invalid) => return "GenericInvalid",
+            Some(Hint::MoveTo) if alt => return "Waypoint",
+            // Friendly selectable objects retain selection feedback.
+            Some(Hint::MoveTo) if !own(pick) => return "Move",
+            Some(Hint::Salvage) => return "Move",
+            Some(Hint::SetRallyPoint) => return "SetRallyPoint",
+            Some(Hint::DoRepair) => return "DoRepair",
+            Some(Hint::ResumeConstruction) => return "ResumeConstruction",
+            Some(Hint::GetRepaired) => return "GetRepaired",
+            Some(Hint::GetHealed) => return "GetHealed",
+            Some(Hint::Enter) => return "EnterFriendly",
+            Some(Hint::EnterAggressively) => return "EnterAggressive",
+            Some(Hint::CaptureBuilding) => return "CaptureBuilding",
+            Some(Hint::Hack) => return "Hack",
+            Some(Hint::Dock) => return "Dock",
+            Some(Hint::OverrideDestination) => return "ParticleUplinkCannon",
             _ => {}
         }
     }

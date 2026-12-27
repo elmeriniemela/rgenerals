@@ -742,6 +742,15 @@ impl World {
             _ => false,
         }
     }
+    /// `ActionManager::getCanAttackObject(ATTACK_NEW_TARGET, CMD_FROM_PLAYER)`.
+    pub fn attack_result(&self, id: u32, target: u32) -> CanAttack {
+        match (self.object(id), self.object(target)) {
+            (Some(o), Some(t)) if self.is_able_to_attack(o) => {
+                self.able_to_attack(o, t, false, CommandSource::Player)
+            }
+            _ => CanAttack::NotPossible,
+        }
+    }
     pub fn can_force_attack(&self, id: u32, victim: Option<u32>, position: [f32; 3]) -> bool {
         self.force_attack_result(id, victim, position).possible()
     }

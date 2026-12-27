@@ -2395,8 +2395,9 @@ impl ApplicationHandler for App<'_> {
                 }
                 // Mouse::setVisibility: doDisableInput hides the cursor until
                 // doEnableInput (the game client's own menus and the shell keep it).
-                let hidden =
-                    !self.backdrop && self.input_disabled() && self.options.is_none() && !self.quit;
+                let hidden = !self.backdrop
+                    && ((self.input_disabled() && self.options.is_none() && !self.quit)
+                        || self.cursors.resourceless());
                 if let Some(window) = &self.window
                     && hidden != self.cursor_hidden
                 {
@@ -10000,6 +10001,84 @@ mod installed_team_preparation {
         aircraft_powers_deliver(player, center);
     }
 
+    /// Local integration with source-derived CommandXlat evaluateContextCommand: an
+    /// enemy out of a Ranger's range is MSG_DO_ATTACK_OBJECT_AFTER_MOVING_HINT (the
+    /// OutRange cursor), while an unarmed supply truck has no attack on it and only a move
+    /// hint, which a click does not send onto the object.
+    #[test]
+    fn stock_context_hints_for_attacks_out_of_range_and_unarmed() {
+        use rgenerals_sim::objects::Message;
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let setup = |id: u32, player: u32, unit: &str, at: [f32; 3]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit, "position": at,
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 600, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                setup(900, 1, "AmericaInfantryRanger", [1200.0, 700.0, 40.0]),
+                setup(901, 2, "AmericaVehicleHumvee", [1500.0, 700.0, 40.0]),
+                setup(902, 1, "ChinaVehicleSupplyTruck", [1200.0, 800.0, 40.0]),
+            ],
+            "messages": [],
+        });
+        let (mut player, _view) = super::prepare_value(vfs, scenario, "hints", false).unwrap();
+        player.local = Some(1);
+        player.single_step();
+        let humvee = Some(crate::input::Pick::Actor(901));
+        let select = |player: &mut crate::playback::Playback, id: u32| {
+            let message = Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![id],
+            };
+            crate::input::send(player, message).unwrap();
+            player.single_step();
+        };
+        select(&mut player, 900);
+        let context = crate::input::context(&player, humvee).unwrap();
+        assert_eq!(context.hint, crate::input::Hint::AttackAfterMoving);
+        assert_eq!(
+            context.message,
+            Some(Message::DoAttackObject { target: 901 })
+        );
+        let mode = crate::input::Mode::Normal;
+        assert_eq!(
+            crate::cursor::name(&player, &mode, humvee, false, false),
+            "OutRange"
+        );
+        select(&mut player, 902);
+        let context = crate::input::context(&player, humvee).unwrap();
+        assert_eq!(
+            (context.hint, context.message),
+            (crate::input::Hint::MoveTo, None)
+        );
+        assert_eq!(
+            crate::cursor::name(&player, &mode, humvee, false, false),
+            "Move"
+        );
+        // Placing a structure hides the pointer over the ground (no Build resource).
+        let place = crate::input::Mode::Place {
+            unit: "AmericaPowerPlant".into(),
+            builder: 902,
+            angle: 0.0,
+            anchor: None,
+            power: None,
+        };
+        let ground = Some(crate::input::Pick::Ground([1300.0, 900.0, 40.0]));
+        assert_eq!(
+            crate::cursor::name(&player, &place, ground, false, false),
+            "Build"
+        );
+    }
     /// Local integration with source-derived CommandXlat: a right click on a salvage
     /// crate with a SALVAGER selected is MSG_DO_SALVAGE (canSelectionSalvage), which
     /// voices VoiceSalvage and moves the Technical onto the crate as MSG_DO_MOVETO.

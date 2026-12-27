@@ -718,13 +718,47 @@ pub fn force_attack_hint(player: &Playback, pick: Option<Pick>) -> Option<bool> 
     }
 }
 
+/// `evaluateContextCommand`'s DO_HINT message, which picks the cursor (`InGameUI`'s
+/// MOUSEMODE_DEFAULT hint switch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hint {
+    MoveTo,
+    AttackObject,
+    /// MSG_DO_ATTACK_OBJECT_AFTER_MOVING_HINT: OUTRANGE.
+    AttackAfterMoving,
+    ImpossibleAttack,
+    ResumeConstruction,
+    Dock,
+    DoRepair,
+    GetRepaired,
+    GetHealed,
+    /// MSG_HIJACK_HINT, MSG_CONVERT_TO_CARBOMB_HINT, MSG_SABOTAGE_HINT.
+    EnterAggressively,
+    Enter,
+    Salvage,
+    CaptureBuilding,
+    Hack,
+    SetRallyPoint,
+    OverrideDestination,
+    /// MSG_DO_INVALID_HINT: no selected unit can path to the clear spot.
+    Invalid,
+}
+/// One `evaluateContextCommand` evaluation: its hint, and the message a click sends
+/// (none for a move onto an object, nor for an impossible attack).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Context {
+    pub hint: Hint,
+    pub message: Option<Message>,
+}
 /// Right click: `CommandXlat::evaluateContextCommand` for the ported commands.
-pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
+pub fn context(player: &Playback, pick: Option<Pick>) -> Option<Context> {
+    use rgenerals_sim::objects::CanAttack;
     let local = player.local?;
     let core = player.world.core();
     let group = selection(player);
     let members: Vec<&Object> = group.iter().filter_map(|&id| core.object(id)).collect();
     let first = *members.first()?;
+    let hint = |hint, message| Some(Context { hint, message });
     if let Some(power) = core.special_power_override(first.actor.id) {
         let position = match pick? {
             Pick::Ground(p) => p,
@@ -735,99 +769,147 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
         let shrouded = core.shroud_status(first.actor.player, [position[0], position[1]])
             == Some(rgenerals_sim::shroud::Status::Shrouded);
         if !shrouded {
-            return Some(Message::DoSpecialPowerOverrideDestination {
-                power,
-                position,
-                source: Some(first.actor.id),
-            });
+            return hint(
+                Hint::OverrideDestination,
+                Some(Message::DoSpecialPowerOverrideDestination {
+                    power,
+                    position,
+                    source: Some(first.actor.id),
+                }),
+            );
         }
     }
     let any = |test: &dyn Fn(&Object) -> bool| members.iter().any(|o| test(o));
     let structures = members.iter().all(|o| kind(player, o, "STRUCTURE"));
-    match pick? {
+    // The final move: a hint only onto an object, and an invalid one where no
+    // selected unit could path to a clear spot.
+    let move_to = |position: [f32; 3], onto: bool| {
+        let reachable = core.move_hint_reachable(local, &group, position);
+        let message = (!onto).then_some(Message::DoMoveTo { position });
+        hint(
+            if reachable || onto {
+                Hint::MoveTo
+            } else {
+                Hint::Invalid
+            },
+            message,
+        )
+    };
+    let target = match pick? {
         Pick::Ground(position) => {
             if structures {
                 let producer = core
                     .production_report()
                     .is_some_and(|p| p.queues.contains_key(&first.actor.id));
-                return (group.len() == 1 && producer).then_some(Message::SetRallyPoint {
-                    object: first.actor.id,
-                    position,
-                });
-            }
-            Some(Message::DoMoveTo { position })
-        }
-        Pick::Actor(target) => {
-            let o = core.object(target)?;
-            let own = o.actor.player == local;
-            // Hijack, car bomb and sabotage come before entering and attacking.
-            if ["HIJACK_VEHICLE", "CONVERT_TO_CARBOMB", "SABOTAGE_BUILDING"]
-                .iter()
-                .any(|kind| any(&|m| core.can_do_enter_action(m.actor.id, target, kind)))
-            {
-                return Some(Message::Enter { target });
-            }
-            // canSelectionSalvage: a salvage crate and any selected SALVAGER.
-            if core.is_salvage_crate(target) && any(&|m| kind(player, m, "SALVAGER")) {
-                return Some(Message::DoSalvage {
-                    position: o.position,
-                });
-            }
-            let ability = |group: &[u32]| {
-                core.context_ability(group, target)
-                    .map(|power| Message::DoSpecialPowerAtObject {
-                        power,
-                        target,
-                        source: None,
-                    })
-            };
-            if core.player_enemies(local, o.actor.player) {
-                // An enemy no selected unit can attack may still be captured or hacked.
-                if !any(&|m| core.can_attack_object(m.actor.id, target))
-                    && let Some(message) = ability(&group)
-                {
-                    return Some(message);
+                if group.len() == 1 && producer {
+                    return hint(
+                        Hint::SetRallyPoint,
+                        Some(Message::SetRallyPoint {
+                            object: first.actor.id,
+                            position,
+                        }),
+                    );
                 }
-                return Some(Message::DoAttackObject { target });
             }
-            // CommandXlat's order: resume construction, dock, then repair.
-            if any(&|m| core.can_resume_construction_of(m.actor.id, target)) {
-                return Some(Message::ResumeConstruction { target });
-            }
-            if any(&|m| core.truck_boxes(m.actor.id).is_some())
-                && (core.warehouse_boxes(target).is_some()
-                    || (own && kind(player, o, "FS_SUPPLY_CENTER")))
-            {
-                return Some(Message::Dock { target });
-            }
-            if any(&|m| core.can_player_repair(m.actor.id, target)) {
-                return Some(Message::DoRepair { target });
-            }
-            if any(&|m| core.can_get_repaired_at(m.actor.id, target)) {
-                return Some(Message::GetRepaired { target });
-            }
-            if any(&|m| core.can_get_healed_at(m.actor.id, target)) {
-                return Some(Message::GetHealed { target });
-            }
-            if any(&|m| core.can_enter(m.actor.id, target)) {
-                return Some(Message::Enter { target });
-            }
-            // A capturable neutral structure (oil derricks, civilian buildings).
-            if let Some(message) = ability(&group) {
-                return Some(message);
-            }
-            (!structures).then_some(Message::DoMoveTo {
-                position: o.position,
-            })
+            return move_to(position, false);
         }
+        Pick::Actor(target) => target,
+    };
+    let o = core.object(target)?;
+    let own = o.actor.player == local;
+    // CommandXlat's order: resume construction, dock, repair, get repaired, get
+    // healed, the infiltrations, salvage and enter come before attacking.
+    if any(&|m| core.can_resume_construction_of(m.actor.id, target)) {
+        return hint(
+            Hint::ResumeConstruction,
+            Some(Message::ResumeConstruction { target }),
+        );
     }
+    if any(&|m| core.truck_boxes(m.actor.id).is_some())
+        && (core.warehouse_boxes(target).is_some() || (own && kind(player, o, "FS_SUPPLY_CENTER")))
+    {
+        return hint(Hint::Dock, Some(Message::Dock { target }));
+    }
+    if any(&|m| core.can_player_repair(m.actor.id, target)) {
+        return hint(Hint::DoRepair, Some(Message::DoRepair { target }));
+    }
+    if any(&|m| core.can_get_repaired_at(m.actor.id, target)) {
+        return hint(Hint::GetRepaired, Some(Message::GetRepaired { target }));
+    }
+    if any(&|m| core.can_get_healed_at(m.actor.id, target)) {
+        return hint(Hint::GetHealed, Some(Message::GetHealed { target }));
+    }
+    if ["HIJACK_VEHICLE", "CONVERT_TO_CARBOMB", "SABOTAGE_BUILDING"]
+        .iter()
+        .any(|kind| any(&|m| core.can_do_enter_action(m.actor.id, target, kind)))
+    {
+        return hint(Hint::EnterAggressively, Some(Message::Enter { target }));
+    }
+    // canSelectionSalvage: a salvage crate and any selected SALVAGER.
+    if core.is_salvage_crate(target) && any(&|m| kind(player, m, "SALVAGER")) {
+        return hint(
+            Hint::Salvage,
+            Some(Message::DoSalvage {
+                position: o.position,
+            }),
+        );
+    }
+    if any(&|m| core.can_enter(m.actor.id, target)) {
+        return hint(Hint::Enter, Some(Message::Enter { target }));
+    }
+    // getCanSelectedObjectsAttack(SELECTION_ANY): the best member's result.
+    let rank = |r: CanAttack| match r {
+        CanAttack::NotPossible => 0,
+        CanAttack::InvalidShot => 1,
+        CanAttack::PossibleAfterMoving => 2,
+        CanAttack::Possible => 3,
+    };
+    let result = members
+        .iter()
+        .map(|m| core.attack_result(m.actor.id, target))
+        .max_by_key(|&r| rank(r))
+        .unwrap_or(CanAttack::NotPossible);
+    match result {
+        CanAttack::Possible => {
+            return hint(Hint::AttackObject, Some(Message::DoAttackObject { target }));
+        }
+        CanAttack::PossibleAfterMoving => {
+            return hint(
+                Hint::AttackAfterMoving,
+                Some(Message::DoAttackObject { target }),
+            );
+        }
+        _ => {}
+    }
+    // Building capture, then the hacks.
+    if let Some(power) = core.context_ability(&group, target) {
+        let kind = if core.infantry_capture(&power) {
+            Hint::CaptureBuilding
+        } else {
+            Hint::Hack
+        };
+        return hint(
+            kind,
+            Some(Message::DoSpecialPowerAtObject {
+                power,
+                target,
+                source: None,
+            }),
+        );
+    }
+    if result == CanAttack::InvalidShot {
+        return hint(Hint::ImpossibleAttack, None);
+    }
+    move_to(o.position, true)
+}
+/// The message `context` would send.
+pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
+    context(player, pick)?.message
 }
 /// A click's command (`evaluateContextCommand` DO_COMMAND): a picked object with
 /// nothing more specific to do is no move target.
 pub fn click_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
-    let message = context_message(player, pick)?;
-    let onto = matches!(pick, Some(Pick::Actor(_))) && matches!(message, Message::DoMoveTo { .. });
-    (!onto).then_some(message)
+    context_message(player, pick)
 }
 /// SelectionInfo's `contextCommandForNewSelection` for a point left click on an object
 /// in the default mouse scheme: whether the click commands the selection instead of
