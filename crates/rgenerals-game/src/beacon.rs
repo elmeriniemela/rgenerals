@@ -60,7 +60,7 @@ pub enum EntryAction {
 }
 
 /// One beacon drawable's client state.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Beacon {
     /// `m_particleSystemID` (None until created; 0 when no template was found).
     pub smoke: Option<u32>,

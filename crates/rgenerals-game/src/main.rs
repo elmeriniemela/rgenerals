@@ -270,6 +270,7 @@ impl App<'_> {
             "particles": self.player.particles.as_ref().map(|p| p.save()),
             "tints": &self.player.tints,
             "stealth": &self.player.stealth,
+            "beacons": (&self.player.beacons.live, &self.player.beacons.hidden),
             "animations": self.player.model_states.iter()
                 .map(|(unit, b)| (unit, b.animation_fractions()))
                 .collect::<Vec<_>>(),
@@ -4347,6 +4348,9 @@ impl<'a> Host<'a> {
             }
             if let Ok(stealth) = serde_json::from_value(client["stealth"].clone()) {
                 app.player.stealth = stealth;
+            }
+            if let Ok((live, hidden)) = serde_json::from_value(client["beacons"].clone()) {
+                (app.player.beacons.live, app.player.beacons.hidden) = (live, hidden);
             }
             // `latest_session_traces_marks` restores the same save from the session's
             // own copy, which a later save under the same name cannot overwrite.
