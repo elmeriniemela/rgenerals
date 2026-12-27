@@ -125,7 +125,6 @@ minor radius.
 
 - `PutInContainer` with a container other than a parachute and OCL `EffectRange`
   above 0 (no stock OCL sets either).
-- HLOD level switching (draw cost only).
 - Status damage other than FAERIE_FIRE (no stock weapon sets another).
 - FireWeaponCollide status filters other than aflame, and FireOnce.
 - Rubble geometry height (no stock reader); TransitionDamageFX that creates an OCL (no

@@ -1604,6 +1604,10 @@ mod material_inventory_tests {
             for c in &chunks {
                 walk(c, &file.path, &mut branches);
             }
+            // HLodClass's LOD choice never matters: every stock HLOD has one LOD.
+            if let Ok(doc) = super::decode(&data) {
+                assert!(doc.hlods.iter().all(|h| h.lods.len() == 1), "{}", file.path);
+            }
             match super::load(&vfs, &file.path) {
                 Ok(model) => {
                     for texture in &model.textures {
