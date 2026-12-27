@@ -186,8 +186,8 @@ impl World {
             }
             return SLEEP_FOREVER;
         }
-        // Allies, alive, in 2D center range; the iterator lists
-        // the last encountered first.
+        // Allies, alive, on the same side of the map edge (PartitionFilterSameMapStatus),
+        // in 2D center range; the iterator lists the last encountered first.
         let Some(partition) = self.partition.as_ref() else {
             self.boundary(id, "healing: radius scan needs the partition");
             return data.healing_delay;
@@ -202,7 +202,11 @@ impl World {
             let Some(o) = self.object(other) else {
                 continue;
             };
-            if !self.allied(self.object(id).unwrap(), o) || Self::effectively_dead(o) || !o.has_body
+            let me = self.object(id).unwrap();
+            if !self.allied(me, o)
+                || Self::effectively_dead(o)
+                || !o.has_body
+                || self.off_map(o.position) != self.off_map(me.position)
             {
                 continue;
             }
