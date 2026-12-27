@@ -10024,7 +10024,7 @@ mod installed_team_preparation {
                 {"player": 2, "template": "FactionAmerica", "start": 2}]},
             "objects": [
                 setup(900, 1, "GLAVehicleTechnical", [1200.0, 700.0, 0.0]),
-                setup(901, 2, "SalvageCrate", [1300.0, 700.0, 0.0]),
+                setup(901, 2, "SalvageCrate", [1300.0, 700.0, 40.0]),
             ],
             "messages": [],
         });

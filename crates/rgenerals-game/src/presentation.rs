@@ -861,6 +861,7 @@ mod tint_tests {
             "schema_version": 2, "rules": rgenerals_sim::RULES,
             "seed": 1, "tick_limit": 200,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            // canDoSpecialPowerAtObject: the Humvee must be in the truck's sight.
             "objects": [object(1, 1, "GLAVehicleBombTruck", 1150.0),
                 object(2, 2, "AmericaVehicleHumvee", 1400.0)],
             "messages": [
@@ -996,8 +997,9 @@ mod tests {
         let prepared = rgenerals_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 200,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            // canDoSpecialPowerAtObject: the Humvee must be in the truck's sight.
             "objects": [object(1, 1, "GLAVehicleBombTruck", 1150.0),
-                object(2, 2, "AmericaVehicleHumvee", 1900.0)],
+                object(2, 2, "AmericaVehicleHumvee", 1330.0)],
             "messages": [
                 {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
                 {"tick": 100, "player": 1, "message": {"type": "do_special_power_at_object", "power": "SpecialAbilityDisguiseAsVehicle", "target": 2, "source": null}},

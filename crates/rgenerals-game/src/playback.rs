@@ -1332,7 +1332,9 @@ mod installed_network {
             new_group: true,
             objects: vec![],
         };
-        let mut sent = false;
+        // The frame a command executes on is the sender's run-ahead at the time;
+        // the run-ahead metrics may change it later.
+        let mut sent = None;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while players.iter().any(|p| p.world.tick() < 300) {
             assert!(
@@ -1344,9 +1346,9 @@ mod installed_network {
                     player.tick();
                 }
             }
-            if !sent && players[1].world.tick() == 10 {
+            if sent.is_none() && players[1].world.tick() == 10 {
+                sent = Some(10 + players[1].network.as_ref().unwrap().peer.run_ahead());
                 crate::input::send(&mut players[1], message.clone()).unwrap();
-                sent = true;
             }
         }
         let [a, b] = [&players[0], &players[1]];
@@ -1361,7 +1363,7 @@ mod installed_network {
                 .iter()
                 .map(|m| (m.tick, m.player))
                 .collect();
-            assert_eq!(given, [(10 + network.peer.run_ahead(), 2)]);
+            assert_eq!(given, [(sent.unwrap(), 2)]);
         }
         // InGameChat: slot 1 opens the line to everyone, types and sends; slot 0
         // shows `[P1] gl hf` in player 2's color.
