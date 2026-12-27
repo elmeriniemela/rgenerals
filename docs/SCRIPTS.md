@@ -98,5 +98,6 @@ uses each track's MP3 length from its header.
 - DisableCameraMovement (set only by the `-noMoveCamera` command line; stock GameData
   leaves it off) and the real-zoom projection branch (nothing calls
   `cameraEnableRealZoomMode`).
-- MAP_SWITCH_BORDER keeps the water grid handle and river meshes, and keeps cell
-  occupancy instead of releasing it.
+- WATER_CHANGE_HEIGHT on a river or the water grid: river meshes keep their load-time
+  surface, where `renderWater` redraws rivers from the polygon. The Zero Hour missions
+  that change water (md_gla04, md_chi04) change standing water only.
