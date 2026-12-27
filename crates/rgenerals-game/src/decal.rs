@@ -126,6 +126,10 @@ pub fn terrain_sizes(
         .collect()
 }
 
+/// W3DProjectedShadow's `BRIDGE_OFFSET_FACTOR`: how far a decal on a bridge sits above
+/// the deck.
+pub const BRIDGE_OFFSET_FACTOR: f32 = 1.5;
+
 /// One decal vertex in game space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vertex {
@@ -135,13 +139,15 @@ pub struct Vertex {
 
 /// `queueDecal` for a decal at `at` facing `angle` (the owner's x axis; v runs at -90
 /// degrees): the height samples under its rotated box (at most 104 a side, clipped to
-/// the drawn map), 0.1 above the ground, with UVs projected from the owner. Cells
-/// split on the load-time `getFlipState` table, as the shadow decal batch does.
+/// the drawn map), 0.1 above the ground, with UVs projected from the owner. An owner
+/// on a bridge layer passes the deck height plus BRIDGE_OFFSET_FACTOR: each sample
+/// then lies on the higher of the ground and that. Cells split on the load-time
+/// `getFlipState` table, as the shadow decal batch does.
 pub fn queue(
     map: &HeightMap,
     flips: &[bool],
     decal: &Decal,
-    at: [f32; 2],
+    (at, layer_height): ([f32; 2], Option<f32>),
     angle: f32,
     vertices: &mut Vec<Vertex>,
     indices: &mut Vec<u32>,
@@ -194,8 +200,8 @@ pub fn queue(
     for j in sy..=ey {
         for i in sx..=ex {
             let p = [((i - b) as f32) * XY_SCALE, ((j - b) as f32) * XY_SCALE];
-            let h =
-                f32::from(map.samples[(j * map.width as i32 + i) as usize]) * HEIGHT_SCALE + 0.1;
+            let ground = f32::from(map.samples[(j * map.width as i32 + i) as usize]) * HEIGHT_SCALE;
+            let h = layer_height.map_or(ground + 0.1, |l| ground.max(l));
             let d = [p[0] - at[0], p[1] - at[1]];
             vertices.push(Vertex {
                 position: [p[0], p[1], h],
@@ -241,7 +247,15 @@ mod tests {
         let mut flips = vec![false; 39 * 39];
         flips[9 * 39 + 9] = true; // the first covered cell, sample (9, 9)
         let (mut v, mut i) = (vec![], vec![]);
-        queue(&flat(), &flips, &d, [100.0, 100.0], 0.0, &mut v, &mut i);
+        queue(
+            &flat(),
+            &flips,
+            &d,
+            ([100.0, 100.0], None),
+            0.0,
+            &mut v,
+            &mut i,
+        );
         assert_eq!(i[..6], [1, 3, 0, 1, 4, 3]);
         assert_eq!(i[6..12], [1, 5, 4, 1, 2, 5]);
     }
@@ -256,7 +270,15 @@ mod tests {
         // addShadow stores 1 / (1 / size), as the original does.
         assert!((d.size[0] - 14.0).abs() < 1e-5 && (d.size[1] + 14.0).abs() < 1e-5);
         let (mut v, mut i) = (vec![], vec![]);
-        queue(&flat(), &[], &d, [100.0, 100.0], 0.0, &mut v, &mut i);
+        queue(
+            &flat(),
+            &[],
+            &d,
+            ([100.0, 100.0], None),
+            0.0,
+            &mut v,
+            &mut i,
+        );
         assert_eq!(v.len(), 9);
         assert_eq!(i.len(), 4 * 6);
         let center = v[4];
@@ -271,7 +293,7 @@ mod tests {
             &flat(),
             &[],
             &d,
-            [100.0, 100.0],
+            ([100.0, 100.0], None),
             std::f32::consts::FRAC_PI_2,
             &mut v,
             &mut i,
@@ -281,6 +303,20 @@ mod tests {
             "{:?}",
             v[5]
         );
+        // On a bridge deck the samples lie on the deck's offset height, not 0.1
+        // above the ground beneath it.
+        let deck = 16.0 * HEIGHT_SCALE + 30.0;
+        let (mut v, mut i) = (vec![], vec![]);
+        queue(
+            &flat(),
+            &[],
+            &d,
+            ([100.0, 100.0], Some(deck)),
+            0.0,
+            &mut v,
+            &mut i,
+        );
+        assert!(v.iter().all(|v| v.position[2] == deck));
         let unnamed = Decal::new("", [0.0, 0.0], [2.0, 0.0], [30.0, 20.0]);
         assert_eq!(unnamed.texture, "shadow.tga");
         assert!((unnamed.size[0] - 30.0).abs() < 1e-4 && (unnamed.size[1] + 20.0).abs() < 1e-4);

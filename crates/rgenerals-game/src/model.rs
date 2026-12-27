@@ -1097,7 +1097,7 @@ impl Gpu {
         }
     }
     /// Animation can reach past the bind pose's sphere; cull with twice its radius.
-    fn sees(&self, i: &crate::terrain::Instance, camera: &crate::terrain::Camera) -> bool {
+    pub fn sees(&self, i: &crate::terrain::Instance, camera: &crate::terrain::Camera) -> bool {
         let (center, radius) = self.bounds;
         let at = std::array::from_fn(|k| {
             i.position[k] + (0..3).map(|j| i.rotation[j][k] * center[j]).sum::<f32>()

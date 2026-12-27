@@ -2418,6 +2418,19 @@ impl View {
     /// SHADOW_DECAL (hidden when fogged, `enableShadowInvisible`), then drawTrees'
     /// DoShadow trees (not while falling or down), grouped by texture.
     fn decal_shadows(&self, player: &crate::playback::Playback) -> DecalMesh {
+        // queueDecal: an owner off LAYER_GROUND lifts its decal to the layer's height
+        // plus BRIDGE_OFFSET_FACTOR.
+        fn decal_layer_height(
+            core: &rgenerals_sim::objects::World,
+            o: &rgenerals_sim::objects::Object,
+        ) -> Option<f32> {
+            let layer = core.layer(o.actor.id);
+            (layer != rgenerals_sim::route::LAYER_GROUND).then(|| {
+                let [x, y, _] = o.position;
+                let deck = core.terrain().map_or(0.0, |t| t.layer_height(x, y, layer));
+                crate::decal::BRIDGE_OFFSET_FACTOR + deck
+            })
+        }
         let core = player.world.core();
         let mut groups: std::collections::BTreeMap<String, (Vec<crate::decal::Vertex>, Vec<u32>)> =
             Default::default();
@@ -2450,7 +2463,7 @@ impl View {
                 map,
                 flips,
                 d,
-                [o.position[0], o.position[1]],
+                ([o.position[0], o.position[1]], decal_layer_height(core, o)),
                 angle,
                 &mut g.0,
                 &mut g.1,
@@ -2478,7 +2491,7 @@ impl View {
                 map,
                 flips,
                 &d,
-                [t.location[0], t.location[1]],
+                ([t.location[0], t.location[1]], None),
                 0.0,
                 &mut g.0,
                 &mut g.1,
@@ -2520,7 +2533,7 @@ impl View {
                 map,
                 flips,
                 &d,
-                [o.position[0], o.position[1]],
+                ([o.position[0], o.position[1]], decal_layer_height(core, o)),
                 angle,
                 &mut g.0,
                 &mut g.1,
@@ -5248,7 +5261,15 @@ impl Gpu {
         }
         self.belt.finish();
         self.particles.upload(device, queue, particle_vertices);
-        let occluded = occluded_colors(instances.iter().chain(extra.iter().flatten()));
+        // Visibility_Check only sees the render objects the camera does not cull.
+        let occluded = occluded_colors(
+            (self.static_models.iter().zip(extra))
+                .flat_map(|(m, is)| is.iter().filter(move |i| m.sees(i, camera)))
+                .chain(
+                    (self.model.iter())
+                        .flat_map(|m| instances.iter().filter(move |i| m.sees(i, camera))),
+                ),
+        );
         let colors: Vec<[f32; 4]> = occluded.iter().map(|(_, c)| *c).collect();
         queue.write_buffer(&self.occluded_colors, 0, bytemuck::cast_slice(&colors));
         laps.lap("upload");

@@ -70,4 +70,3 @@ behind-building occluder markers.
 - External subobject models, morph animations and multiple embedded clips (rejected).
 - `prg01.w3d`'s one mesh is HIDDEN with CAST_SHADOW, so RocksG01 would cast only a
   volume shadow; no stock map places RocksG01.
-- Occluder view-frustum culling and bridge layers.
