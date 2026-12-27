@@ -567,8 +567,6 @@ impl Playback {
         }
         let tree_fx = self.forest.step(self.world.core(), self.local);
         self.laps.lap("forest");
-        self.tracks.step(self.world.core(), self.local);
-        self.laps.lap("tracks");
         self.sway.step(self.world.core());
         let (core, bar, local) = (self.world.core(), &self.control_bar, self.local);
         self.tints.step(core, |id| {
@@ -593,6 +591,19 @@ impl Playback {
             }
         }
         self.laps.lap("states");
+        // Each drawable's main W3DModelDraw state, for bindTrack in setModelState.
+        let mut states = std::collections::HashMap::new();
+        for (unit, binding) in &self.model_states {
+            if !unit.contains(':') {
+                for t in &binding.tracks {
+                    states.entry(t.id).or_insert(t.current);
+                }
+            }
+        }
+        self.tracks.step(self.world.core(), self.local, |id| {
+            states.get(&id).copied().flatten()
+        });
+        self.laps.lap("tracks");
         self.beacons.notices(self.world.core(), self.local);
         {
             let bar = &self.control_bar;

@@ -183,6 +183,8 @@ pub struct Tracks {
     pub tracks: Vec<Track>,
     /// Each tracked object's last position and angle (reactToTransformChange).
     seen: HashMap<u32, ([f32; 3], f32)>,
+    /// Each unbound tracked object's model state at its last bind attempt.
+    unbound: HashMap<u32, Option<usize>>,
     pub revision: u32,
     /// `setDetail`'s MaxTankTrackEdges, MaxTankTrackOpaqueEdges and
     /// MaxTankTrackFadeDelay (ms); None is the High level's.
@@ -239,6 +241,7 @@ impl Tracks {
     pub fn reset(&mut self) {
         self.tracks.clear();
         self.seen.clear();
+        self.unbound.clear();
         self.revision = self.revision.wrapping_add(1);
     }
     fn detail(&self) -> (usize, usize, f32) {
@@ -260,11 +263,17 @@ impl Tracks {
         }
     }
     /// One frame (logic frames stand in for render frames; sync time is 1000/30 ms per
-    /// frame): bind new tracked drawables (`bindTrack`, while a module is free),
-    /// unbind destroyed ones, feed each moved one (`reactToTransformChange`: a cap
+    /// frame): bind tracked drawables (`bindTrack` from `setModelState`: on creation
+    /// and, while unbound, on each change of `state`, the drawable's model condition
+    /// state, if a module is free), unbind destroyed ones, feed each moved one (`reactToTransformChange`: a cap
     /// while fogged or stealthed, else an edge, restarting when airborne), then the
     /// system's `update` fade.
-    pub fn step(&mut self, core: &rgenerals_sim::objects::World, local: Option<u32>) {
+    pub fn step(
+        &mut self,
+        core: &rgenerals_sim::objects::World,
+        local: Option<u32>,
+        state: impl Fn(u32) -> Option<usize>,
+    ) {
         let before = (self.tracks.clone(), self.revision);
         let time = core.tick() as f32 * 1000.0 / 30.0;
         let live: Vec<u32> = core.objects().map(|o| o.actor.id).collect();
@@ -274,6 +283,7 @@ impl Tracks {
             }
         }
         self.seen.retain(|id, _| live.contains(id));
+        self.unbound.retain(|id, _| live.contains(id));
         for o in core.objects() {
             let Some((texture, width)) = self.kinds.get(o.template).cloned().flatten() else {
                 continue;
@@ -283,12 +293,20 @@ impl Tracks {
                 .partition()
                 .and_then(|p| p.entry(id))
                 .map_or(0.0, |e| e.angle);
+            let current = state(id);
             let index = match self.tracks.iter().position(|t| t.owner == Some(id)) {
                 Some(i) => i,
-                None if self.tracks.len() < MAX_TRACKS && !self.seen.contains_key(&id) => {
-                    let max = self.detail().0;
-                    self.tracks.insert(0, Track::new(&texture, width, id, max));
-                    0
+                None if self.unbound.get(&id).is_none_or(|s| *s != current) => {
+                    if self.tracks.len() < MAX_TRACKS {
+                        self.unbound.remove(&id);
+                        let max = self.detail().0;
+                        self.tracks.insert(0, Track::new(&texture, width, id, max));
+                        0
+                    } else {
+                        self.unbound.insert(id, current);
+                        self.seen.insert(id, (o.position, angle));
+                        continue;
+                    }
                 }
                 None => {
                     self.seen.insert(id, (o.position, angle));
@@ -492,7 +510,8 @@ mod tests {
     }
 
     /// Local integration on Tournament Desert: a Crusader driving east lays EXTnkTrack
-    /// edges behind it, its width from the TREADFX bones.
+    /// edges behind it, its width from the TREADFX bones, once a module is free and
+    /// its model state changes.
     #[test]
     fn stock_crusader_lays_tread_marks() {
         let Some(install) = rgenerals_assets::install::local() else {
@@ -532,9 +551,21 @@ mod tests {
         assert_eq!(texture, "extnktrack.tga");
         assert!(width > DEFAULT_WIDTH && width != DEFAULT_SPACING, "{width}");
         let mut player = crate::playback::Playback::new(prepared, false);
+        // A full pool binds nothing; a freed module binds the Crusader only when its
+        // model state next changes (bindTrack in setModelState).
+        let others = Track::new("extnktrack.tga", 20.0, 0, MAX_EDGES);
+        tracks.tracks = vec![others; MAX_TRACKS];
+        player.single_step();
+        tracks.step(player.world.core(), player.local, |_| Some(0));
+        tracks.tracks.clear();
+        for _ in 0..5 {
+            player.single_step();
+            tracks.step(player.world.core(), player.local, |_| Some(0));
+        }
+        assert!(tracks.tracks.is_empty(), "unbound until its state changes");
         for _ in 0..200 {
             player.single_step();
-            tracks.step(player.world.core(), player.local);
+            tracks.step(player.world.core(), player.local, |_| Some(1));
         }
         let t = &tracks.tracks[0];
         assert!(t.active > 10, "{}", t.active);
@@ -581,7 +612,7 @@ mod tests {
         let mut player = crate::playback::Playback::new(prepared, false);
         for _ in 0..170 {
             player.single_step();
-            tracks.step(player.world.core(), player.local);
+            tracks.step(player.world.core(), player.local, |_| None);
         }
         let core = player.world.core();
         let riverbed = core

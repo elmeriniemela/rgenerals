@@ -82,8 +82,9 @@ fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_u
     out.blend_alpha=blend_alpha;
     out.classification=classification;
     out.fog_uv=(position.xz-fog_transform.xy)*fog_transform.zw;
-    // Per-vertex lighting, modulated with the texture (TerrainShader2Stage stage 0).
-    out.color=shade(normalize(normal), camera.terrain, local_light);
+    // Per-vertex lighting, modulated with the texture (TerrainShader2Stage stage 0),
+    // truncated to the vertex buffer's 8-bit diffuse (REAL_TO_INT of shade * 255).
+    out.color=floor(shade(normalize(normal), camera.terrain, local_light) * 255.0) / 255.0;
     return out;
 }
 @vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {

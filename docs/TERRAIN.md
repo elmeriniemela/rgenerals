@@ -59,7 +59,9 @@ construction removes trees under its footprint.
 
 ## Tread tracks
 
-TrackMarks drawables lay tread and tire marks, on bridge decks too.
+TrackMarks drawables lay tread and tire marks, on bridge decks too. A drawable that
+finds all MaxTerrainTracks in use gets its marks at its next model state change after
+one frees.
 
 ## Standing water and map props
 
@@ -111,11 +113,11 @@ maximum pathfind extents and line of sight; a schema-2 `terrain` names `map` and
 
 - View-frustum culling of props and shared-instance models, the terrain's view-window
   culling, non-mesh HLOD bounding subobjects (draw cost only).
-- 8-bit quantization of the static diffuse.
 - Skipping hidden drawables in tree sway; tree camera-distance sort order, logic-side
   topple forces (`W3D_TOPPLE_OPTIONS`) and HLOD bone Z offsets under non-unit Scale.
 - Dynamically lit road retessellation (compiled out) and road view culling.
-- Track-mark rebinding after the pool fills, the TrackMarks LOD switch and culling.
+- Track-mark culling; the MakeTrackMarks toggle exists only as the debug-build
+  MSG_META_DEMO_TOGGLE_TRACKMARKS.
 - The shore waves' D3D z-bias of 8.
 - GenericBridge objects for road bridges (immortal in stock play); bridge repair and
   scaffolds (unreachable: `canRepairObject` refuses bridges); Roads.ini damage and
