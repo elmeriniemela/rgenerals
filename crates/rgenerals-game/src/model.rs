@@ -535,6 +535,9 @@ struct Draw {
 }
 pub struct Gpu {
     pipelines: Vec<wgpu::RenderPipeline>,
+    /// An occludee model's pipelines by the same index for a translucent occludee's
+    /// stencil-only pass (empty for other models).
+    stencil_only: Vec<wgpu::RenderPipeline>,
     /// The behind-building role its pipelines write to the stencil.
     pub occlusion: u32,
     vertices: wgpu::Buffer,
@@ -691,6 +694,20 @@ impl Gpu {
             read_mask: 0xff,
             write_mask: write,
         };
+        // A translucent occludee: STENCILFUNC NEVER with STENCILFAIL REPLACE writes its
+        // color index wherever it covers, whatever the depth, and no color or depth.
+        let never = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Never,
+            fail_op: wgpu::StencilOperation::Replace,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let stencil_only = wgpu::StencilState {
+            front: never,
+            back: never,
+            read_mask: 0xff,
+            write_mask: 0xff,
+        };
         let (texture_layout, layout) = shared.layouts.get_or_insert_with(|| {
             let texture_layout =
                 device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -781,54 +798,71 @@ impl Gpu {
             .enumerate()
             .map(|(index, key)| (key, index))
             .collect();
+        let made = |key: PipelineKey, stencil: &wgpu::StencilState, colors: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("stock model material pass"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs_model"),
+                    compilation_options: Default::default(),
+                    buffers: &BUFFER_LAYOUTS,
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: if key.two_sided {
+                        None
+                    } else {
+                        Some(wgpu::Face::Back)
+                    },
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: crate::terrain::DEPTH_FORMAT,
+                    depth_write_enabled: Some(key.depth_write && colors),
+                    depth_compare: Some(DEPTH_COMPARE[key.depth as usize]),
+                    stencil: stencil.clone(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs_model"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: key.blend(),
+                        write_mask: if colors {
+                            wgpu::ColorWrites::COLOR
+                        } else {
+                            wgpu::ColorWrites::empty()
+                        },
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
         let pipelines = keys
-            .into_iter()
-            .map(|key| {
-                let made = |key: PipelineKey| {
-                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some("stock model material pass"),
-                        layout: Some(&layout),
-                        vertex: wgpu::VertexState {
-                            module: shader,
-                            entry_point: Some("vs_model"),
-                            compilation_options: Default::default(),
-                            buffers: &BUFFER_LAYOUTS,
-                        },
-                        primitive: wgpu::PrimitiveState {
-                            cull_mode: if key.two_sided {
-                                None
-                            } else {
-                                Some(wgpu::Face::Back)
-                            },
-                            ..Default::default()
-                        },
-                        depth_stencil: Some(wgpu::DepthStencilState {
-                            format: crate::terrain::DEPTH_FORMAT,
-                            depth_write_enabled: Some(key.depth_write),
-                            depth_compare: Some(DEPTH_COMPARE[key.depth as usize]),
-                            stencil: stencil.clone(),
-                            bias: Default::default(),
-                        }),
-                        multisample: Default::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: shader,
-                            entry_point: Some("fs_model"),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend: key.blend(),
-                                write_mask: wgpu::ColorWrites::COLOR,
-                            })],
-                        }),
-                        multiview_mask: None,
-                        cache: None,
-                    })
-                };
+            .iter()
+            .map(|&key| {
                 (shared.pipelines.entry((key, write)))
-                    .or_insert_with(|| made(key))
+                    .or_insert_with(|| made(key, &stencil, true))
                     .clone()
             })
             .collect();
+        // Cached apart from the 8-bit stencil write masks.
+        const STENCIL_ONLY: u32 = 0x100;
+        let stencil_only = if occlusion == crate::terrain::OCCLUDEE {
+            keys.iter()
+                .map(|&key| {
+                    (shared.pipelines.entry((key, STENCIL_ONLY)))
+                        .or_insert_with(|| made(key, &stencil_only, false))
+                        .clone()
+                })
+                .collect()
+        } else {
+            vec![]
+        };
         let upload = |layers: &[rgenerals_assets::texture::Image]| {
             let image = &layers[0];
             let bytes: Vec<u8> = layers
@@ -998,6 +1032,7 @@ impl Gpu {
             .collect();
         Self {
             pipelines,
+            stencil_only,
             occlusion,
             draws,
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1110,6 +1145,46 @@ impl Gpu {
                         pass.draw_indexed(draw.indices.clone(), base, copy..copy + 1);
                     }
                 }
+            }
+        }
+    }
+    /// flushOccludedObjectsIntoStencil's translucent occludees: the translucent copies
+    /// of the instances `keep` accepts, into the stencil only.
+    pub fn draw_translucent_stencil(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        instances: &[crate::terrain::Instance],
+        independent: bool,
+        camera: &crate::terrain::Camera,
+        keep: impl Fn(&crate::terrain::Instance) -> bool,
+    ) {
+        if self.stencil_only.is_empty() {
+            return;
+        }
+        let copies: Vec<_> = (self.copies.iter())
+            .filter(|(kind, source, _)| {
+                *kind == 0
+                    && instances.get(*source as usize).is_some_and(|i| {
+                        i.position[1] != crate::terrain::PARKED && keep(i) && self.sees(i, camera)
+                    })
+            })
+            .collect();
+        if copies.is_empty() {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for draw in &self.draws {
+            pass.set_pipeline(&self.stencil_only[draw.copies[0]]);
+            pass.set_bind_group(1, &draw.bind, &[]);
+            for &&(_, source, copy) in &copies {
+                let base = if independent {
+                    (source * self.vertex_count) as i32
+                } else {
+                    0
+                };
+                pass.draw_indexed(draw.indices.clone(), base, copy..copy + 1);
             }
         }
     }

@@ -6021,6 +6021,7 @@ mod installed_team_preparation {
                 object(900, 1, "AmericaBarracks", [1250.0, 700.0]),
                 object(901, 1, "AmericaInfantryRanger", [1300.0, 760.0]),
                 object(902, 2, "AmericaInfantryRanger", [1340.0, 760.0]),
+                object(903, 1, "AmericaInfantryPathfinder", [1200.0, 640.0]),
             ],
             "messages": [
                 {"tick": 99, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [900]}},
@@ -6068,7 +6069,7 @@ mod installed_team_preparation {
             let core = player.world.core();
             if born.is_none()
                 && let Some(o) = core.objects().find(|o| {
-                    o.actor.id > 902 && player.templates[o.template].name == "AmericaInfantryRanger"
+                    o.actor.id > 903 && player.templates[o.template].name == "AmericaInfantryRanger"
                 })
             {
                 born = Some((core.tick(), o.occlusion_safe));
@@ -6092,6 +6093,14 @@ mod installed_team_preparation {
             }
         }
         assert!(checked);
+        // The stealthed Pathfinder's translucent look enters the stencil only.
+        let (primary, extra) = view.instances(&player, None);
+        let translucent = primary
+            .iter()
+            .chain(extra.iter().flatten())
+            .filter(|i| i.occlusion == [crate::terrain::OCCLUDEE, 1, 1, 0])
+            .count();
+        assert!(translucent > 0);
     }
     /// Local integration: AcademyStats follows a USA skirmish. The first update records
     /// what the player owns (the start Dozer, the Barracks within five minutes), the

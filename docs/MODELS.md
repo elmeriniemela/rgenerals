@@ -59,9 +59,12 @@ behind-building occluder markers.
 
 ## Not ported
 
-- Prelit meshes, alternate shared color arrays, bump mapping, other mapper classes,
-  anisotropy and complete render-object/LOD semantics.
+- Prelit meshes, alternate shared color arrays, bump-map detail functions and mapper
+  classes other than UV, environment, linear offset and grid: the local stock
+  material inventory (`w3d::tests::stock_material_inventory_reports_used_and_rejected_branches`)
+  finds none of them.
+- Anisotropy and complete render-object/LOD semantics.
 - External subobject models, morph animations and multiple embedded clips (rejected).
-- `prg01.w3d` has no supported visible mesh.
-- Occluder view-frustum culling, translucent occludees' stencil-only pass, more than 7
-  marked players and bridge layers.
+- `prg01.w3d`'s one mesh is HIDDEN with CAST_SHADOW, so RocksG01 would cast only a
+  volume shadow; no stock map places RocksG01.
+- Occluder view-frustum culling, more than 7 marked players and bridge layers.

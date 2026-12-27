@@ -161,24 +161,31 @@ pub fn occluded_colors<'a>(
 /// STRUCTURE is a potential occluder; any other object of a SCORE, SCORE_CREATE,
 /// SCORE_DESTROY or MP_COUNT_FOR_VICTORY kind is a potential occludee once its
 /// safe occlusion frame has come (the frame counts as past the default delay at the
-/// start). The occludee keeps its player in the second word.
+/// start). The occludee keeps its player in the second word, and a translucent one
+/// (ERF_IS_TRANSLUCENT, an effective opacity below 1) 1 in the third: it enters the
+/// stencil only. A translucent structure is no occluder.
 fn occlusion_role(
     player: &crate::playback::Playback,
     o: &rgenerals_sim::objects::Object,
     look: [f32; 4],
 ) -> [u32; 4] {
     let core = player.world.core();
-    // A translucent object only enters the stencil (not ported) or is no occluder;
-    // OPTIONS_SET_OCCLUSION_MODE can turn GameLogic's markers off.
+    // OPTIONS_SET_OCCLUSION_MODE can turn GameLogic's markers off. A heat-only look
+    // draws no object of its own.
     let markers =
         (core.script_engine()).and_then(|e| e.presentation.behind_building_markers) != Some(false);
-    if !markers || look[0] > 0.0 || look[2] > 0.5 {
+    if !markers || look[2] > 0.5 {
         return [0; 4];
     }
+    // Only a translucent copy stands in (see `model::stealth_copies`).
+    let translucent = look[0] > 0.0;
     let frame = core.tick().max(rgenerals_sim::objects::OCCLUSION_DELAY + 1);
     match template_occlusion(&core.templates()[o.template]) {
-        OCCLUDER => [OCCLUDER, 0, 0, 0],
-        OCCLUDEE if o.occlusion_safe <= frame => [OCCLUDEE, o.actor.player, 0, 0],
+        OCCLUDER if !translucent => [OCCLUDER, 0, 0, 0],
+        OCCLUDEE if translucent && look[0] >= 1.0 => [0; 4],
+        OCCLUDEE if o.occlusion_safe <= frame => {
+            [OCCLUDEE, o.actor.player, u32::from(translucent), 0]
+        }
         _ => [0; 4],
     }
 }
@@ -5314,6 +5321,9 @@ impl Gpu {
                 pass.set_stencil_reference((k as u32 + 1) << 4);
                 m.draw_where(&mut pass, instances, posed, camera, |i| {
                     i.occlusion == [OCCLUDEE, *p, 0, 0]
+                });
+                m.draw_translucent_stencil(&mut pass, instances, posed, camera, |i| {
+                    i.occlusion == [OCCLUDEE, *p, 1, 0]
                 });
             }
             pass.set_stencil_reference(0);
