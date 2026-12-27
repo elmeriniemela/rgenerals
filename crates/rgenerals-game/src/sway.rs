@@ -1080,4 +1080,47 @@ mod tests {
             (angle, instance, phase + t.delta)
         );
     }
+
+    /// Local integration on Winding River: a Crusader crossing the KandaharBridge
+    /// tilts to the deck (getLayerHeight's normal on the object's layer), level over
+    /// the river instead of rearing up to the riverbanks below.
+    #[test]
+    fn stock_crusader_rides_level_over_a_bridge_deck() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES,
+            "seed": 1, "tick_limit": 600,
+            "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaTankCrusader",
+                "position": [2320.0, 482.0, 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_move_to",
+                    "position": [1740.0, 478.0, 0.0]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        });
+        let prepared = rgenerals_scenario::load_value(vfs, scenario).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut sway = Sway::default();
+        let mut over_river = 0;
+        for _ in 0..600 {
+            player.single_step();
+            let core = player.world.core();
+            sway.step(core);
+            let p = core.object(1).unwrap().position;
+            if (p[0] - 2060.0).abs() > 150.0 {
+                continue;
+            }
+            over_river += 1;
+            let x = sway.states[&1].1.unwrap();
+            assert!(x.pitch.abs() < 0.1 && x.roll.abs() < 0.1, "{p:?} {x:?}");
+        }
+        assert!(over_river > 30, "{over_river}");
+    }
 }

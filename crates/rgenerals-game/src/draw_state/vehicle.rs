@@ -58,10 +58,6 @@ pub fn motions(
             let o = core.object(l.id)?;
             let angle = core.orientation(l.id)?;
             let d = &l.definition;
-            let ground = core
-                .terrain()
-                .and_then(|t| t.sample(o.position[0], o.position[1]).ok())
-                .map_or(0.0, |s| s.height);
             let damaged = core
                 .body_damage(l.id)
                 .is_some_and(|b| b >= BodyDamage::ReallyDamaged);
@@ -75,7 +71,8 @@ pub fn motions(
                     turning: l.state.turning,
                     backwards: l.state.wheels.as_ref().is_some_and(|w| w.moving_backwards),
                     max_speed: if damaged { d.damaged_speed } else { d.speed },
-                    airborne: o.position[2] - ground > 9.0,
+                    // isSignificantlyAboveTerrain: over its layer, so a bridge deck.
+                    airborne: core.client_physics(l.id).is_some_and(|p| p.airborne),
                     wheel: sway.wheels(l.id),
                     hidden: core.enclosed(l.id),
                     path_angle: o.ai().and_then(|ai| ai.motion()?.path()).map(|path| {

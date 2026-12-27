@@ -5455,11 +5455,15 @@ impl World {
         }
         let angle = self.orientation(id)?;
         let state = physics.snapshot();
+        // getLayerHeight(pos, obj->getLayer(), &normal): a bridge deck's normal.
         let normal = self
             .terrain
             .as_ref()
-            .and_then(|t| t.sample(o.position[0], o.position[1]).ok())
-            .map_or([0.0, 0.0, 1.0], |s| s.normal);
+            .filter(|t| t.sample(o.position[0], o.position[1]).is_ok())
+            .map_or([0.0, 0.0, 1.0], |t| {
+                t.layer_height_normal(o.position[0], o.position[1], Self::object_layer(o))
+                    .1
+            });
         let geometry = self.retained.geometries[o.template];
         let damaged = self
             .body_damage(id)
