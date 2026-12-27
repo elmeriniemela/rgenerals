@@ -965,7 +965,7 @@ impl Gpu {
                         },
                         mag_filter: wgpu::FilterMode::Linear,
                         min_filter: wgpu::FilterMode::Linear,
-                        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                         lod_max_clamp: if attrs & 4 != 0 {
                             0.0
                         } else {

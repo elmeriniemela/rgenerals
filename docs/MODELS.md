@@ -63,7 +63,9 @@ behind-building occluder markers.
   classes other than UV, environment, linear offset and grid: the local stock
   material inventory (`w3d::tests::stock_material_inventory_reports_used_and_rejected_branches`)
   finds none of them.
-- Anisotropy and complete render-object/LOD semantics.
+- Complete render-object/LOD semantics.
+- Anisotropic and trilinear texture filtering: `WW3D::Set_Texture_Filter` is never
+  called, so the stock bilinear mode gives every texture point mip selection.
 - External subobject models, morph animations and multiple embedded clips (rejected).
 - `prg01.w3d`'s one mesh is HIDDEN with CAST_SHADOW, so RocksG01 would cast only a
   volume shadow; no stock map places RocksG01.

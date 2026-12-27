@@ -4027,14 +4027,15 @@ impl Gpu {
             .map(|t| &t.image);
         let noise_texture = noise_texture_upload(device, queue, noise, "stock terrain macro noise");
         // TerrainShaderPixelShader: repeat, point minification and linear
-        // magnification; TextureFilterClass's BEST mip filtering is linear.
+        // magnification; TextureFilterClass's BEST mip filtering is point in
+        // the stock bilinear WW3D::TextureFilter mode.
         let noise_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("terrain macro noise repeat"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
             min_filter: wgpu::FilterMode::Nearest,
             mag_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
         let clouds = view
