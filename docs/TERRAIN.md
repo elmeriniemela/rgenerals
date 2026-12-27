@@ -73,7 +73,8 @@ River triggers draw through `drawRiverWater`; map.ini water settings and skyboxe
 
 ### Shore waves
 
-`WaterTracksRenderSystem` loads the `.wak` shore waves beside the map.
+`WaterTracksRenderSystem` loads the `.wak` shore waves beside the map; they draw with a
+depth offset standing in for D3DRS_ZBIAS 8 (eight 16-bit depth units).
 
 ## Bridges
 
@@ -119,7 +120,6 @@ maximum pathfind extents and line of sight; a schema-2 `terrain` names `map` and
 - Dynamically lit road retessellation (compiled out) and road view culling.
 - Track-mark culling; the MakeTrackMarks toggle exists only as the debug-build
   MSG_META_DEMO_TOGGLE_TRACKMARKS.
-- The shore waves' D3D z-bias of 8.
 - GenericBridge objects for road bridges (immortal in stock play); bridge repair and
   scaffolds (unreachable: `canRepairObject` refuses bridges); Roads.ini damage and
   repair transition sounds, FX and OCLs (no stock entry has any).

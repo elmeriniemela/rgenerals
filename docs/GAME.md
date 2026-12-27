@@ -187,7 +187,8 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
   override, HTTP proxy, send delay).
 - JetAIUpdate's LockonTickSound (no stock jet sets it); force-move mode and its
   VoiceCrush (stock CommandMap comments the binding out).
-- Camera culling of off-screen emitters and the predictive particle LOD.
+- Camera culling of off-screen emitters (draw cost only; W3DDisplay::draw comments
+  out the predictive LOD optimizer).
 - W3DView's near and far clip planes (MAP_XY_FACTOR and 1200): the client's are
   deeper, and at stock pitch and heights the view's top edge meets the ground about
   600 units away.

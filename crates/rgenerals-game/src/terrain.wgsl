@@ -131,6 +131,10 @@ struct Sway { waves: array<vec4<f32>, 11>, };
 @vertex fn vs_wave(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {
     var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification, local_light);
     out.color=vec3<f32>(1.0);
+    // WaterTracksRenderSystem::flush's D3DRS_ZBIAS 8, taken as eight 16-bit depth
+    // units toward the eye (D3D8 leaves the scale to the driver), so the waves win
+    // over the water plane they lie on.
+    out.position.z -= 8.0 / 65535.0 * out.position.w;
     return out;
 }
 // W3DBibBuffer: diffuse clamp(ambient + diffuse) with full alpha, the texture's
