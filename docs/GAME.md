@@ -30,7 +30,7 @@ per phase) and `loaded.sav`. To look into a marked moment, trace it headlessly
 before changing simulation code; it writes `trace.log` beside the session:
 
 ```bash
-cargo test --profile checked --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
+cargo test --profile checked --locked -p rgenerals-game --bin rgenerals installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
 ```
 
 A redraw runs at most twice the speed's tick rate and never skips ticks, so a slow
@@ -190,9 +190,6 @@ port; the list is empty. Coverage inside a ported entry is not inventoried.
   VoiceCrush (stock CommandMap comments the binding out).
 - Camera culling of off-screen emitters (draw cost only; W3DDisplay::draw comments
   out the predictive LOD optimizer).
-- W3DView's near and far clip planes (MAP_XY_FACTOR and 1200): the client's are
-  deeper, and at stock pitch and heights the view's top edge meets the ground about
-  600 units away.
 
 ## Frame cost
 
@@ -203,7 +200,7 @@ every 30 s of game time, and failing when the deterministic write budget is
 exceeded:
 
 ```bash
-cargo test --release --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
+cargo test --release --locked -p rgenerals-game --bin rgenerals installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
 ```
 
 For the GPU side, the same skirmish is drawn through `Renderer::draw` into an
@@ -212,7 +209,7 @@ every frame. It prints the CPU phases plus encode, upload, submit (which include
 wgpu's `CommandEncoder::finish`) and gpu (the wait):
 
 ```bash
-cargo test --release --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
+cargo test --release --locked -p rgenerals-game --bin rgenerals installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
 ```
 
 To reproduce a game client session, replay the session the game client keeps (the latest
@@ -220,7 +217,7 @@ session, to the tick it reached; [Input path](#input-path)) through the same
 frame path and offscreen draw, comparing its phases with that session's `perf.log`:
 
 ```bash
-cargo test --release --locked -p rgenerals-game --bin rgenerals-game installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
+cargo test --release --locked -p rgenerals-game --bin rgenerals installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
 ```
 
 The simulation alone (no game client) has its own step-cost test: two hard stock AIs
@@ -239,7 +236,7 @@ test binary, then record it from the crate directory (installed tests find
 `assets/` from there):
 
 ```bash
-RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rgenerals-game --bin rgenerals-game --no-run --message-format=json | jq -r 'select(.executable) | .executable'
+RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rgenerals-game --bin rgenerals --no-run --message-format=json | jq -r 'select(.executable) | .executable'
 cd crates/rgenerals-game && samply record --save-only -o ../../target/profile.json.gz <binary> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
 samply load target/profile.json.gz
 ```

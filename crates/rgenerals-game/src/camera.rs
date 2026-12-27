@@ -67,6 +67,8 @@ pub struct Camera {
     yaw: f32,
     elevation: f32,
     span: f32,
+    /// A stock W3DView camera, drawn between its own clip planes (`w3d_planes`).
+    stock: bool,
     /// The keypad's rotate left/right and zoom in/out keys (InGameUI).
     keys: [bool; 4],
     /// The window size in pixels.
@@ -145,6 +147,7 @@ impl Camera {
             yaw,
             elevation,
             span: distance.max(1000.0),
+            stock: false,
             keys: [false; 4],
             screen: [WIDTH, HEIGHT],
             view_height: 1.0,
@@ -397,6 +400,13 @@ impl Camera {
         self.fx_pitch = 1.0;
         self.height = height;
         self.constraint = None;
+        self.stock = true;
+    }
+    /// W3DView::setCameraTransform's clip planes: MAP_XY_FACTOR and 1200, the far one
+    /// ten times as deep while pitched or zoomed out.
+    fn w3d_planes(&self) -> (f32, f32) {
+        let deep = self.fx_pitch < 0.95 || self.zoom_ratio() > 1.05;
+        (10.0, if deep { 12_000.0 } else { 1200.0 })
     }
     /// `initHeightForMap`: the ground level under the look-at point (at most 120) that
     /// the camera looks at for the whole game, and the offset above it.
@@ -527,10 +537,7 @@ impl Camera {
                     + up[i] * sy * d / projection[1]
             })
         };
-        // W3DView::buildCameraTransform's clip planes: MAP_XY_FACTOR and 1200, the far
-        // one ten times as deep while pitched or zoomed out.
-        let deep = self.fx_pitch < 0.95 || self.zoom_ratio() > 1.05;
-        let (near_z, far_z) = (10.0, if deep { 12_000.0 } else { 1200.0 });
+        let (near_z, far_z) = self.w3d_planes();
         let mut out = [[f32::MAX; 3], [f32::MIN; 3]];
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let near = corner(near_z, sx, sy);
@@ -635,6 +642,11 @@ impl Camera {
         // W3DView's 50-degree horizontal field of view; the vertical follows the
         // tactical view's aspect (`setHeight`'s Set_Aspect_Ratio).
         let focal = 1.0 / 25f32.to_radians().tan();
+        let (near, far) = if self.stock {
+            self.w3d_planes()
+        } else {
+            ((distance * 0.001).min(self.span * 0.001), self.span * 20.0)
+        };
         [
             v(eye),
             v(right),
@@ -643,8 +655,8 @@ impl Camera {
             [
                 focal,
                 focal * self.screen[0] / self.view_pixels(),
-                (distance * 0.001).min(self.span * 0.001),
-                self.span * 20.0,
+                near,
+                far,
             ],
         ]
     }
@@ -762,6 +774,24 @@ mod tests {
         assert!((lo[1] - 20.0).abs() < 1e-3, "{lo:?}");
         let eye = camera.eye();
         assert!((0..3).all(|i| hi[i] - lo[i] <= 2.0 * 1200.0 + (eye[i] - lo[i]).abs()));
+    }
+
+    /// Source-derived W3DView::setCameraTransform: a stock camera draws from
+    /// MAP_XY_FACTOR to 1200 ahead, ten times as far while zoomed out or pitched.
+    #[test]
+    fn stock_camera_draws_between_the_w3d_clip_planes() {
+        let mut camera = Camera::looking_at([500.0, 20.0, 500.0], 0.8, 0.65, 300.0);
+        camera.stock([37.5, 0.0, 232.0]);
+        let [eye, _, _, forward, projection] = camera.vectors();
+        assert_eq!([projection[2], projection[3]], [10.0, 1200.0]);
+        let ahead = |d: f32| std::array::from_fn(|i| eye[i] + forward[i] * d);
+        assert!(!camera.sees(ahead(5.0), 1.0) && camera.sees(ahead(15.0), 1.0));
+        assert!(!camera.sees(ahead(1300.0), 10.0));
+        camera.zoom = 1.2;
+        assert_eq!(camera.vectors()[4][3], 12_000.0);
+        camera.zoom = 1.0;
+        camera.fx_pitch = 0.9;
+        assert_eq!(camera.vectors()[4][3], 12_000.0);
     }
 
     #[test]
