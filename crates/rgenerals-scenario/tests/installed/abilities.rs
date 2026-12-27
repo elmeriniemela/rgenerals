@@ -1169,9 +1169,10 @@ fn sniped_vehicles_lose_their_veterancy_or_blow_up() {
 }
 
 /// The Scud Storm's SUPERWEAPON_ScudStorm Attack nugget locks its PRIMARY weapon and
-/// orders an attack on the target with NumberOfShots 9. The missiles rise from the
-/// raised launcher (the ATTACKING state's model at its first frame) and level the War
-/// Factory; the structure is idle again once the clip is spent.
+/// orders an attack on the target with NumberOfShots 9. Each missile rises from its
+/// own raised WeaponA0x bone (the ATTACKING state's model at its first frame, the
+/// bones ProjectileBoneFeedbackEnabledSlots hides as they fire) and they level the
+/// War Factory; the structure is idle again once the clip is spent.
 #[test]
 fn gla_scud_storm() {
     play(json!({
@@ -1185,7 +1186,7 @@ fn gla_scud_storm() {
         ],
         "expect": [
             {"tick": 9002, "object": 1, "see": "The Scud Storm attacks the target position", "state": "AI_ATTACK_POSITION"},
-            {"tick": 9200, "object": 11, "see": "A missile climbs straight up from the launcher", "unit": "ScudStormMissile", "near": [801, 969], "within": 1},
+            {"tick": 9200, "object": 11, "see": "A missile climbs straight up from the launcher", "unit": "ScudStormMissile", "near": [782, 1026], "within": 1, "altitude": 63.5},
             {"tick": 9260, "object": 2, "see": "The War Factory is untouched while the missiles fly", "health": 2000.0},
             {"tick": 9300, "object": 2, "see": "The missiles have destroyed it", "removed": true},
             {"tick": 9300, "object": 1, "see": "All nine shots are spent and the Scud Storm idles", "state": "AI_IDLE"},

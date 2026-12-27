@@ -3775,15 +3775,35 @@ impl Store {
             if !primary_bone {
                 return Ok(empty);
             }
-            return Ok(self
-                .launch_specs(vfs, template, thing, &[true, false, false], None)
-                .map_or(empty.clone(), |[launch, a, b]| {
-                    rgenerals_sim::objects::ProjectileSpec {
-                        launch,
-                        extra_launch: [a, b],
-                        ..empty
-                    }
-                }));
+            let Ok([launch, a, b]) =
+                self.launch_specs(vfs, template, thing, &[true, false, false], None)
+            else {
+                return Ok(empty);
+            };
+            // MissileLauncherBuildingUpdate's door states: the Nuke Silo's open door
+            // launches from its raised missile's RockPos (PRISTINE_BONE_POS_IN_FINAL_FRAME).
+            let mut variants = vec![];
+            for (conditions, fields) in logic_states(thing) {
+                if !conditions.iter().any(|c| c.starts_with("DOOR_1_")) {
+                    continue;
+                }
+                if let Ok(own) =
+                    self.launch_specs(vfs, template, thing, &[true, false, false], Some(&fields))
+                    && own != [launch.clone(), a.clone(), b.clone()]
+                {
+                    variants.push(rgenerals_sim::objects::LaunchVariant {
+                        conditions,
+                        launch: own,
+                        barrels: empty.barrels,
+                    });
+                }
+            }
+            return Ok(rgenerals_sim::objects::ProjectileSpec {
+                launch,
+                extra_launch: [a, b],
+                variants,
+                ..empty
+            });
         }
         let [launch, a, b] = self.launch_specs(vfs, template, thing, &launches, None)?;
         // W3DModelDraw::getProjectileLaunchOffset reads the current condition state
@@ -3959,7 +3979,7 @@ impl Store {
             // A condition state matched at the shot (`variant`) poses its own model
             // at its own first animation.
             let pose = match variant {
-                Some(fields) => Some((None, first_animation(fields), start_frame_last(fields))),
+                Some(fields) => Some((None, first_animation(fields), pristine_final_frame(fields))),
                 None => firing_model(&module.module.fields, slot),
             };
             if let Some((firing, clip, last)) = pose {
@@ -3981,8 +4001,18 @@ impl Store {
                     bone = find(&format!("{launch_bone}01"))
                         .or_else(|| find(&launch_bone))
                         .or(bone);
-                    // Its own model's barrels are not read: one launch bone.
-                    if own.is_some() {
+                    // validateWeaponBarrelInfo reads the barrels from the same posed
+                    // model (the Scud Storm's nine raised missiles).
+                    barrels = (1..=99)
+                        .take_while(|i| names.iter().any(|n| find(&format!("{n}{i:02}")).is_some()))
+                        .map(|i| {
+                            let m = (!launch_bone.is_empty())
+                                .then(|| find(&format!("{launch_bone}{i:02}")))
+                                .flatten();
+                            Matrix(m.unwrap_or(rgenerals_sim::matrix::IDENTITY.0))
+                        })
+                        .collect();
+                    if barrels.len() < 2 {
                         barrels.clear();
                     }
                 }
@@ -5203,7 +5233,16 @@ fn logic_states(thing: &rgenerals_assets::data::ThingTemplate) -> Vec<(Vec<Strin
         match (&e.token[..], &e.value) {
             ("DefaultConditionState", Value::Block { fields, .. }) => default = Some(fields),
             ("ConditionState", Value::Block { args, fields }) => {
-                let mut own = default.map_or_else(Vec::new, <[Entry]>::to_vec);
+                // parseAnimation (ANIMS_COPIED_FROM_DEFAULT_STATE): a state's own
+                // Animation/IdleAnimation replaces the animations it copied.
+                let anim = |e: &Entry| matches!(&e.token[..], "Animation" | "IdleAnimation");
+                let replaces = fields.iter().any(anim);
+                let mut own: Vec<Entry> = default
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|e| !(replaces && anim(e)))
+                    .cloned()
+                    .collect();
                 own.extend(fields.iter().cloned());
                 if keyed(args) {
                     out.push((args.clone(), own.clone()));
@@ -5244,10 +5283,12 @@ fn first_animation(state: &[Entry]) -> Option<String> {
         _ => None,
     })
 }
-fn start_frame_last(state: &[Entry]) -> bool {
+/// validateCachedBones' PRISTINE_BONE_POS_IN_FINAL_FRAME: the bones are read at the
+/// animation's last frame instead of its first.
+fn pristine_final_frame(state: &[Entry]) -> bool {
     state.iter().any(|e| {
         e.token == "Flags"
-            && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "START_FRAME_LAST"))
+            && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "PRISTINE_BONE_POS_IN_FINAL_FRAME"))
     })
 }
 /// The model (None: the default state's), first animation and START_FRAME_LAST flag
@@ -5283,7 +5324,7 @@ fn firing_model(fields: &[Entry], slot: usize) -> Option<(Option<String>, Option
             return Some((
                 token("Model"),
                 first_animation(state),
-                start_frame_last(state),
+                pristine_final_frame(state),
             ));
         }
         None

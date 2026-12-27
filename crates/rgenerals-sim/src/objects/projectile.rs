@@ -1158,11 +1158,16 @@ impl World {
         held
     }
     /// The logic-side model conditions a drawable holds: the weapon set, salvaged
-    /// armor crate (SalvageCrateCollide), damage, SECOND_LIFE, ATTACKING and MOVING
+    /// armor crate (SalvageCrateCollide), a missile launcher's door
+    /// (MissileLauncherBuildingUpdate), damage, SECOND_LIFE, ATTACKING and MOVING
     /// ones.
     pub(super) fn held_conditions(&self, o: &Object) -> Vec<&'static str> {
         let mut held: Vec<&str> = crate::weapon_set::model_conditions(o.weapon_set_flags).collect();
         held.extend(Self::salvage_armor_flags(o));
+        held.extend(
+            self.launcher_door(o.actor.id)
+                .and_then(launcher::Door::flag),
+        );
         if o.conditions.second_life {
             held.push("SECOND_LIFE");
         }

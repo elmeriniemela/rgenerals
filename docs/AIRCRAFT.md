@@ -97,7 +97,8 @@ DISABLED_EMP for DisabledDuration and kill non-hardened airborne aircraft.
 ## Missile launcher doors
 
 `MissileLauncherBuildingUpdate` opens the Nuke Silo's door DoorOpenTime before its
-power is ready.
+power is ready. The missile launches from the launch bone of the door state's model
+pose, so it rises from the opened silo.
 
 ## Neutron missile
 
@@ -126,7 +127,5 @@ client.
 - `CaveContain` occupants (no stock template has one).
 - An upgrade activating a continuous-weapon behavior after creation does not wake its
   weapons (every stock user StartsActive).
-- The Nuke Silo launch bone's animated pose (the pristine bone of the first door
-  state is used).
 - ShroudCrateCollide (no stock crate uses it).
 - Countermeasures' out-of-range iterator with an empty flare list.
