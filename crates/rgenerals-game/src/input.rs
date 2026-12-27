@@ -750,8 +750,14 @@ pub struct Context {
     pub hint: Hint,
     pub message: Option<Message>,
 }
-/// Right click: `CommandXlat::evaluateContextCommand` for the ported commands.
+/// `CommandXlat::evaluateContextCommand`'s DO_HINT for the ported commands, which
+/// evaluates a moused-over object at its own position.
 pub fn context(player: &Playback, pick: Option<Pick>) -> Option<Context> {
+    context_at(player, pick, None)
+}
+/// `evaluateContextCommand`; `at` is a click's DO_COMMAND position, the terrain under
+/// the cursor (`screenToTerrain`) even over an object.
+fn context_at(player: &Playback, pick: Option<Pick>, at: Option<[f32; 3]>) -> Option<Context> {
     use rgenerals_sim::objects::CanAttack;
     let local = player.local?;
     let core = player.world.core();
@@ -762,7 +768,10 @@ pub fn context(player: &Playback, pick: Option<Pick>) -> Option<Context> {
     if let Some(power) = core.special_power_override(first.actor.id) {
         let position = match pick? {
             Pick::Ground(p) => p,
-            Pick::Actor(id) => core.object(id)?.position,
+            Pick::Actor(id) => match at {
+                Some(at) => at,
+                None => core.object(id)?.position,
+            },
         };
         // ActionManager::canOverrideSpecialPowerDestination: not into the black
         // shroud of the controlling player; the click falls through instead.
@@ -906,10 +915,15 @@ pub fn context(player: &Playback, pick: Option<Pick>) -> Option<Context> {
 pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
     context(player, pick)?.message
 }
-/// A click's command (`evaluateContextCommand` DO_COMMAND): a picked object with
-/// nothing more specific to do is no move target.
-pub fn click_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
-    context_message(player, pick)
+/// A click's command (`evaluateContextCommand` DO_COMMAND) at the terrain point `at`
+/// under the cursor: a picked object with nothing more specific to do is no move
+/// target, and a beam or gunship drives to `at`, not to the picked object.
+pub fn click_message(
+    player: &Playback,
+    pick: Option<Pick>,
+    at: Option<[f32; 3]>,
+) -> Option<Message> {
+    context_at(player, pick, at)?.message
 }
 /// SelectionInfo's `contextCommandForNewSelection` for a point left click on an object
 /// in the default mouse scheme: whether the click commands the selection instead of
@@ -929,7 +943,7 @@ pub fn click_commands(player: &Playback, target: u32, prefer_selection: bool) ->
     if mine.is_empty() {
         return false;
     }
-    let valid = || click_message(player, Some(Pick::Actor(target))).is_some();
+    let valid = || context_message(player, Some(Pick::Actor(target))).is_some();
     if core.player_enemies(local, o.actor.player) {
         return valid();
     }

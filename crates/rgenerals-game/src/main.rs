@@ -1358,7 +1358,8 @@ impl App<'_> {
     /// waypoint mode, which turns a move into MSG_ADD_WAYPOINT
     /// (issueMoveToLocationCommand).
     fn command(&mut self, pick: Option<input::Pick>) {
-        let message = input::click_message(&self.player, pick).map(|m| match m {
+        let at = input::ground(&self.terrain, &self.player, self.cursor);
+        let message = input::click_message(&self.player, pick, at).map(|m| match m {
             rgenerals_sim::objects::Message::DoMoveTo { position } if self.waypoint_mode => {
                 rgenerals_sim::objects::Message::AddWaypoint { position }
             }
@@ -5499,15 +5500,18 @@ mod installed_team_preparation {
         assert!(!input::click_commands(&player, 2, true));
         assert!(input::click_commands(&player, 4, true));
         assert_eq!(
-            input::click_message(&player, Some(Pick::Actor(2))),
+            input::click_message(&player, Some(Pick::Actor(2)), None),
             Some(Message::Enter { target: 2 })
         );
         // Another own Ranger has nothing to do, so it is selected, not moved onto.
         assert!(!input::click_commands(&player, 3, false));
-        assert_eq!(input::click_message(&player, Some(Pick::Actor(3))), None);
+        assert_eq!(
+            input::click_message(&player, Some(Pick::Actor(3)), None),
+            None
+        );
         let ground = [1010.0, 700.0, 40.0];
         assert_eq!(
-            input::click_message(&player, Some(Pick::Ground(ground))),
+            input::click_message(&player, Some(Pick::Ground(ground)), None),
             Some(Message::DoMoveTo { position: ground })
         );
     }
@@ -9999,6 +10003,63 @@ mod installed_team_preparation {
         );
         assert!(side.percent.is_some_and(|p| p < 1.0), "{:?}", side.percent);
         aircraft_powers_deliver(player, center);
+    }
+
+    /// Local integration with source-derived CommandXlat: a click on the enemy barracks
+    /// under the firing Particle Cannon beam is MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION
+    /// at the terrain point under the cursor (`screenToTerrain`), so the beam can be
+    /// steered across the building; the hover hint evaluates at the barracks itself.
+    #[test]
+    fn particle_beam_click_over_a_building_drives_to_the_cursor() {
+        use rgenerals_sim::objects::Message;
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let setup = |id: u32, player: u32, unit: &str, at: [f32; 3]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit, "position": at,
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 8000, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 0, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                setup(900, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]),
+                setup(901, 1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]),
+                setup(902, 1, "AmericaPowerPlant", [800.0, 700.0, 40.0]),
+                setup(903, 2, "AmericaBarracks", [1400.0, 1000.0, 40.0]),
+            ],
+            "messages": [
+                {"tick": 7300, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [900]}},
+                {"tick": 7300, "player": 1, "message": {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 900}},
+            ],
+        });
+        let (mut player, _view) = super::prepare_value(vfs, scenario, "beam", false).unwrap();
+        player.local = Some(1);
+        for _ in 0..7400 {
+            player.single_step();
+        }
+        let barracks = Some(crate::input::Pick::Actor(903));
+        let power = "SuperweaponParticleUplinkCannon".to_string();
+        let drive = |position: [f32; 3]| Message::DoSpecialPowerOverrideDestination {
+            power: power.clone(),
+            position,
+            source: Some(900),
+        };
+        let context = crate::input::context(&player, barracks).unwrap();
+        assert_eq!(context.hint, crate::input::Hint::OverrideDestination);
+        assert_eq!(context.message, Some(drive([1400.0, 1000.0, 40.0])));
+        assert!(crate::input::click_commands(&player, 903, false));
+        let edge = [1420.0, 1015.0, 40.0];
+        assert_eq!(
+            crate::input::click_message(&player, barracks, Some(edge)),
+            Some(drive(edge))
+        );
     }
 
     /// Local integration with source-derived CommandXlat evaluateContextCommand: an
