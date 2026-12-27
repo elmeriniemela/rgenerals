@@ -3980,6 +3980,7 @@ fn execute(args: Args, session: &mut rgenerals_scenario::Session) -> Result<(), 
     if let Some(path) = &args.mod_path {
         install = install.with_mod(path)?;
     }
+    let _ = log::MOD.set(args.mod_path.clone());
     let vfs = session.mount_with_user_maps(&install, std::path::Path::new(USER_MAP_DIR))?;
     let controls: scene::Controls = load_options(CONTROLS, "Mouse options");
     let mut host = Host {
@@ -4390,7 +4391,11 @@ impl<'a> Host<'a> {
         let mut app = self.new_app(source, name.clone(), recorder, false, built)?;
         self.load_progress(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
         if let Some(world) = saved {
-            app.player.load(&world)?;
+            if let Err(error) = app.player.load(&world) {
+                let error = format!("Loading save {name} failed: {error}");
+                self.return_devices(app, &error);
+                return Err(error.into());
+            }
             if let Some(view) = persist::read_save_info(&path).ok().and_then(|i| i.view) {
                 app.terrain.camera.restore_view(view);
             }
@@ -4453,7 +4458,14 @@ impl<'a> Host<'a> {
                     network.restart_clock();
                     network
                 }
-                None => playback::Network::new(&start)?,
+                None => match playback::Network::new(&start) {
+                    Ok(network) => network,
+                    Err(error) => {
+                        let error = format!("Starting the network game failed: {error}");
+                        self.return_devices(app, &error);
+                        return Err(error.into());
+                    }
+                },
             });
         }
         app.campaign = campaign;
@@ -4717,6 +4729,18 @@ impl<'a> Host<'a> {
         self.begin_game(start, 30, info.and_then(|i| i.campaign), Failed::Load);
         self.last = Instant::now();
         Ok(())
+    }
+    /// A game that failed to start before it took the window logs why in its debug
+    /// log, then gives the shell back its audio and cursors (else the lobby goes
+    /// silent and the cursors blank).
+    fn return_devices(&mut self, mut app: App<'a>, error: &str) {
+        app.log.line(&app.player, error);
+        let App {
+            mut audio, cursors, ..
+        } = app;
+        audio.reset();
+        self.audio = Some(audio);
+        self.cursors = Some(cursors);
     }
     /// The game's last session write, then its window, renderer, audio and cursors go
     /// back to the host.
@@ -6040,6 +6064,69 @@ mod installed_team_preparation {
         assert!(host.cursors.is_some());
     }
 
+    /// Local integration: a save that does not restore into its setup ("made with
+    /// another setup") leaves the shell its audio and cursors, so the lobby keeps its
+    /// sounds and the next game its cursors.
+    #[test]
+    fn a_failed_save_load_returns_the_shell_audio_and_cursors() {
+        let Some(install) = rgenerals_assets::install::local() else {
+            return;
+        };
+        let mut session = rgenerals_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let catalog = rgenerals_assets::data::Catalog::load(vfs).unwrap();
+        let bank = super::audio::Bank::load(&catalog);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut host = super::Host {
+            vfs,
+            export: root.join("target/failed-save-load/session.json"),
+            paused: false,
+            shell: None,
+            app: None,
+            window: None,
+            renderer: None,
+            audio: Some(super::audio::Audio::new(vfs, bank, false)),
+            cursors: Some(Default::default()),
+            controls: Default::default(),
+            display: Default::default(),
+            last: std::time::Instant::now(),
+            next_redraw: std::time::Instant::now(),
+            error: None,
+            backdrop: None,
+            backdrop_tried: false,
+            backdrop_loading: false,
+            starting: None,
+            network: None,
+            loader: None,
+        };
+        let source = serde_json::json!({
+            "schema_version": 2, "rules": rgenerals_sim::RULES, "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"player": 1, "unit": "AmericaInfantryRanger",
+                "position": [500.0, 500.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+        });
+        let built = super::present_value(vfs, source.clone(), "save", &|_| {}).unwrap();
+        let starting = super::Starting {
+            source,
+            name: "save".into(),
+            path: "save.sav".into(),
+            saved: Some("not this setup's world".into()),
+            recorder: super::Recorder::None,
+            fps: 30,
+            campaign: None,
+            failed: super::Failed::Load,
+        };
+        assert!(host.finish_game(starting, built).is_err());
+        assert!(host.app.is_none());
+        // The attempt's debug log tells why.
+        let log = std::fs::read_to_string(root.join("target/failed-save-load/game.log")).unwrap();
+        assert!(log.contains("T0 Loading save save failed: "), "{log}");
+        assert!(host.audio.is_some());
+        assert!(host.cursors.is_some());
+    }
+
     #[test]
     fn stock_shell_map_scripts_move_the_camera() {
         let Some(install) = rgenerals_assets::install::local() else {
@@ -6057,15 +6144,17 @@ mod installed_team_preparation {
             .core()
             .named_waypoint("InitialCameraPosition")
             .unwrap();
-        // The default zoom's wider view keeps the waypoint near the map's south edge
-        // inside the camera constraints (setCameraTransform).
+        // The default zoom's view starts at the waypoint near the map's south edge, or
+        // north of it when a higher MaxCameraHeight's wider view pushes it inside the
+        // camera constraints (setCameraTransform).
         assert_eq!(start[0], initial[0]);
-        assert!(start[1] > initial[1]);
+        assert!(start[1] >= initial[1], "{start:?} {initial:?}");
         // startNewGame's setZoomToDefault: MaxCameraHeight, not GameData CameraHeight.
         // (computed before the constraints moved the look-at point).
         let zoom = view.camera.zoom_ratio();
         assert!((zoom / view.camera.script_default_zoom(start) - 1.0).abs() < 0.01);
-        assert!(zoom > 1.5, "{zoom}");
+        // (CameraHeight alone would be a ratio of 1.)
+        assert!(zoom > 1.2, "{zoom}");
         let mut camera = crate::script_camera::State::default();
         let mut moved = 0;
         for _ in 0..300 {
@@ -8429,6 +8518,21 @@ mod installed_team_preparation {
         }
     }
 
+    /// The game client's data for the session in `dir`: the player's overrides, and the
+    /// `--mod` folder its debug log names (relative to the repository root).
+    fn session_install(
+        install: rgenerals_assets::install::Installation,
+        dir: &std::path::Path,
+    ) -> rgenerals_assets::install::Installation {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut install = install.with_overrides().unwrap();
+        let log = std::fs::read_to_string(dir.join("game.log")).unwrap_or_default();
+        if let Some(path) = crate::log::setup_mod(&log) {
+            install = install.with_mod(&root.join(path)).unwrap();
+        }
+        install
+    }
+
     /// Local integration: replays the latest game client session, the one the game client
     /// keeps in `artifacts/sessions/session.json`, to the tick it reached, through the
     /// same frame path and offscreen draw as `skirmish_frames_render_offscreen` (CPU
@@ -8444,9 +8548,14 @@ mod installed_team_preparation {
         if !path.exists() {
             return eprintln!("no session at {}", path.display());
         }
+        let install = session_install(install, path.parent().unwrap());
         let mut session = rgenerals_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
-        let (player, view, _) = super::present(vfs, &path).unwrap();
+        // A session from before its log named the setup may not load without it.
+        let (player, view, _) = match super::present(vfs, &path) {
+            Ok(built) => built,
+            Err(error) => return eprintln!("cannot replay {}: {error}", path.display()),
+        };
         eprintln!("replaying {} to T{}", path.display(), player.tick_limit);
         let renderer = pollster::block_on(crate::render::Renderer::offscreen(1920, 1200))
             .map_err(|error| eprintln!("no GPU adapter, CPU phases only: {error}"))
@@ -8485,6 +8594,7 @@ mod installed_team_preparation {
         let path = dir.join("session.json");
         eprintln!("tracing {}", path.display());
         let marks = crate::log::marks(&log);
+        let install = session_install(install, &dir);
         let mut session = rgenerals_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
         let scenario: serde_json::Value =

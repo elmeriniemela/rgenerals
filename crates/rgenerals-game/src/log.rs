@@ -22,6 +22,18 @@ pub const MARK_RADIUS: f32 = 200.0;
 /// The trace of a mark covers the ticks this long before it (15 s).
 #[cfg(test)]
 pub const TRACE_TICKS: u32 = 450;
+/// The game client's `--mod` folder, written at the top of every debug log so a
+/// session replays with the same data (`setup_mod` reads it back).
+pub static MOD: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+const SETUP_MOD: &str = "Setup: mod ";
+/// The `--mod` folder a debug log's game ran with.
+#[cfg(test)]
+pub fn setup_mod(log: &str) -> Option<std::path::PathBuf> {
+    log.lines()
+        .next()?
+        .strip_prefix(SETUP_MOD)
+        .map(std::path::PathBuf::from)
+}
 impl Log {
     /// Truncates `path`; a log that cannot be created reports once and stays silent.
     pub fn create(path: &std::path::Path) -> Self {
@@ -40,7 +52,12 @@ impl Log {
             }
         }
     }
-    fn to(out: Box<dyn Write>) -> Self {
+    fn to(mut out: Box<dyn Write>) -> Self {
+        if let Some(Some(path)) = MOD.get()
+            && writeln!(out, "{SETUP_MOD}{}", path.display()).is_err()
+        {
+            return Self::default();
+        }
         Self {
             out: Some(out),
             ..Default::default()

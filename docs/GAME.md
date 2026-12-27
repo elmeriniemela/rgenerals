@@ -45,8 +45,9 @@ needs neither. Packages: [README](README.md#build-and-play).
 
 Each game keeps a session in `artifacts/sessions/` (earlier ones move into a folder
 named by the local time and are never deleted): the scenario with its commands,
-`game.log` (commands, speed changes, reached boundaries, AI state changes, developer
-marks with Ctrl+Shift+M, victory), `perf.log` (slow frames and 10-second summaries
+`game.log` (the `--mod` folder on its first line, commands, speed changes, reached
+boundaries, AI state changes, developer marks with Ctrl+Shift+M, victory, and why a
+save failed to load), `perf.log` (slow frames and 10-second summaries
 per phase) and `loaded.sav`. To look into a marked moment, trace it headlessly
 before changing simulation code; it writes `trace.log` beside the session:
 
