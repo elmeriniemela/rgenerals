@@ -5111,9 +5111,10 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
             };
             alpha = f32::from(a as i32 as u8) / 255.0;
         }
-        // Radar::addObject: the controlling player's color, or for neutrals and
-        // enemies a disguise's player's (map players keep gray).
-        // A script's custom indicator color comes first (getIndicatorColor).
+        // Radar::addObject: the controlling player's color, a mission's map players
+        // included, or for neutrals and enemies a disguise's player's. A script's
+        // custom indicator color comes first (getIndicatorColor). A player without
+        // any color (a scenario without map sides) shows gray.
         let owner = crate::presentation::apparent_owner(player, o);
         let [red, green, blue] = if o.custom_color.is_some() {
             crate::presentation::indicator_color(
@@ -5122,10 +5123,11 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
                 player.local,
                 o,
             )
-        } else if owner >= rgenerals_sim::objects::MAP_PLAYER_BASE {
-            [0.7, 0.7, 0.7]
         } else {
-            crate::presentation::house(player, owner)
+            match crate::presentation::house(player, owner) {
+                crate::ghost::NO_HOUSE => [0.7, 0.7, 0.7],
+                house => house,
+            }
         };
         let key = (local, priority, std::cmp::Reverse(id));
         blips.push((
