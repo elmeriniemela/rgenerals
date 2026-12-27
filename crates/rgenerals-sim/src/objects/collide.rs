@@ -199,19 +199,34 @@ impl World {
             self.projectile_collide(id, Some(other), emit);
         }
     }
-    /// `FireWeaponCollide::onCollide`: fire the weapon at what touches us while the
-    /// required status holds.
+    /// `FireWeaponCollide::onCollide` and `shouldFireWeapon`: fire the weapon at what
+    /// touches us while every required and no forbidden status holds, once ever for
+    /// FireOnce.
     fn fire_weapon_collide(&mut self, id: u32, other: u32) {
-        let Some(o) = self.object(id) else { return };
-        let Some((weapon, aflame)) = o.modules.iter().find_map(|m| match m {
-            ModuleData::FireWeaponCollide { weapon, aflame, .. } => Some((weapon.clone(), *aflame)),
+        let Some(index) = self.index(id) else { return };
+        let status = self.status_names(id);
+        let o = self.objects[index].as_mut().unwrap();
+        let Some(weapon) = o.modules.iter_mut().find_map(|m| match m {
+            ModuleData::FireWeaponCollide {
+                weapon,
+                required,
+                forbidden,
+                fire_once,
+                ever_fired,
+                ..
+            } => {
+                let ok = required.iter().all(|r| status.contains(&r.as_str()))
+                    && !forbidden.iter().any(|f| status.contains(&f.as_str()))
+                    && !(*ever_fired && *fire_once);
+                ok.then(|| {
+                    *ever_fired = true;
+                    weapon.clone()
+                })
+            }
             _ => None,
         }) else {
             return;
         };
-        if aflame && !o.flame.aflame {
-            return;
-        }
         self.fire_temp_weapon_at(&weapon, id, other);
     }
     /// The unit direction of an object's heading.

@@ -162,6 +162,9 @@ pub struct Air {
     /// but holds position with maintainCurrentPositionOther's 2D velocity scrub.
     #[serde(default)]
     pub other: bool,
+    /// HOVER's `MinSpeed` (a mod's drone); WINGS keep theirs in `wings`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_speed: f32,
 }
 /// LocomotorTemplate's pitch/roll presentation fields (angles in radians). Only the
 /// client reads them; the simulation never does.
@@ -618,14 +621,13 @@ impl Locomotor {
     pub fn set_max_speed(&mut self, speed: f32) {
         self.max_speed_cap = speed;
     }
-    /// `getMinSpeed` (WINGS or ground HOVER MinSpeed; zero for the other ported
-    /// air/ground sets).
+    /// `getMinSpeed` (WINGS, HOVER or ground HOVER MinSpeed; zero for the other
+    /// ported air/ground sets).
     pub fn min_speed(&self) -> f32 {
-        self.definition
-            .air
-            .as_ref()
-            .and_then(|a| a.wings.as_ref())
+        let air = self.definition.air.as_ref();
+        air.and_then(|a| a.wings.as_ref())
             .map(|w| w.min_speed)
+            .or(air.map(|a| a.min_speed))
             .or(self.definition.ground_hover)
             .unwrap_or(0.0)
     }

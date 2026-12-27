@@ -82,6 +82,10 @@ pub struct SlotWeapon {
     /// radius misses the victim and burns the ground instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser_scatter: Option<[f32; 2]>,
+    /// `FireOCL` / `VeterancyFireOCL` by the shooter's veterancy level: created at the
+    /// shooter with every shot (`Weapon::privateFireWeapon`).
+    #[serde(default, skip_serializing_if = "no_fire_ocl")]
+    pub fire_ocl: [Option<String>; 4],
     /// `AllowAttackGarrisonedBldgs` (or SURRENDER damage).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub attack_garrisoned: bool,
@@ -125,6 +129,9 @@ impl Definitions {
         self.weapon(slot)?.range.as_ref()
     }
 }
+fn no_fire_ocl(ocl: &[Option<String>; 4]) -> bool {
+    ocl.iter().all(Option::is_none)
+}
 impl SlotWeapon {
     /// The numeric domain the object world supports (`WeaponTemplate` allows zero
     /// damage: a projectile or a suicide does the harm).
@@ -134,8 +141,8 @@ impl SlotWeapon {
             || self.damage < 0.0
             || !self.damage_type.supported_health_damage()
             || self.clip_size > i32::MAX as u32
-            || self.delay_frames > 1_000_000
-            || self.reload_frames > 1_000_000
+            || self.delay_frames >= 1 << 30
+            || self.reload_frames >= 1 << 30
         {
             return Err("unsupported weapon numeric domain".into());
         }

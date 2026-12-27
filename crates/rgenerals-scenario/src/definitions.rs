@@ -279,7 +279,8 @@ pub fn load_weapon_set(
         template.field("GeometryMajorRadius").and_then(Value::real),
     )?;
     let radius = match geometry {
-        Some("CYLINDER") => major,
+        // GeometryInfo::calcBoundingStuff: a sphere's bounding circle is its radius.
+        Some("CYLINDER" | "SPHERE") => major,
         Some("BOX") => {
             let minor = finite(
                 "GeometryMinorRadius",
@@ -289,7 +290,7 @@ pub fn load_weapon_set(
         }
         _ => {
             return Err(Error(
-                "weapon range supports stock cylinder/box geometry only".into(),
+                "weapon range needs a sphere, cylinder or box geometry".into(),
             ));
         }
     };
@@ -365,6 +366,7 @@ fn blank_weapon(name: &str) -> SlotWeapon {
         damage_status: None,
         weapon_speed: None,
         laser_scatter: None,
+        fire_ocl: Default::default(),
         attack_garrisoned: false,
     }
 }
@@ -568,6 +570,20 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             "VeterancyProjectileDetonationOCL" => {
                 if let Some((0, name)) = vet_level_string(v) {
                     detonation_ocl = Some(name).filter(|s| !s.is_empty());
+                }
+            }
+            // parseAllVetLevelsAsciiString / parsePerVetLevelAsciiString.
+            "FireOCL" => {
+                let name = match v {
+                    Value::Str(s) => Some(s.clone()),
+                    Value::Tokens(t) => t.first().cloned(),
+                    _ => None,
+                };
+                d.fire_ocl = std::array::from_fn(|_| name.clone().filter(|s| !s.is_empty()));
+            }
+            "VeterancyFireOCL" => {
+                if let Some((level, name)) = vet_level_string(v) {
+                    d.fire_ocl[level] = Some(name).filter(|s| !s.is_empty());
                 }
             }
             "ProjectileStreamName" => stream = v.str().map(str::to_owned),

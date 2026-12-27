@@ -125,6 +125,14 @@ pub enum Effect {
     },
     /// `ModelConditionUpgrade`: `setModelConditionState(ConditionFlag)`.
     ModelCondition { flag: String },
+    /// `StatusBitsUpgrade`: `setStatus(StatusToSet)`, then `clearStatus(StatusToClear)`
+    /// (the statuses this port tracks as object state: HIJACKED and REPULSOR).
+    StatusBits {
+        set: Vec<String>,
+        clear: Vec<String>,
+    },
+    /// `ActiveShroudUpgrade`: `setShroudRange(NewShroudRange)`.
+    ActiveShroud { range: f32 },
     /// A module type that is not ported.
     Unported { name: String },
 }

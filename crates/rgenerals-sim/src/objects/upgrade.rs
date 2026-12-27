@@ -535,6 +535,23 @@ impl World {
                 }
                 // Read from the living objects (`has_radar`, `build_cost`).
                 Effect::Radar { .. } | Effect::CostModifier { .. } => {}
+                Effect::StatusBits { set, clear } => {
+                    for (names, on) in [(set, true), (clear, false)] {
+                        for name in names {
+                            match name.as_str() {
+                                "REPULSOR" => self.set_repulsor(index, on),
+                                "HIJACKED" => {
+                                    self.objects[index].as_mut().unwrap().hijacked = on;
+                                }
+                                other => {
+                                    let note = format!("upgrade: status {other} is not tracked");
+                                    self.boundary(id, note);
+                                }
+                            }
+                        }
+                    }
+                }
+                Effect::ActiveShroud { range } => self.set_shroud_clearing_range(id, range),
                 Effect::Unported { name } => {
                     let note = format!("upgrade: {name} is not ported");
                     self.boundary(id, note);

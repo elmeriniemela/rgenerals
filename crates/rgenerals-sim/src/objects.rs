@@ -420,11 +420,16 @@ pub enum ModuleData {
         tag: String,
         data: payload::FlameData,
     },
-    /// FireWeaponCollide with RequiredStatus AFLAME or none (the stock trees).
+    /// FireWeaponCollide: fires at what touches it while every RequiredStatus and no
+    /// ForbiddenStatus holds; a FireOnce module fires once ever (`m_everFired`).
     FireWeaponCollide {
         tag: String,
         weapon: String,
-        aflame: bool,
+        required: Vec<String>,
+        forbidden: Vec<String>,
+        fire_once: bool,
+        #[serde(default)]
+        ever_fired: bool,
     },
     /// FireSpreadUpdate (runs with its object's FlammableUpdate).
     FireSpread {
@@ -7728,6 +7733,32 @@ impl World {
             slot: source.current_slot.get(),
         })
     }
+    /// The object status bits this port tracks, by ObjectStatusMaskType name.
+    pub(super) fn status_names(&self, id: u32) -> Vec<&'static str> {
+        let mut status = self.death_status(id);
+        let Some(o) = self.object(id) else {
+            return status;
+        };
+        if o.flame.aflame {
+            status.push("AFLAME");
+        }
+        if Self::using_ability_status(o) {
+            status.push("USING_ABILITY");
+        }
+        if o.repulsor {
+            status.push("REPULSOR");
+        }
+        if o.ai.as_ref().is_some_and(|ai| ai.firing()) {
+            status.push("IS_FIRING_WEAPON");
+        }
+        if o.ai.as_ref().is_some_and(|ai| ai.attacking()) {
+            status.push("IS_ATTACKING");
+        }
+        if o.car_bomb {
+            status.push("IS_CARBOMB");
+        }
+        status
+    }
     fn death_status(&self, id: u32) -> Vec<&'static str> {
         let mut status = vec![];
         if self
@@ -11349,6 +11380,13 @@ impl World {
             }
         }
         let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0;
+        // Weapon::privateFireWeapon: the FireOCL of the shooter's veterancy level.
+        let o = self.objects[index].as_ref().unwrap();
+        let ocl = (o.weapons(&self.templates).unwrap().slot(slot))
+            .and_then(|d| d.fire_ocl[usize::from(o.level)].clone());
+        if let Some(ocl) = ocl {
+            self.create_ocl(&ocl, id);
+        }
         // fireWeaponTemplate's handleWeaponFireFX at the victim's center.
         if let Some(at) =
             aim.or_else(|| j.map(|j| self.center_position(self.objects[j].as_ref().unwrap())))

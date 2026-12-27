@@ -16,9 +16,9 @@ impl RangeDefinition {
             self.bounding_circle_radius,
         ]
         .iter()
-        // Stock "unlimited" weapons (Scud Storm, the carrier's launch order) use
-        // AttackRange sentinels up to 1,000,000.
-        .all(|v| v.is_finite() && *v >= 0.0 && *v <= 1_000_000.0)
+        // "Unlimited" weapons use AttackRange sentinels (1,000,000 in stock data, up to
+        // 1e18 in mods); range checks compare squares, which must stay finite.
+        .all(|v| *v >= 0.0 && (v * v).is_finite())
             && self.attack_range >= self.minimum_range
     }
 }

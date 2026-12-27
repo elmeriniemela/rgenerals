@@ -1801,19 +1801,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 },
             },
             // The status masks parse as flags (ObjectStatusMaskType).
-            "FireWeaponCollide"
-                if !boolean(fields, "FireOnce", false)
-                    && status_flags(fields, "ForbiddenStatus").is_empty()
-                    && status_flags(fields, "RequiredStatus")
-                        .iter()
-                        .all(|s| s == "AFLAME") =>
-            {
-                ModuleData::FireWeaponCollide {
-                    tag,
-                    weapon: field_text(fields, "CollideWeapon").unwrap_or_default(),
-                    aflame: !status_flags(fields, "RequiredStatus").is_empty(),
-                }
-            }
+            "FireWeaponCollide" => ModuleData::FireWeaponCollide {
+                tag,
+                weapon: field_text(fields, "CollideWeapon").unwrap_or_default(),
+                required: status_flags(fields, "RequiredStatus"),
+                forbidden: status_flags(fields, "ForbiddenStatus"),
+                fire_once: boolean(fields, "FireOnce", false),
+                ever_fired: false,
+            },
             "FireSpreadUpdate" => ModuleData::FireSpread {
                 tag,
                 data: rgenerals_sim::objects::payload::FireSpreadData {
@@ -2866,6 +2861,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                     "ReplaceObjectUpgrade" => rgenerals_sim::upgrade::Effect::ReplaceObject {
                         object: field_text(fields, "ReplaceObject").unwrap_or_default(),
+                    },
+                    "StatusBitsUpgrade" => rgenerals_sim::upgrade::Effect::StatusBits {
+                        set: status_flags(fields, "StatusToSet"),
+                        clear: status_flags(fields, "StatusToClear"),
+                    },
+                    "ActiveShroudUpgrade" => rgenerals_sim::upgrade::Effect::ActiveShroud {
+                        range: real(fields, "NewShroudRange", 0.0),
                     },
                     other => rgenerals_sim::upgrade::Effect::Unported {
                         name: other.to_owned(),

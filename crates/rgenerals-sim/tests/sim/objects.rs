@@ -120,6 +120,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
                 attack_garrisoned: false,
                 weapon_speed: None,
                 laser_scatter: None,
+                fire_ocl: Default::default(),
                 blast: None,
                 blast_at_self: false,
                 delay_max: 0,

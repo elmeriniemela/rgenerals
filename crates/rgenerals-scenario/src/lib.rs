@@ -1755,6 +1755,12 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     rgenerals_sim::upgrade::Effect::ReplaceObject { .. } => {
                         ("ReplaceObjectUpgrade", true)
                     }
+                    rgenerals_sim::upgrade::Effect::StatusBits { .. } => {
+                        ("StatusBitsUpgrade", true)
+                    }
+                    rgenerals_sim::upgrade::Effect::ActiveShroud { .. } => {
+                        ("ActiveShroudUpgrade", true)
+                    }
                     rgenerals_sim::upgrade::Effect::Unported { name } => (name.as_str(), false),
                 },
                 ModuleData::DamDie { .. } => ("DamDie", true),

@@ -2606,7 +2606,11 @@ impl Store {
                 appearance.as_str(),
                 "TWO_LEGS" | "CLIMBER" | "FOUR_WHEELS" | "MOTORCYCLE" | "TREADS"
             )
-            && behavior_z == "NO_Z_MOTIVE_FORCE";
+            // handleBehaviorZ: a height behavior without a PreferredHeight applies no
+            // lift (PRECISE_Z_POS is never set on a ground mover).
+            && (behavior_z == "NO_Z_MOTIVE_FORCE"
+                || matches!(behavior_z.as_str(), "SURFACE_RELATIVE_HEIGHT" | "ABSOLUTE_HEIGHT")
+                    && scalar("PreferredHeight", 0.0)? == 0.0);
         // Flying HOVER (Chinook) or WINGS (jets) with lift; other airborne appearances
         // stay unsupported.
         let wings = air_surfaces
@@ -2636,7 +2640,7 @@ impl Store {
         let nonzero = |t: &str| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0));
         if !(ground_mover || hover || thrust || ground_hover)
             || thing.is_kind_of("IMMOBILE")
-            || (nonzero("MinSpeed") && !thrust && !wings && !ground_hover)
+            || (nonzero("MinSpeed") && !thrust && !hover && !ground_hover)
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
         }
@@ -2736,6 +2740,7 @@ impl Store {
                     highest_layer: behavior_z == "RELATIVE_TO_HIGHEST_LAYER",
                     absolute: other_air,
                     other: other_air,
+                    min_speed: if wings { 0.0 } else { scalar("MinSpeed", 0.0)? },
                 })
             } else {
                 None
@@ -4002,12 +4007,14 @@ impl Store {
                 if own.is_some() || posed.is_some() {
                     let path =
                         format!("art/w3d/{}.w3d", own.unwrap_or(&model).to_ascii_lowercase());
-                    let bones = match posed {
-                        Some((_, clip)) => rgenerals_assets::w3d::animation::bone_transforms_at(
-                            vfs,
-                            &path,
-                            &format!("art/w3d/{}.w3d", clip.to_ascii_lowercase()),
-                            last,
+                    // W3DModelDraw skips an animation it cannot find (a mod's missing
+                    // clip): the model keeps its unposed bones.
+                    let clip = posed
+                        .map(|(_, clip)| format!("art/w3d/{}.w3d", clip.to_ascii_lowercase()))
+                        .filter(|clip| vfs.source(clip).is_ok());
+                    let bones = match clip {
+                        Some(clip) => rgenerals_assets::w3d::animation::bone_transforms_at(
+                            vfs, &path, &clip, last,
                         )?,
                         None => rgenerals_assets::w3d::pristine_bone_transforms(vfs, &path)?,
                     };
@@ -4253,9 +4260,32 @@ impl Store {
             .get(name)
             .ok_or_else(|| Error(format!("missing object definition {name}")))
     }
+    fn missile_without_thrust(&self, shell: &str) -> bool {
+        let missile = self.thing(shell).is_ok_and(|t| {
+            t.behaviors
+                .iter()
+                .any(|m| m.module.name == "MissileAIUpdate")
+        });
+        missile
+            && self
+                .ground_locomotor(shell)
+                .is_ok_and(|l| l.thrust.is_none())
+    }
     pub fn load_unit(&mut self, name: &str) -> Result<&ThingTemplate> {
         if !self.templates.contains_key(name) {
-            let template = factory::template(&self.catalog, &self.globals, self.thing(name)?)?;
+            let mut template = factory::template(&self.catalog, &self.globals, self.thing(name)?)?;
+            // MissileAIUpdate shells fly only on a THRUST locomotor here; a set firing
+            // one on another locomotor (a mod's free-falling grenade) is not ported.
+            for set in &mut template.weapon_sets {
+                let shells: Vec<String> = (set.definitions.iter())
+                    .flat_map(|d| d.slots.iter().flatten())
+                    .filter_map(|w| w.projectile.as_ref().map(|p| p.template.clone()))
+                    .collect();
+                if let Some(shell) = shells.iter().find(|s| self.missile_without_thrust(s)) {
+                    set.definitions = None;
+                    set.unported = Some(format!("missile {shell} flies without THRUST"));
+                }
+            }
             self.templates.insert(name.to_owned(), template);
         }
         Ok(&self.templates[name])
