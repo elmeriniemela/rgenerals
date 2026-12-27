@@ -95,7 +95,6 @@ uses each track's MP3 length from its header.
 - Command-button kinds other than those above (boundary notes).
 - Vision changes from crates, and statuses no stock script tests.
 - Cross-map lifetime of the infantry lighting override and of scripted cameras;
-  DisableCameraMovement, the real-zoom projection branch and client camera
-  save/resume.
+  DisableCameraMovement and the real-zoom projection branch.
 - MAP_SWITCH_BORDER keeps the water grid handle and river meshes, and keeps cell
   occupancy instead of releasing it.

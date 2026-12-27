@@ -3471,6 +3471,7 @@ impl Shell {
             map_label: persist::map_leaf(&map).to_owned(),
             campaign: self.campaigns.state(self.challenge_template.clone()),
             mission_map: map,
+            view: None,
         };
         match persist::write_save(
             &self.dir.join("Save"),

@@ -256,6 +256,16 @@ impl Camera {
             self.constrain();
         }
     }
+    /// `View::xfer`'s saved state: the angle and the look-at point.
+    pub fn view_state(&self) -> [f32; 3] {
+        [self.angle(), self.target[0], self.target[2]]
+    }
+    /// `View::xfer`'s load: setAngle, then lookAt of the saved point.
+    pub fn restore_view(&mut self, [angle, x, y]: [f32; 3]) {
+        self.set_angle(angle);
+        self.set_look_at([x, y]);
+        self.constrain();
+    }
     /// `View::getLocation`: the look-at point, angle, pitch and zoom (a bookmark).
     pub fn location(&self) -> Location {
         (self.target, self.yaw, self.elevation, self.zoom)
@@ -722,6 +732,22 @@ mod tests {
         camera.set_height_above_ground(300.0);
         let [x, y] = camera.look_at();
         assert!(x > -200.0 && y < 1300.0 && x == y, "{x} {y}");
+    }
+
+    /// Source-derived View::xfer: a save keeps the angle and look-at point, and
+    /// loading turns and looks there again.
+    #[test]
+    fn saved_view_restores_the_angle_and_look_at() {
+        let mut camera = Camera::looking_at([500.0, 20.0, 500.0], 0.0, 0.6, 300.0);
+        camera.stock([37.5, 0.0, 232.0]);
+        camera.set_angle(0.7);
+        camera.set_look_at([320.0, 410.0]);
+        let saved = camera.view_state();
+        let mut loaded = Camera::looking_at([500.0, 20.0, 500.0], 0.0, 0.6, 300.0);
+        loaded.stock([37.5, 0.0, 232.0]);
+        loaded.restore_view(saved);
+        assert!((loaded.angle() - 0.7).abs() < 1e-6);
+        assert_eq!(loaded.look_at(), [320.0, 410.0]);
     }
 
     /// Synthetic: the particle cull box holds the look-at point, stops at the ground

@@ -259,6 +259,7 @@ impl App<'_> {
             map_label: persist::map_leaf(&persist::scenario_map(&self.source)).to_owned(),
             campaign: self.campaign.clone(),
             mission_map: String::new(),
+            view: Some(self.terrain.camera.view_state()),
         };
         let dir = std::path::Path::new(persist::SAVE_DIR);
         let world = self.player.world.core().save();
@@ -4276,6 +4277,9 @@ impl<'a> Host<'a> {
         self.load_progress(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
         if let Some(world) = saved {
             app.player.load(&world)?;
+            if let Some(view) = persist::read_save_info(&path).ok().and_then(|i| i.view) {
+                app.terrain.camera.restore_view(view);
+            }
             // `latest_session_traces_marks` restores the same save from the session's
             // own copy, which a later save under the same name cannot overwrite.
             let copy = self.export.with_file_name("loaded.sav");

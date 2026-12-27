@@ -74,6 +74,10 @@ pub struct SaveInfo {
     /// loading it starts this map's mission afresh; empty for a normal save.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mission_map: String,
+    /// CHUNK_TacticalView (`View::xfer`): the camera angle and look-at point, which
+    /// loading restores with setAngle and lookAt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<[f32; 3]>,
 }
 /// One AvailableGameInfo.
 #[derive(Clone, Debug, PartialEq)]
