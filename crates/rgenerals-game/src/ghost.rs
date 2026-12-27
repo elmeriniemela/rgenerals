@@ -6,7 +6,9 @@ use rgenerals_sim::shroud::{Shroud, Status as Cell};
 use std::collections::BTreeMap;
 
 /// `ObjectShroudStatus` without the invalid states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Status {
     Clear,
     Partial,
@@ -16,7 +18,7 @@ pub enum Status {
 /// No house color: HOUSECOLOR meshes keep their material (color 0 in the original).
 pub const NO_HOUSE: [f32; 3] = [-1.0; 3];
 /// What a ghost draws: the presentation inputs frozen when its object fogged.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub draws: Vec<crate::terrain::FrozenDraw>,
     pub key: String,
@@ -30,7 +32,7 @@ pub struct Snapshot {
     /// The owner's house color; negative keeps the material.
     pub house: [f32; 3],
 }
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Entry {
     /// `m_everSeenByPlayer`.
     ever_seen: bool,
@@ -40,12 +42,15 @@ struct Entry {
     /// The partition cells the object last touched, for its orphaned ghost.
     cells: Vec<[i32; 2]>,
 }
-#[derive(Debug, Default)]
+/// CHUNK_GhostObject: a save keeps every entry, its snapshots without their posed
+/// vertices.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Memory {
     local: Option<u32>,
     tick: u32,
     entries: BTreeMap<u32, Entry>,
     /// Counts the changes to the set of snapshots, so drawing can skip comparing them.
+    #[serde(skip)]
     revision: u64,
 }
 
@@ -172,6 +177,25 @@ impl Memory {
         if changed {
             self.changed();
         }
+    }
+    /// `W3DGhostObject::xfer`'s load: each saved draw's vertices from `pose` (its
+    /// model's bind pose with the saved meshes hidden); a draw without a model goes.
+    pub fn loaded(
+        mut self,
+        pose: impl Fn(Option<usize>, &[bool]) -> Option<Vec<crate::model::Vertex>>,
+    ) -> Self {
+        for s in self
+            .entries
+            .values_mut()
+            .filter_map(|e| e.snapshot.as_mut())
+        {
+            s.draws.retain_mut(|d| {
+                d.vertices = pose(d.slot, &d.hidden).unwrap_or_default();
+                !d.vertices.is_empty()
+            });
+        }
+        self.changed();
+        self
     }
     /// A revision no other memory has had (a fresh one, with no snapshots, has 0).
     fn changed(&mut self) {

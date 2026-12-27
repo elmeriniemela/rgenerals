@@ -263,7 +263,15 @@ impl App<'_> {
         };
         let dir = std::path::Path::new(persist::SAVE_DIR);
         let world = self.player.world.core().save();
-        match persist::write_save(dir, file.as_deref(), &info, &self.source, &world) {
+        let client = serde_json::json!({ "ghosts": &self.terrain.ghosts });
+        match persist::write_save_with(
+            dir,
+            file.as_deref(),
+            &info,
+            &self.source,
+            &world,
+            Some(&client),
+        ) {
             Ok(_) => self.message("GUI:GameSaveComplete"),
             Err(error) => {
                 eprintln!("Saving the game: {error}");
@@ -4280,6 +4288,11 @@ impl<'a> Host<'a> {
             if let Some(view) = persist::read_save_info(&path).ok().and_then(|i| i.view) {
                 app.terrain.camera.restore_view(view);
             }
+            if let Some(ghosts) = persist::read_save_client(&path)
+                .and_then(|c| serde_json::from_value(c["ghosts"].clone()).ok())
+            {
+                app.terrain.ghosts = app.terrain.loaded_ghosts(ghosts);
+            }
             // `latest_session_traces_marks` restores the same save from the session's
             // own copy, which a later save under the same name cannot overwrite.
             let copy = self.export.with_file_name("loaded.sav");
@@ -7697,6 +7710,16 @@ mod installed_team_preparation {
             player.single_step();
             view.update_actor_poses(&player).unwrap();
             check(&view, &player);
+            // A save keeps the orphaned ghost; loading re-creates its draws in their
+            // models' bind poses at the same places.
+            let saved = serde_json::to_value(&view.ghosts).unwrap();
+            let loaded = view.loaded_ghosts(serde_json::from_value(saved).unwrap());
+            let snapshot = loaded.snapshot(2).expect("the orphan survives a save");
+            assert_eq!(snapshot.draws.len(), frozen.draws.len());
+            for (a, b) in snapshot.draws.iter().zip(&frozen.draws) {
+                assert_eq!((a.slot, a.vertices.len()), (b.slot, b.vertices.len()));
+                assert_eq!(a.instance.position, b.instance.position);
+            }
             player
                 .world
                 .core_mut()

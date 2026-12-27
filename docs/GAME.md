@@ -119,8 +119,9 @@ the initial world.
 takes the setup catalogs from a fresh world built from the same setup. A replay is the
 setup scenario with the recorded command list. The game client keeps saves in
 `artifacts/Save/` (`NNNNNNNN.sav`) through PopupSaveLoad.wnd; campaign saves keep
-CampaignManager's block, and every save keeps CHUNK_TacticalView's camera angle and
-look-at point (`View::xfer`), which loading restores.
+CampaignManager's block. Every save keeps CHUNK_TacticalView's camera angle and
+look-at point (`View::xfer`) and CHUNK_GhostObject's ghosts, each draw's model,
+placement and hidden meshes, re-created in its bind pose (`W3DGhostObject::xfer`).
 
 ## Input path
 

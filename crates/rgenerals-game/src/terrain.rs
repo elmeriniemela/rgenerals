@@ -27,7 +27,9 @@ pub use crate::camera::{Camera, Location};
 /// in a model it does not currently draw.
 pub const PARKED: f32 = -100_000.0;
 #[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize, serde::Deserialize,
+)]
 pub struct Instance {
     pub position: [f32; 3],
     /// View-space matrix columns (game XY/Z mapped to view XZ/Y).
@@ -218,12 +220,17 @@ fn set_tint(instance: &mut Instance, tint: [f32; 3]) {
 fn tint(instance: &Instance) -> [f32; 3] {
     std::array::from_fn(|i| instance.environment[1 + i][3])
 }
-/// W3DRenderObjectSnapshot: immutable posed geometry and module transform.
-#[derive(Debug, Clone)]
+/// W3DRenderObjectSnapshot: immutable posed geometry and module transform. A save
+/// keeps the model, placement and sub-object visibility; loading re-creates the
+/// model in its bind pose (`W3DRenderObjectSnapshot::xfer`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FrozenDraw {
     /// None selects the shared primary model.
     pub slot: Option<usize>,
     pub instance: Instance,
+    /// The hidden meshes.
+    pub hidden: Vec<bool>,
+    #[serde(skip)]
     pub vertices: Vec<crate::model::Vertex>,
 }
 /// Whether `vertices` from `start` on are exactly the frozen draws, then `bind`.
@@ -1517,6 +1524,17 @@ impl View {
             house: self.object_house(player, o),
         })
     }
+    /// A saved ghost memory with each draw re-created in its model's bind pose.
+    pub fn loaded_ghosts(&self, saved: crate::ghost::Memory) -> crate::ghost::Memory {
+        saved.loaded(|slot, hidden| {
+            let mut vertices = match slot {
+                None => self.model_plan.as_ref()?.vertices.clone(),
+                Some(s) => self.static_models.get(s)?.plan.vertices.clone(),
+            };
+            crate::model::apply_visibility(&mut vertices, hidden);
+            Some(vertices)
+        })
+    }
     /// Clone the active render objects, including unlimited sub-object visibility.
     fn capture_draws(
         &self,
@@ -1602,6 +1620,7 @@ impl View {
             crate::model::apply_visibility(&mut vertices, &hidden);
             let p = snapshot.position;
             draws.push(FrozenDraw {
+                hidden,
                 slot: if primary { None } else { slot },
                 instance: Instance {
                     position: [

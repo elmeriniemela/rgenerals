@@ -142,17 +142,33 @@ pub fn write_save(
     scenario: &Value,
     world: &str,
 ) -> Result<PathBuf, String> {
+    write_save_with(dir, file, info, scenario, world, None)
+}
+/// `write_save` with the game client's own blocks (the ghost objects) on a fourth
+/// line.
+pub fn write_save_with(
+    dir: &Path,
+    file: Option<&str>,
+    info: &SaveInfo,
+    scenario: &Value,
+    world: &str,
+    client: Option<&Value>,
+) -> Result<PathBuf, String> {
     let file = match file {
         Some(file) => file.to_owned(),
         None => next_save_name(dir).ok_or("no save file name is free")?,
     };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(file);
-    let text = format!(
+    let mut text = format!(
         "{}\n{}\n{world}\n",
         serde_json::to_string(info).map_err(|e| e.to_string())?,
         serde_json::to_string(scenario).map_err(|e| e.to_string())?,
     );
+    if let Some(client) = client {
+        text += &serde_json::to_string(client).map_err(|e| e.to_string())?;
+        text.push('\n');
+    }
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -170,6 +186,11 @@ pub fn read_save(path: &Path) -> Result<(Value, String), String> {
     };
     let scenario = serde_json::from_str(scenario).map_err(|e| e.to_string())?;
     Ok((scenario, world.to_owned()))
+}
+/// A save's game client blocks (`write_save_with`), if it has them.
+pub fn read_save_client(path: &Path) -> Option<Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(text.lines().nth(3)?).ok()
 }
 /// `iterateSaveFiles` with `addGameToAvailableList`: readable saves, newest first
 /// (an equal date goes after the ones already listed).
