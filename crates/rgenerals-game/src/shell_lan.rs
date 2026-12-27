@@ -522,6 +522,40 @@ impl Shell {
             look.text = Some(String::new());
         }
     }
+    /// `TOOLTIP:LANPlayer` formatted with a player's name, login and machine names
+    /// (the stock "%ls@%ls" shows the first two).
+    fn lan_player_tip(&self, lan: &Lan, name: &str, ip: u32) -> String {
+        let (login, host) = lan.user(ip).unwrap_or_default();
+        let mut tip = scene::bar_label(&self.bar, "TOOLTIP:LANPlayer").to_owned();
+        for arg in [name, login, host] {
+            tip = tip.replacen("%ls", arg, 1).replacen("%s", arg, 1);
+        }
+        tip
+    }
+    /// LanLobbyMenu's and LanGameOptionsMenu's playerTooltip: the lobby list's player
+    /// under the cursor, or a game slot's human (an empty tip for any other slot).
+    pub(super) fn lan_tooltip(&self, prefix: &str, short: &str, w: &Window) -> Option<String> {
+        let s = self.lan.as_ref()?;
+        if prefix == LAN_LOBBY && short == "ListboxPlayers" {
+            let (rows, _, scroll) = self.lobby_rows(short)?;
+            let g = saveload::geometry(&self.bar, w, rows.len());
+            let p = s.lan.players.get(scroll.row_at(&g, self.cursor)?)?;
+            return Some(self.lan_player_tip(&s.lan, &p.name, p.ip));
+        }
+        if prefix != LAN_GAME {
+            return None;
+        }
+        if short.starts_with("ButtonAccept") {
+            return Some(scene::bar_label(&self.bar, "TOOLTIP:GameAcceptance").to_owned());
+        }
+        let i: usize = short.strip_prefix("ComboBoxPlayer")?.parse().ok()?;
+        let slot = s.lan.game()?.slots.get(i)?;
+        Some(if slot.human() {
+            self.lan_player_tip(&s.lan, &slot.name, slot.ip)
+        } else {
+            String::new()
+        })
+    }
     fn lobby_rows(&self, short: &str) -> Option<(Vec<saveload::Row>, Option<usize>, &Scroll)> {
         let s = self.lan.as_ref()?;
         Some(match short {

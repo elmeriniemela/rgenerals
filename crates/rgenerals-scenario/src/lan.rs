@@ -7,12 +7,15 @@
 //! `On*` handlers that change game state, LANGameInfo's `ParseGameOptionsString`,
 //! GameInfo's `GameInfoToAsciiString` and `ParseAsciiStringToGameInfo`, GameSlot's
 //! states and LanGameOptionsMenu's StartPressed and slot handlers. The message
-//! encoding and its UDP delivery are rgenerals's own (D32); serials, login and machine
-//! names, map transfer and the MOTD are not ported.
+//! encoding and its UDP delivery are rgenerals's own (D32); serials and the MOTD are
+//! not ported.
 use serde::{Deserialize, Serialize};
 
 /// GameInfo's MAX_SLOTS.
 pub const MAX_SLOTS: usize = 8;
+/// g_lanLoginNameLength and g_lanHostNameLength: messages carry one character of each.
+const LOGIN_LENGTH: usize = 1;
+const HOST_LENGTH: usize = 1;
 /// LANAPI's `lobbyPort` (UDP).
 pub const LOBBY_PORT: u16 = 8086;
 /// NETWORK_BASE_PORT_NUMBER: each LAN slot's game port.
@@ -725,10 +728,14 @@ pub enum Body {
     },
 }
 
-/// LANMessage: the sender's name and the payload.
+/// LANMessage: the sender's name, login and machine names and the payload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub name: String,
+    #[serde(default)]
+    pub login: String,
+    #[serde(default)]
+    pub host: String,
     pub body: Body,
 }
 impl Message {
@@ -843,11 +850,30 @@ pub struct Lan {
     pub min_players: usize,
     /// GlobalData's default starting cash.
     pub default_cash: u32,
+    /// LANAPI's m_userName and m_hostName (GetUserName, GetComputerName).
+    pub login: String,
+    pub host: String,
+    /// Each sender's login and machine names, from its last message.
+    pub users: std::collections::HashMap<u32, (String, String)>,
 }
 
 impl Lan {
     pub fn new(name: &str, local_ip: u32, limits: Limits) -> Self {
+        // "unknown" when GetUserName or GetComputerName fails.
+        let env = |keys: &[&str]| {
+            keys.iter()
+                .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+                .unwrap_or_else(|| "unknown".into())
+        };
+        let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .map(|h| h.trim().to_owned())
+            .ok()
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| env(&["COMPUTERNAME", "HOSTNAME"]));
         Self {
+            login: env(&["USER", "USERNAME", "LOGNAME"]),
+            host,
+            users: Default::default(),
             name: name.trim().to_owned(),
             local_ip,
             players: vec![],
@@ -906,8 +932,19 @@ impl Lan {
     fn message(&self, body: Body) -> Message {
         Message {
             name: self.name.chars().take(PLAYER_NAME_LENGTH).collect(),
+            // fillInLANMessage cuts both names to their lengths.
+            login: self.login.chars().take(LOGIN_LENGTH).collect(),
+            host: self.host.chars().take(HOST_LENGTH).collect(),
             body,
         }
+    }
+    /// The login and machine names a player's messages carry (LANPlayer's
+    /// getLogin and getHost), the local player's own for the local address.
+    pub fn user(&self, ip: u32) -> Option<(&str, &str)> {
+        if ip == self.local_ip {
+            return Some((&self.login, &self.host));
+        }
+        self.users.get(&ip).map(|(l, h)| (l.as_str(), h.as_str()))
     }
     /// sendMessage: to one address, to each other human of a direct-connect game, or
     /// broadcast.
@@ -1457,6 +1494,8 @@ impl Lan {
         if sender == self.local_ip {
             return;
         }
+        self.users
+            .insert(sender, (message.login.clone(), message.host.clone()));
         match message.body.clone() {
             Body::RequestLocations => self.handle_request_locations(&message, sender),
             Body::GameAnnounce {
@@ -2388,6 +2427,13 @@ mod tests {
         lans[1].request_locations();
         deliver(&mut lans);
         assert_eq!(lans[0].players.len(), 2, "lobby announces");
+        // fillInLANMessage: a message carries one character of the login and host.
+        lans[1].login = "bob".into();
+        lans[1].host = "box".into();
+        lans[1].request_locations();
+        deliver(&mut lans);
+        assert_eq!(lans[0].user(2), Some(("b", "b")));
+        assert_eq!(lans[1].user(2), Some(("bob", "box")));
         lans[0].request_game_create("", false);
         assert!(lans[0].am_i_host());
         let host = lans[0].game().unwrap();

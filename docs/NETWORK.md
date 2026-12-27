@@ -35,6 +35,9 @@ later. Quit drops the local slot everywhere.
 `lan::Lan` is one client's LANAPI: lobby and game announcements, create, join, the
 host-checked options string (`GameInfoToAsciiString`), accept and the 5-second start
 countdown, map availability and transfers, and LanGameOptionsMenu's slot rules.
+Messages carry the sender's login and machine names cut to one character each
+(g_lanLoginNameLength and g_lanHostNameLength), which the lobby's and game options'
+player tooltips show (`TOOLTIP:LANPlayer`).
 
 ## Desync check
 
@@ -54,8 +57,9 @@ peer over one UDP socket rather than through the packet router.
 - Several game clients on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8) and their own working
   directory.
-- The LAN lobby ports no serial or login checks, machine names, MOTD or the host's
-  ping display.
+- The LAN lobby ports no serial or login checks, MOTD or the host's ping display; a
+  game slot's login and machine names come from its player's last message, not the
+  options string.
 - No packet-router relaying of ordinary traffic, frame resend requests, Targa
   compression in file transfers or NAT traversal.
 - The two-process check runs one build; different build profiles rely on D37.

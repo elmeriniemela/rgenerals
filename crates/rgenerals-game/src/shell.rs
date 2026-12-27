@@ -4067,7 +4067,22 @@ impl Shell {
             };
             let w = &self.bar.windows[i];
             let short = w.name.strip_prefix(prefix).unwrap_or_default();
+            if let Some(tip) = self.lan_tooltip(prefix, short, w) {
+                return (!tip.is_empty()).then(|| scene::CursorTip::new(tip));
+            }
             let text = match (canonical(prefix), short) {
+                (LOBBY, s) if s.starts_with("ComboBoxPlayerTemplate") => {
+                    // playerTemplateComboBoxTooltip: the chosen army's tooltip (none
+                    // for an observer).
+                    let i: usize = s
+                        .trim_start_matches("ComboBoxPlayerTemplate")
+                        .parse()
+                        .ok()?;
+                    match self.slots.get(i)?.template {
+                        t if t < -1 => String::new(),
+                        t => self.army_tooltip(t),
+                    }
+                }
                 (LOBBY | SELECT, s) if s.starts_with("ButtonMapStartPosition") => {
                     // positionStartSpots: the taking slot's number, else any start.
                     let i: i32 = s
@@ -6404,6 +6419,11 @@ mod tests {
             (label(&shell, "TOOLTIP:BioStrategyLong_Random"), Some(0))
         );
         shell.key(true, false, false, None);
+        // playerTemplateComboBoxTooltip: the closed box shows the chosen army's.
+        hover(&mut shell, &format!("{LOBBY}ComboBoxPlayerTemplate0"));
+        let chosen = shell.army_tooltip(shell.slots[0].template);
+        assert!(!chosen.is_empty());
+        assert_eq!(shell.tooltip().unwrap().text, chosen);
         click(&mut shell, &format!("{LOBBY}ButtonBack"));
         run(&mut shell, 3);
         assert_eq!(shell.screen, Screen::Main);
