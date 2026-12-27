@@ -114,8 +114,9 @@ maximum pathfind extents and line of sight; a schema-2 `terrain` names `map` and
 
 - View-frustum culling of props and shared-instance models, the terrain's view-window
   culling, non-mesh HLOD bounding subobjects (draw cost only).
-- Skipping hidden drawables in tree sway; logic-side topple forces
-  (`W3D_TOPPLE_OPTIONS`) and HLOD bone Z offsets under non-unit Scale. Trees draw in
+- Skipping hidden drawables in tree sway; topple options other than
+  W3D_TOPPLE_OPTIONS_NONE (crushers, the only caller of the buffer's
+  `applyTopplingForce`, pass none) and HLOD bone Z offsets under non-unit Scale. Trees draw in
   map order, as the original's compiled-out `W3DTreeBuffer::sort` leaves them.
 - Dynamically lit road retessellation (compiled out) and road view culling.
 - Track-mark culling; the MakeTrackMarks toggle exists only as the debug-build
