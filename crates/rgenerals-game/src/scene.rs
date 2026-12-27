@@ -3514,6 +3514,11 @@ pub struct CameoFlash {
     seen: usize,
 }
 impl CameoFlash {
+    /// A loaded game's earlier CAMEO_FLASH requests stay taken.
+    pub fn skip(&mut self, core: &rgenerals_sim::objects::World) {
+        *self = Self::default();
+        self.seen = core.script_engine().map_or(0, |e| e.cameo_flashes.len());
+    }
     /// One client frame: new requests set their buttons' counts; every tenth
     /// frame each shown button with a count steps it, an even count turning the
     /// flash on and an odd one off.

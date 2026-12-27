@@ -265,7 +265,7 @@ impl App<'_> {
         let world = self.player.world.core().save();
         let client = serde_json::json!({
             "ghosts": &self.terrain.ghosts,
-            "trees": &self.terrain.forest.trees,
+            "trees": &self.player.forest.trees,
             "radar": &self.triggers.radar,
         });
         match persist::write_save_with(
@@ -772,6 +772,23 @@ impl App<'_> {
         };
         eprintln!("{line}");
         self.log.line(&self.player, &line);
+    }
+    /// A loaded save: the scripts' earlier speech, sounds, volume overrides,
+    /// background-sound suspends, removals and camera requests stay handled; the
+    /// original saves no audio state and only the view's angle and position.
+    fn skip_script_history(&mut self) {
+        let core = self.player.world.core();
+        self.script_camera.skip_to(core);
+        let Some(engine) = core.script_engine() else {
+            return;
+        };
+        self.speech = engine.speech.len();
+        self.script_sounds = engine.sounds.len();
+        self.script_sounds_at = engine.sounds_at.len();
+        self.script_sounds_named = engine.sounds_named.len();
+        self.audio_removals = engine.audio_removals.len();
+        self.volume_overrides = engine.volume_overrides.len();
+        self.sound_suspends = engine.sound_suspends.len();
     }
     /// The audio frame (presentation only): the logic frames' sounds, the scripts'
     /// music, then the manager's update with the tactical view's microphone.
@@ -4297,12 +4314,13 @@ impl<'a> Host<'a> {
                 app.terrain.ghosts = app.terrain.loaded_ghosts(ghosts);
             }
             if let Ok(trees) = serde_json::from_value(client["trees"].clone()) {
-                app.terrain.forest.load_trees(trees);
+                app.player.forest.load_trees(trees);
             }
             if let Some(particles) = &mut app.player.particles {
                 particles.restore_damage = true;
             }
             app.triggers.loaded = true;
+            app.skip_script_history();
             if let Ok(radar) = serde_json::from_value(client["radar"].clone()) {
                 app.triggers.radar = radar;
             }

@@ -143,6 +143,8 @@ pub struct InGameUi {
     pub pause_request: bool,
     /// The script engine's InGameUI requests already handled.
     requests: usize,
+    /// A loaded save's script-hidden superweapon timers, by object, until registered.
+    loaded_hidden: std::collections::HashMap<u32, bool>,
     /// Display's `m_cinematicText`, font and `m_cinematicTextFrames`.
     pub cinematic: Option<CinematicText>,
     /// Each drawable's ICON_EMOTICON: its Anim2D, creation frame and
@@ -300,8 +302,17 @@ impl InGameUi {
     pub fn tooltips_disabled(&self, frame: u32) -> bool {
         self.caption.as_ref().is_some_and(|c| frame < c.lifetime)
     }
-    /// A loaded game's earlier script requests stay handled.
+    /// A loaded game's earlier script requests stay handled; the superweapon timers
+    /// keep the m_hiddenByScript the save held (InGameUI::xfer).
     pub fn skip_requests(&mut self, core: &World) {
+        self.loaded_hidden.clear();
+        if let Some(engine) = core.script_engine() {
+            for (_, request) in &engine.ui {
+                if let UiRequest::SuperweaponHidden { object, hidden } = request {
+                    self.loaded_hidden.insert(*object, *hidden);
+                }
+            }
+        }
         self.requests = core.script_engine().map_or(0, |e| e.ui.len());
     }
     /// `militarySubtitle`: replaces any caption; an empty text or a duration under one
@@ -798,7 +809,11 @@ impl InGameUi {
                     power: power.to_owned(),
                     id: o.actor.id,
                     hidden: core.special_power_locked(o.actor.player, power),
-                    script_hidden: false,
+                    script_hidden: self
+                        .loaded_hidden
+                        .get(&o.actor.id)
+                        .copied()
+                        .unwrap_or(false),
                     timestamp: -1,
                     ready: false,
                     bold: false,

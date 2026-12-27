@@ -489,6 +489,12 @@ pub struct State {
     pub slave: Option<(u32, String)>,
 }
 impl State {
+    /// A loaded game: the earlier camera requests stay handled (View::xfer keeps
+    /// only the angle and position; paths, locks and filters in progress end).
+    pub fn skip_to(&mut self, core: &rgenerals_sim::objects::World) {
+        self.handled = core.script_engine().map_or(0, |e| e.camera.len());
+        self.tick = core.steps();
+    }
     /// `W3DView::isCameraMovementFinished`: no path, rotation, pitch or zoom runs.
     pub fn movement_finished(&self) -> bool {
         self.path.is_none()
@@ -2092,6 +2098,13 @@ mod tests {
         frame(&mut batched, &core, &mut batched_camera, None);
         assert_eq!(batched_camera.location(), before);
         assert_eq!(batched.handled, core.script_engine().unwrap().camera.len());
+        // A loaded save neither replays the rotations nor moves the restored view.
+        let mut loaded_camera = camera();
+        let mut loaded = State::default();
+        loaded.skip_to(&core);
+        let angle = loaded_camera.angle();
+        assert!(!frame(&mut loaded, &core, &mut loaded_camera, None));
+        assert_eq!(loaded_camera.angle(), angle);
     }
 
     /// Source-derived ParabolicEase: no easing is linear; easing starts and ends slow.

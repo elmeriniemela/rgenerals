@@ -319,6 +319,8 @@ impl Playback {
         self.tracks.reset();
         self.sway.reset();
         self.tints.reset();
+        self.tints.skip_flashes(self.world.core());
+        self.cameo_flash.skip(self.world.core());
         self.stealth.reset();
         self.terrain_decals.reset();
         self.flashes.clear();

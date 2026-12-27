@@ -358,6 +358,10 @@ impl Tints {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+    /// A loaded game's earlier flash requests stay taken.
+    pub fn skip_flashes(&mut self, core: &rgenerals_sim::objects::World) {
+        self.2 = core.script_engine().map_or(0, |e| e.flashes.len());
+    }
 }
 /// `Object::getIndicatorColor`: a script's custom color, else the house color of the
 /// owner as the local player sees it (GarrisonContain's `setIndicatorColor` with
