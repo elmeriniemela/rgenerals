@@ -274,6 +274,36 @@ impl Binding {
     fn metrics(&self, track: &Track) -> Option<Metrics> {
         self.metrics.get(self.clip(track)?).copied()
     }
+    /// `W3DModelDraw::xfer` on save: each drawable's animation progress as a fraction of
+    /// its last frame, outside transition states.
+    pub fn animation_fractions(&self) -> Vec<(u32, f32)> {
+        self.tracks
+            .iter()
+            .filter(|t| {
+                t.current
+                    .is_some_and(|c| c < self.draw.condition_models.len())
+            })
+            .filter_map(|t| {
+                let m = self.metrics(t)?;
+                Some((t.id, t.frame / m.frames.saturating_sub(1).max(1) as f32))
+            })
+            .collect()
+    }
+    /// `W3DModelDraw::xfer` on load: the saved fraction of whatever animation the
+    /// loaded state plays, keeping its mode.
+    pub fn restore_fractions(&mut self, saved: &std::collections::HashMap<u32, f32>) {
+        let metrics: Vec<_> = self.tracks.iter().map(|t| self.metrics(t)).collect();
+        for (t, m) in self.tracks.iter_mut().zip(metrics) {
+            let (Some(&fraction), Some(m)) = (saved.get(&t.id), m) else {
+                continue;
+            };
+            let last = m.frames.saturating_sub(1) as f32;
+            t.frame = (fraction * last).clamp(0.0, last);
+            t.complete = (t.mode == "ONCE" && t.frame >= last)
+                || (t.mode == "ONCE_BACKWARDS" && t.frame <= 0.0);
+            t.revision = t.revision.wrapping_add(1);
+        }
+    }
     fn flag(&self, state: usize, flag: &str) -> bool {
         self.states[state].animation_flags.iter().any(|f| f == flag)
     }
@@ -1390,6 +1420,20 @@ mod tests {
                 assert_eq!(t.frame, frame, "{mode}");
             }
         }
+        // W3DModelDraw::xfer: a load restores a finished ONCE animation's last frame.
+        let mut b = binding(vec![state(&[], "test.anim", "ONCE")], vec![]);
+        let mut t = Track::new(1);
+        for _ in 0..6 {
+            b.step_track(&mut t, &[], 0.0);
+        }
+        b.tracks.push(t);
+        let saved = b.animation_fractions();
+        assert_eq!(saved, [(1, 1.0)]);
+        let mut fresh = Track::new(1);
+        b.step_track(&mut fresh, &[], 0.0);
+        b.tracks = vec![fresh];
+        b.restore_fractions(&saved.into_iter().collect());
+        assert_eq!((b.tracks[0].frame, b.tracks[0].complete), (4.0, true));
         let mut s = state(&[], "test.anim", "LOOP");
         s.speed_factor = [20.0; 2];
         let b = binding(vec![s], vec![]);

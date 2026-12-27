@@ -123,7 +123,8 @@ CampaignManager's block. Every save keeps CHUNK_TacticalView's camera angle and
 look-at point (`View::xfer`), CHUNK_GhostObject's ghosts, each draw's model,
 placement and hidden meshes, re-created in its bind pose (`W3DGhostObject::xfer`), and
 the tree buffer's toppled, sinking and removed trees (`W3DTreeBuffer::xfer`) and
-CHUNK_Radar's events (Space still looks at the last one). The scripts' earlier speech,
+CHUNK_Radar's events (Space still looks at the last one) and each drawable's animation
+progress outside transitions (`W3DModelDraw::xfer`'s fraction of the last frame). The scripts' earlier speech,
 sounds, captions, flashes and camera moves are not played again, and script-hidden
 superweapon timers stay hidden. Loading announces nothing:
 veterans, disabled structures and ready superweapons count as already seen

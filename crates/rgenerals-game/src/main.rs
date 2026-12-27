@@ -267,6 +267,9 @@ impl App<'_> {
             "ghosts": &self.terrain.ghosts,
             "trees": &self.player.forest.trees,
             "radar": &self.triggers.radar,
+            "animations": self.player.model_states.iter()
+                .map(|(unit, b)| (unit, b.animation_fractions()))
+                .collect::<Vec<_>>(),
         });
         match persist::write_save_with(
             dir,
@@ -4320,6 +4323,18 @@ impl<'a> Host<'a> {
                 particles.restore_damage = true;
             }
             app.triggers.loaded = true;
+            if let Ok(saved) = serde_json::from_value::<Vec<(String, Vec<(u32, f32)>)>>(
+                client["animations"].clone(),
+            ) {
+                // The same setup binds the same units in the same order.
+                for ((unit, binding), (saved_unit, fractions)) in
+                    app.player.model_states.iter_mut().zip(saved)
+                {
+                    if *unit == saved_unit {
+                        binding.restore_fractions(&fractions.into_iter().collect());
+                    }
+                }
+            }
             app.skip_script_history();
             if let Ok(radar) = serde_json::from_value(client["radar"].clone()) {
                 app.triggers.radar = radar;
