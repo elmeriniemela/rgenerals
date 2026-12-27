@@ -3225,11 +3225,15 @@ impl Store {
     fn default_model(&self, name: &str) -> Result<Option<String>> {
         let thing = self.thing(name)?;
         Ok(thing.draws.iter().find_map(|m| {
+            // The first Model entry; a model named NONE is no model.
             let model = |fields: &[rgenerals_assets::data::Entry]| {
-                fields.iter().find_map(|f| match (&f.token[..], &f.value) {
-                    ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
-                    _ => None,
-                })
+                fields
+                    .iter()
+                    .find_map(|f| match (&f.token[..], &f.value) {
+                        ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+                        _ => None,
+                    })
+                    .filter(|m| !m.eq_ignore_ascii_case("none"))
             };
             m.module
                 .fields
@@ -4266,10 +4270,17 @@ impl Store {
                 .iter()
                 .any(|m| m.module.name == "MissileAIUpdate")
         });
+        // An inert locomotor applies no force, so physics alone flies the shell.
+        let inert = |l: &rgenerals_sim::locomotor::Definition| {
+            [l.speed, l.acceleration, l.braking, l.turn_rate]
+                .iter()
+                .all(|v| *v == 0.0)
+                && l.air.as_ref().is_none_or(|a| a.lift == 0.0)
+        };
         missile
             && self
                 .ground_locomotor(shell)
-                .is_ok_and(|l| l.thrust.is_none())
+                .is_ok_and(|l| l.thrust.is_none() && !inert(&l))
     }
     pub fn load_unit(&mut self, name: &str) -> Result<&ThingTemplate> {
         if !self.templates.contains_key(name) {
@@ -5307,6 +5318,7 @@ fn logic_states(thing: &rgenerals_assets::data::ThingTemplate) -> Vec<(Vec<Strin
 }
 
 /// A condition state's own `Model`.
+/// The state's Model; W3DModelDraw's parseConditionState clears a model named NONE.
 fn state_model(fields: &[Entry]) -> Option<String> {
     fields
         .iter()
@@ -5315,6 +5327,7 @@ fn state_model(fields: &[Entry]) -> Option<String> {
             ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
             _ => None,
         })
+        .filter(|m| !m.eq_ignore_ascii_case("none"))
 }
 
 /// validateCachedBones poses the state's first animation (m_animations holds

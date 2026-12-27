@@ -136,7 +136,11 @@ impl Registry {
                 .teams
                 .get(p.default_team)
                 .ok_or_else(|| format!("player {} has no default team", p.name))?;
-            if t.owner != p.id || !t.singleton || t.name != format!("team{}", p.name) {
+            // A map's duplicate side (a mod's shell map) shares the default team of the
+            // first player of its name, which TeamFactory gave the team.
+            let first = self.players[..i].iter().find(|q| q.name == p.name);
+            let owner = first.map_or(p.id, |q| q.id);
+            if t.owner != owner || !t.singleton || t.name != format!("team{}", p.name) {
                 return Err(format!("invalid default team for player {}", p.name));
             }
         }

@@ -74,14 +74,16 @@ impl World {
         let index = self.index(id).unwrap();
         let data = self.missile_data(index).expect("missile module");
         let position = self.objects[index].as_ref().unwrap().position;
-        // AIUpdateInterface's constructor chose the THRUST locomotor.
-        let locomotor = self.retained.missile_locomotors
-            [self.objects[index].as_ref().unwrap().template]
-            .clone()
-            .expect("validated missile locomotor");
-        let locomotor = crate::locomotor::Locomotor::new(locomotor, &mut self.random.logic)
-            .expect("validated missile locomotor");
-        self.locomotors.insert(id, locomotor);
+        // AIUpdateInterface's constructor chose the THRUST locomotor. A shell on an
+        // inert locomotor (no speed, acceleration, braking, turn or lift) has none: only
+        // its launch velocity and physics move it.
+        if let Some(locomotor) =
+            self.retained.missile_locomotors[self.objects[index].as_ref().unwrap().template].clone()
+        {
+            let locomotor = crate::locomotor::Locomotor::new(locomotor, &mut self.random.logic)
+                .expect("validated missile locomotor");
+            self.locomotors.insert(id, locomotor);
+        }
         let mut missile = Missile::new(data.clone(), now, [0.0; 3]);
         missile.launcher = launcher;
         missile.weapon = Some(blast.weapon.clone());
@@ -133,7 +135,10 @@ impl World {
                 )
                 .expect("bounded launch force");
         }
-        let yaw = self.locomotors.get_mut(&id).unwrap().set_heading(dir);
+        let yaw = match self.locomotors.get_mut(&id) {
+            Some(l) => l.set_heading(dir),
+            None => thrust::oriented(dir).1,
+        };
         self.set_orientation(id, yaw).expect("launch orientation");
         missile.switch_to(State::Launch, now);
         missile.tracking = false;
@@ -799,7 +804,9 @@ impl World {
             None
         };
         let damaged = self.movement_damaged(id);
-        let locomotor = self.locomotors.get_mut(&id).unwrap();
+        let Some(locomotor) = self.locomotors.get_mut(&id) else {
+            return;
+        };
         let (_, physics) = self.physics.get_mut(&id).unwrap();
         let result = match command {
             Some((goal, path_distance, desired)) => {

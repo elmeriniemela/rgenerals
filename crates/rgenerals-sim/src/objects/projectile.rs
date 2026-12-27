@@ -175,9 +175,8 @@ impl World {
                 let missile = modules
                     .iter()
                     .any(|m| matches!(m.data, ModuleData::Missile { .. }));
-                if !(dumb || missile && specs[shell].missile_locomotor.is_some())
-                    || self.retained.physics_defs[shell].is_none()
-                {
+                // A missile without a THRUST locomotor flies on physics alone.
+                if !(dumb || missile) || self.retained.physics_defs[shell].is_none() {
                     return Err(format!("{} is not a flying projectile", weapon.template));
                 }
                 let launch = if slot == 0 {
