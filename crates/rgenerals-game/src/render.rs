@@ -1046,7 +1046,8 @@ impl Renderer {
             .filter(|t| t.usage().contains(wgpu::TextureUsages::COPY_SRC))
             .map(|t| {
                 let (width, height) = (t.width(), t.height());
-                let row = (width * 4).div_ceil(256) * 256;
+                let texel = t.format().block_copy_size(None).unwrap_or(4);
+                let row = (width * texel).div_ceil(256) * 256;
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("screenshot"),
                     size: u64::from(row * height),
@@ -1075,20 +1076,14 @@ impl Renderer {
         if let Some((buffer, width, height, row)) = capture {
             buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-            let bgra = matches!(
-                self.config.format,
-                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-            );
+            let format = self.config.format;
+            let texel = format.block_copy_size(None).unwrap_or(4);
             let data = buffer.slice(..).get_mapped_range();
             let mut rgb = Vec::with_capacity((width * height * 3) as usize);
             for y in 0..height {
-                let line = &data[(y * row) as usize..][..(width * 4) as usize];
-                for p in line.chunks(4) {
-                    if bgra {
-                        rgb.extend([p[2], p[1], p[0]]);
-                    } else {
-                        rgb.extend([p[0], p[1], p[2]]);
-                    }
+                let line = &data[(y * row) as usize..][..(width * texel) as usize];
+                for p in line.chunks(texel as usize) {
+                    rgb.extend(texel_rgb(format, p));
                 }
             }
             drop(data);
@@ -1109,6 +1104,33 @@ impl Renderer {
         self.laps.lap("present");
         Ok(true)
     }
+}
+
+/// One captured surface texel as 8-bit RGB: the 8-bit RGBA and BGRA orders, the
+/// packed 10-bit `Rgb10a2Unorm` (red in the low bits) and half-float `Rgba16Float`
+/// that a window surface may use.
+fn texel_rgb(format: wgpu::TextureFormat, p: &[u8]) -> [u8; 3] {
+    use wgpu::TextureFormat as F;
+    let unit = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    match format {
+        F::Bgra8Unorm | F::Bgra8UnormSrgb => [p[2], p[1], p[0]],
+        F::Rgb10a2Unorm => {
+            let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+            [0, 10, 20].map(|shift| ((v >> shift & 1023) >> 2) as u8)
+        }
+        F::Rgba16Float => [0, 2, 4].map(|i| unit(half(u16::from_le_bytes([p[i], p[i + 1]])))),
+        _ => [p[0], p[1], p[2]],
+    }
+}
+/// An IEEE half-precision float.
+fn half(h: u16) -> f32 {
+    let (sign, exponent, mantissa) = (h >> 15, i32::from(h >> 10 & 31), f32::from(h & 1023));
+    let magnitude = match exponent {
+        0 => mantissa * 2f32.powi(-24),
+        31 => f32::INFINITY,
+        e => (1.0 + mantissa / 1024.0) * 2f32.powi(e - 15),
+    };
+    if sign == 1 { -magnitude } else { magnitude }
 }
 
 fn upload_art(
@@ -1181,6 +1203,25 @@ fn upload_rgba(
 
 #[cfg(test)]
 mod tests {
+    /// Synthetic: an F12 capture decodes each surface format's texels to the same
+    /// orange, where reading a packed 10-bit texel as RGBA8 scrambled the colors.
+    #[test]
+    fn screenshot_texels_decode_every_surface_format() {
+        use wgpu::TextureFormat as F;
+        let orange = [255, 128, 0];
+        assert_eq!(super::texel_rgb(F::Rgba8Unorm, &[255, 128, 0, 255]), orange);
+        assert_eq!(super::texel_rgb(F::Bgra8Unorm, &[0, 128, 255, 255]), orange);
+        let packed: u32 = 1023 | 513 << 10 | 3 << 30;
+        assert_eq!(
+            super::texel_rgb(F::Rgb10a2Unorm, &packed.to_le_bytes()),
+            orange
+        );
+        // Half floats 1.0, 0.5, 0.0 and alpha 1.0.
+        let half = [0x3c00u16, 0x3800, 0, 0x3c00]
+            .map(u16::to_le_bytes)
+            .concat();
+        assert_eq!(super::texel_rgb(F::Rgba16Float, &half), orange);
+    }
     /// Synthetic: clipped text keeps only the glyph parts inside the extent, with
     /// their texture coordinates cut to match.
     #[test]
