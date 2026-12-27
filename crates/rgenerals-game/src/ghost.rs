@@ -1,7 +1,7 @@
 //! The local player's ghost objects (`W3DGhostObject` and
 //! `PartitionData::getShroudedStatus`): a fogged structure the player has seen keeps
 //! drawing as it was when it fogged, even after it is gone. See docs/GAME.md#playing.
-use rgenerals_sim::objects::{MAP_PLAYER_BASE, Object, World};
+use rgenerals_sim::objects::{Object, World};
 use rgenerals_sim::shroud::{Shroud, Status as Cell};
 use std::collections::BTreeMap;
 
@@ -157,7 +157,10 @@ impl Memory {
                 continue;
             };
             let e = self.entries.entry(id).or_default();
-            let neutral = o.actor.player >= MAP_PLAYER_BASE;
+            // The local player's relationship to it: a mission's enemy map side is
+            // not neutral, so its unseen base stays hidden under the fog.
+            let neutral = core.player_relationship(local, o.actor.player)
+                == rgenerals_sim::players::Relationship::Neutral;
             let mine = core.templates()[o.template].is_kind_of("MINE");
             changed |= e.observe(cell_status(shroud, local, &cells), neutral, mine, || {
                 snapshot(o)

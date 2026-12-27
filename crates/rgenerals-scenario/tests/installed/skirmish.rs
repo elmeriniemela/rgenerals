@@ -980,6 +980,36 @@ maps/md_usa05/md_usa05.map
 maps/training01/training01.map
 ";
 
+/// Source-derived SpawnBehavior::shouldTryToSpawn: only the neutral player's spawners
+/// wait. The Toxin General's challenge places its Stinger Sites for the AIOpponent
+/// map side, and each fills with its three soldiers.
+#[test]
+fn a_challenge_opponents_stinger_sites_fill_with_soldiers() {
+    let Some(vfs) = vfs() else { return };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 120,
+        "terrain": {"map": "maps/gc_chemgeneral/gc_chemgeneral.map", "active_boundary": 0},
+        "challenge": {"template": "FactionAmericaAirForceGeneral"},
+        "map_objects": true, "map_sides": true, "objects": [], "messages": [],
+    });
+    let mut world = rgenerals_scenario::load_value(vfs, scenario)
+        .unwrap()
+        .initial;
+    for _ in 0..120 {
+        world.step(|_| {});
+    }
+    let core = world.core();
+    let count = |name: &str| {
+        core.objects()
+            .filter(|o| core.templates()[o.template].name == name)
+            .count()
+    };
+    let sites = count("Chem_GLAStingerSite");
+    assert!(sites > 0);
+    assert_eq!(count("Chem_GLAInfantryStingerSoldier"), 3 * sites);
+}
+
 /// Source-derived Player::friend_applyDifficultyBonusesForObject in a single-player
 /// game: on Easy the human's objects gain HumanSoloPlayerHealthBonus_Easy (150%,
 /// ratio kept) and SOLO_HUMAN_EASY, the computer's SOLO_AI_EASY (80% rate of fire).

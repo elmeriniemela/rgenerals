@@ -78,14 +78,8 @@ impl World {
             return SLEEP_NONE;
         }
         let (id, player) = (o.actor.id, o.actor.player);
-        let neutral = self
-            .players
-            .as_ref()
-            .map_or(player >= MAP_PLAYER_BASE, |r| {
-                r.player(player)
-                    .is_none_or(|p| p.name.is_empty() || p.name == "PlyrCivilian")
-            });
-        if neutral {
+        // shouldTryToSpawn: not while neutral controlled.
+        if self.neutral_controlled(player) {
             return SLEEP_NONE;
         }
         let Some(spec) = self
@@ -179,7 +173,8 @@ impl World {
         let id = o.actor.id;
         let produced = o.producer != 0;
         let under_construction = self.under_construction_site(id);
-        let neutral = o.actor.player >= MAP_PLAYER_BASE;
+        // shouldTryToSpawn: not while neutral controlled (a mission's map sides spawn).
+        let neutral = self.neutral_controlled(o.actor.player);
         let o = self.objects[index].as_mut().unwrap();
         let state = o.spawn_states.entry(slot).or_default();
         if !state.inited {

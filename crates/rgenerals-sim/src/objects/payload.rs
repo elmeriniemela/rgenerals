@@ -1141,9 +1141,17 @@ impl World {
             self.objects[index].as_mut().unwrap().next_ocl += 1;
             return SLEEP_NONE;
         }
-        // A FactionTriggered pad waits for a playable controller and restarts its
-        // timer whenever control passes to another one.
-        let playable = player < MAP_PLAYER_BASE;
+        // A FactionTriggered pad waits for a playable controller (isPlayableSide: a
+        // mission's playable map side counts) and restarts its timer whenever control
+        // passes to another one.
+        let playable = if player < MAP_PLAYER_BASE {
+            self.playable_side(player)
+        } else {
+            self.players
+                .as_ref()
+                .and_then(|r| r.player(player))
+                .is_some_and(|p| p.playable)
+        };
         if faction.is_some() {
             let current = o.ocl_faction;
             let restart = playable && current != Some(player);

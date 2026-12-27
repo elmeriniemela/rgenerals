@@ -39,7 +39,7 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, position, angle, template) =
             (o.actor.id, o.actor.player, o.position, o.angle, o.template);
-        if player >= MAP_PLAYER_BASE
+        if self.neutral_controlled(player)
             || self.dead_players.contains(&player)
             || self.under_construction_site(id)
         {
