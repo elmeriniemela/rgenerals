@@ -1,7 +1,7 @@
 //! Player and Team records as a skirmish start builds them (PlayerList::newGame,
 //! Player::initFromDict, TeamFactory::initFromSides). The host derives them from the
 //! map sides, the lobby slots and the skirmish script file; the world places every
-//! object in a team. Team behavior (activation, scripts, production) is not ported.
+//! object in a team; team behavior lives in `objects::teams`.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

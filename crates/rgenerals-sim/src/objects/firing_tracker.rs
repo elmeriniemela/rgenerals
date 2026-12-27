@@ -3,7 +3,7 @@
 //! (`ContinuousFireOne`, then `ContinuousFireTwo`) raise the CONTINUOUS_FIRE_MEAN and
 //! then CONTINUOUS_FIRE_FAST weapon bonus; a pause longer than `ContinuousFireCoast`
 //! past the next possible shot spins it down through CONTINUOUS_FIRE_SLOW for a second.
-//! The looping fire sound is client side and not ported.
+//! The looping fire sound is client side (the game client's sounds).
 use super::*;
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 
