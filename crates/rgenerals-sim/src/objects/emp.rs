@@ -67,12 +67,50 @@ impl World {
     /// `Object::setDisabledUntil(DISABLED_EMP)`: the first disabling edge takes a
     /// power plant's production away and ends spy vision (`onDisabledEdge`).
     pub(super) fn set_emp_until(&mut self, index: usize, frame: u32) {
+        if frame > self.tick {
+            self.power_disable_sound(index, PowerDisable::Emp, true);
+        }
         let o = self.objects[index].as_mut().unwrap();
         let changed = o.emp_until != frame;
         o.emp_until = frame;
         self.sync_disabled_edge(index);
         if changed {
             self.disable_dependents(index, true, |w, i| w.set_emp_until(i, frame));
+        }
+    }
+    /// `setDisabledUntil` and `clearDisabled` for UNDERPOWERED, EMP, SUBDUED and
+    /// HACKED: MiscAudio's BuildingDisabled or VehicleDisabled when none of those four
+    /// held yet, and BuildingReenabled or VehicleReenabled when the last one clears.
+    /// Call before the change.
+    pub(super) fn power_disable_sound(
+        &mut self,
+        index: usize,
+        kind: PowerDisable,
+        disabling: bool,
+    ) {
+        let o = self.objects[index].as_ref().unwrap();
+        let active = [o.underpowered, o.emp_until != 0, o.subdued, o.hacked];
+        let k = kind as usize;
+        let play = if disabling {
+            !active.contains(&true)
+        } else {
+            active[k] && (0..4).all(|j| j == k || !active[j])
+        };
+        let t = &self.templates[o.template];
+        let field = match (
+            t.is_kind_of("STRUCTURE"),
+            t.is_kind_of("VEHICLE"),
+            disabling,
+        ) {
+            (true, _, true) => "BuildingDisabled",
+            (true, _, false) => "BuildingReenabled",
+            (false, true, true) => "VehicleDisabled",
+            (false, true, false) => "VehicleReenabled",
+            _ => return,
+        };
+        if play {
+            let (id, position) = (o.actor.id, o.position);
+            self.sound(id, SoundSource::Misc(field), Some(position), None);
         }
     }
     /// `Object::setDisabledUntil`'s new-frame edge: the contain's rider
@@ -280,4 +318,13 @@ impl World {
             emitters,
         });
     }
+}
+
+/// The disabled types with MiscAudio's disabled and re-enabled sounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PowerDisable {
+    Underpowered,
+    Emp,
+    Subdued,
+    Hacked,
 }

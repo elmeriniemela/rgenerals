@@ -410,6 +410,10 @@ impl World {
                     self.missile_jammed(id);
                 }
             } else {
+                if now != was {
+                    self.power_disable_sound(j, super::emp::PowerDisable::Subdued, now);
+                }
+                let o = self.objects[j].as_mut().unwrap();
                 o.subdued = now;
                 let id = o.actor.id;
                 self.sync_disabled_edge(j);
@@ -467,7 +471,12 @@ impl World {
                 o.subdual_countdown = rate;
                 o.subdual_damage -= amount;
                 let was = o.subdued;
-                o.subdued = !projectile && o.max_health <= o.subdual_damage;
+                let subdued = !projectile && o.max_health <= o.subdual_damage;
+                if subdued != was {
+                    self.power_disable_sound(index, super::emp::PowerDisable::Subdued, subdued);
+                }
+                let o = self.objects[index].as_mut().unwrap();
+                o.subdued = subdued;
                 o.gaining_subdual = false;
                 let now = o.subdued;
                 if now != was {

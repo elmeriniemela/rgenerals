@@ -1107,7 +1107,8 @@ fn emp_pulse_disables_vehicles_and_downs_aircraft() {
 
 /// Object::setDisabledUntil on a SPAWNS_ARE_THE_WEAPONS object (patch 1.01's
 /// orderSlavesDisabledUntil): the EMP Pulse that disables a Stinger Site idles its
-/// soldiers and disables them for the same 30 s, so they stop shooting.
+/// soldiers and disables them for the same 30 s, so they stop shooting. The site
+/// plays BuildingDisabled, then BuildingReenabled when the disable ends.
 #[test]
 fn emp_pulse_disables_a_stinger_sites_soldiers() {
     let promote = json!({
@@ -1117,7 +1118,9 @@ fn emp_pulse_disables_a_stinger_sites_soldiers() {
         "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
         "false_actions": [],
     });
-    play(json!({
+    let mut heard = vec![];
+    crate::common::play_observing(
+        json!({
         "map_objects": true,
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [
@@ -1138,7 +1141,24 @@ fn emp_pulse_disables_a_stinger_sites_soldiers() {
             {"tick": 360, "object": 907, "see": "and its soldiers", "emp": true, "state": "AI_IDLE"},
             {"tick": 1300, "object": 907, "see": "until the disable ends", "emp": false},
         ],
-    }));
+        }),
+        |_, notices, _| {
+            for n in notices {
+                if let rgenerals_sim::objects::Notice::Sound {
+                    source: rgenerals_sim::objects::SoundSource::Misc(name),
+                    ..
+                } = n
+                    && name.starts_with("Building")
+                {
+                    heard.push(*name);
+                }
+            }
+        },
+    );
+    // setDisabledUntil and clearDisabled's MiscAudio on the site, once each.
+    if crate::common::vfs().is_some() {
+        assert_eq!(heard, ["BuildingDisabled", "BuildingReenabled"]);
+    }
 }
 
 /// The GLA Anthrax Bomb (OCLSpecialPower SUPERWEAPON_AnthraxBomb): its blast kills

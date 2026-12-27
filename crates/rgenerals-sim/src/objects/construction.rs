@@ -1669,10 +1669,16 @@ impl World {
         }
         let templates = self.templates.clone();
         let mut changed = vec![];
-        for (index, o) in self.objects.iter_mut().enumerate() {
-            let Some(o) = o else { continue };
+        for index in 0..self.objects.len() {
+            let Some(o) = &self.objects[index] else {
+                continue;
+            };
             if o.actor.player == player && templates[o.template].is_kind_of("POWERED") {
-                o.underpowered = brown_out;
+                if o.underpowered != brown_out {
+                    let kind = super::emp::PowerDisable::Underpowered;
+                    self.power_disable_sound(index, kind, brown_out);
+                }
+                self.objects[index].as_mut().unwrap().underpowered = brown_out;
                 changed.push(index);
             }
         }

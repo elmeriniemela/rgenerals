@@ -1907,6 +1907,9 @@ impl World {
     /// power plant's production away (`onDisabledEdge`).
     pub(super) fn set_hacked_until(&mut self, index: usize, frame: u32) {
         let now = self.tick;
+        if frame > now {
+            self.power_disable_sound(index, super::emp::PowerDisable::Hacked, true);
+        }
         let o = self.objects[index].as_mut().unwrap();
         let changed = o.hacked_until != frame;
         o.hacked_until = frame;
@@ -1943,13 +1946,14 @@ impl World {
             };
             let hack_ends = o.hacked && now >= o.hacked_until;
             let emp_ends = o.emp_until != 0 && now >= o.emp_until;
-            if hack_ends || emp_ends {
-                if hack_ends {
-                    o.hacked = false;
-                }
-                if emp_ends {
-                    o.emp_until = 0;
-                }
+            // clearDisabled in DisabledType order: HACKED before EMP.
+            if hack_ends {
+                self.power_disable_sound(index, super::emp::PowerDisable::Hacked, false);
+                self.objects[index].as_mut().unwrap().hacked = false;
+            }
+            if emp_ends {
+                self.power_disable_sound(index, super::emp::PowerDisable::Emp, false);
+                self.objects[index].as_mut().unwrap().emp_until = 0;
             }
             self.sync_disabled_edge(index);
         }
