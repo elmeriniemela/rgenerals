@@ -209,6 +209,35 @@ fn add_remove_replace_and_reskin_follow_thing_template_rules() {
     }
 }
 
+/// Source-derived W3DModelDrawModuleData::parseConditionState: condition names match
+/// without case (ModelConditionFlags, stricmp), and a bare ConditionState is the blank
+/// set, like `None`; flag lists keep the names' listed spelling.
+#[test]
+fn condition_states_read_their_flags_without_case() {
+    let c = catalog(&[(
+        "o.ini",
+        "Object A\n Draw = W3DModelDraw D\n  ConditionState\n   Model = M\n  End\n  \
+         ConditionState = None\n   Model = M\n  End\n  \
+         ConditionState = reallyDamaged Rubble\n   Model = M\n  End\n  \
+         AliasConditionState = snow\n End\nEnd\n",
+    )])
+    .unwrap();
+    let a = Things::build(&c).unwrap();
+    let draw = &a.get("A").unwrap().draws[0].module;
+    let args: Vec<_> = draw.fields[..3]
+        .iter()
+        .map(|f| match &f.value {
+            Value::Block { args, .. } => args.clone(),
+            _ => panic!(),
+        })
+        .collect();
+    assert_eq!(
+        args,
+        [vec!["NONE"], vec!["NONE"], vec!["REALLYDAMAGED", "RUBBLE"]]
+    );
+    assert!(matches!(&draw.fields[3].value, Value::Flags(f) if f == &["SNOW"]));
+}
+
 #[test]
 fn nested_blocks_use_their_own_tables() {
     let c = catalog(&[(

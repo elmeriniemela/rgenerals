@@ -159,7 +159,7 @@ fn supplied_installation_loads_all_stock_definitions() {
             .unwrap();
         assert_eq!(max.value.real(), Some(health), "{unit}");
         let none = |set: &&Vec<rgenerals_assets::data::Entry>| {
-            set.iter().any(|e| matches!(&e.value, Value::Flags(f) if e.token == "Conditions" && f == &["None"]))
+            set.iter().any(|e| matches!(&e.value, Value::Flags(f) if e.token == "Conditions" && f == &["NONE"]))
         };
         let weapons = t.weapon_sets.iter().find(none).unwrap();
         assert!(

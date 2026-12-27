@@ -132,6 +132,21 @@ fn stock_dock_models_have_the_bones_the_specs_assume() {
     }
 }
 
+/// Local integration: the Sneak Attack tunnels' draw opens with a bare
+/// ConditionState (the blank flag set, parseConditionState), so they draw their model.
+#[test]
+fn sneak_attack_tunnels_draw_their_bare_condition_state_model() {
+    let Some(vfs) = vfs() else { return };
+    let mut store = rgenerals_scenario::templates::Store::new(vfs).unwrap();
+    let template = store.load_unit("GLASneakAttackTunnelNetwork").unwrap();
+    let draw = template.draw.as_ref().expect("a draw");
+    assert!(
+        draw.model.eq_ignore_ascii_case("UBSNATK_1"),
+        "{}",
+        draw.model
+    );
+}
+
 /// Supported gameplay models, independent of scenario files (D35). Exercise the
 /// complete loader, including materials/textures; bone-only reads miss regressions.
 #[test]

@@ -278,7 +278,7 @@ fn flags(r: &mut Reader, names: &[&str]) -> Result<Vec<String>> {
             if normal || relative {
                 return Err(r.error("you may not mix normal and +- ops in bitstring lists"));
             }
-            out.push(token);
+            out.push("NONE".to_owned());
             break;
         }
         let (sign, name) = match token.as_bytes()[0] {
@@ -288,10 +288,15 @@ fn flags(r: &mut Reader, names: &[&str]) -> Result<Vec<String>> {
         if sign && normal || !sign && relative {
             return Err(r.error("you may not mix normal and +- ops in bitstring lists"));
         }
-        scan_index(r, name, names)?;
+        // The names match without case (stricmp); keep the listed spelling.
+        let index = scan_index(r, name, names)?;
         normal |= !sign;
         relative |= sign;
-        out.push(token);
+        out.push(format!(
+            "{}{}",
+            &token[..usize::from(sign)],
+            names[index as usize]
+        ));
     }
     Ok(out)
 }
@@ -565,7 +570,25 @@ fn parse_block(
             spec.parser
         )));
     }
-    let args = r.rest();
+    let mut args = r.rest();
+    // W3DModelDrawModuleData::parseConditionState(PARSE_NORMAL) reads its arguments as
+    // ModelConditionFlags, without case ("ConditionState = None"); a bare ConditionState
+    // is the blank flag set, as NONE.
+    if spec.parser == "W3DModelDrawModuleData::parseConditionState"
+        && spec.user.contains("PARSE_NORMAL")
+    {
+        if args.is_empty() {
+            args.push("NONE".to_owned());
+        }
+        let names = table::bit_names("ModelConditionFlags::parseFromINI").unwrap_or_default();
+        for arg in &mut args {
+            if arg.eq_ignore_ascii_case("NONE") {
+                *arg = "NONE".to_owned();
+            } else if let Some(name) = names.iter().find(|n| n.eq_ignore_ascii_case(arg)) {
+                *arg = (*name).to_owned();
+            }
+        }
+    }
     let fields = init_from_ini(r, &list, stats)?;
     Ok(Value::Block { args, fields })
 }
